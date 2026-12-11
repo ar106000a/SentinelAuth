@@ -5,7 +5,7 @@ import { SentinelAuth } from "@sentinelauth/sdk";
 
 const sdk = new SentinelAuth({
   apiUrl: "http://localhost:3000",
-  apiKey: "bcbaa755da0360929a90799f3eefa08f48dc2fe42ab3c4620a344353ee5f1515",
+  apiKey: "62ed228e65ece092073fc6d8d8d5bed6569993a2cdd262136023b87574180d60",
 });
 
 export default function LoginPage() {

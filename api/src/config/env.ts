@@ -1,3 +1,8 @@
+/**
+ * Loads root `.env` into `process.env`, validates variables with Zod,
+ * applies test-mode fallbacks for encryption keys, and exports `env`.
+ */
+
 import dotenv from "dotenv";
 import path from "path";
 import { z } from "zod";
@@ -110,7 +115,9 @@ if (data.REQ_BODY_TOKENS === true && !data.REFRESH_SUCCESSOR_ENC_KEY) {
   // In tests provide a deterministic 32-byte key so body-mode tests work without .env.
   data.REFRESH_SUCCESSOR_ENC_KEY = "a".repeat(64);
 }
-
+/**
+ * Validated environment variables parsed and normalized for the application.
+ */
 export const env = data as {
   DATABASE_URL: string;
   DATABASE_APP_URL: string;

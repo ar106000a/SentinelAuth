@@ -1,3 +1,4 @@
+import { defineCustomElement, HTMLElementBase } from "./platform.js";
 import type { SentinelAuth } from "../index.js";
 import type { UserRegistrationResponse } from "@sentinelauth/types";
 
@@ -110,7 +111,7 @@ const TEMPLATE = /* html */ `
 </form>
 `;
 
-export class SentinelAuthRegisterElement extends HTMLElement {
+export class SentinelAuthRegisterElement extends HTMLElementBase {
   private sdk: SentinelAuth | null = null;
   private form: HTMLFormElement;
   private emailInput: HTMLInputElement;
@@ -257,4 +258,4 @@ export class SentinelAuthRegisterElement extends HTMLElement {
   };
 }
 
-customElements.define("sentinel-auth-register", SentinelAuthRegisterElement);
+defineCustomElement("sentinel-auth-register", SentinelAuthRegisterElement);

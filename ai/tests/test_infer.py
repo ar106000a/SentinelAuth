@@ -52,6 +52,17 @@ def test_infer_returns_valid_score(client):
     assert 0.0 <= body["risk_score"] <= 1.0
 
 
+def test_infer_echoes_request_id(client):
+    trace_id = "flow-test-123"
+    res = client.post(
+        "/infer",
+        headers={"X-Request-ID": trace_id},
+        json=base_features(),
+    )
+    assert res.status_code == 200
+    assert res.headers["X-Request-ID"] == trace_id
+
+
 def test_infer_low_risk_normal_login(client):
     """Typical daytime login from known device should score low."""
     features = base_features(

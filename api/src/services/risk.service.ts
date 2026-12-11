@@ -1,4 +1,6 @@
 import axios from "axios";
+import { randomUUID } from "crypto";
+import { traceFlowEvent } from "@sentinelauth/types";
 import { env } from "../config/env";
 
 export interface LoginFeatureVector {
@@ -20,18 +22,57 @@ export interface InferenceResult {
 
 export async function getRiskScore(
   features: LoginFeatureVector,
-  failOpen: boolean
+  failOpen: boolean,
+  traceId: string = randomUUID()
 ): Promise<number> {
+  const startedAt = Date.now();
+  traceFlowEvent({
+    traceId,
+    workspace: "api",
+    file: "api/src/services/risk.service.ts",
+    fnOrRoute: "getRiskScore -> POST /infer",
+    direction: "call",
+    durationMs: 0,
+    metadata: { method: "POST" },
+  });
   try {
     const res = await axios.post<InferenceResult>(
       `${env.AI_ENGINE_URL}/infer`,
       features,
-      { timeout: env.AI_ENGINE_TIMEOUT_MS }
+      {
+        timeout: env.AI_ENGINE_TIMEOUT_MS,
+        headers: { "X-Request-ID": traceId },
+      }
     );
 
     const score = res.data.risk_score;
+    traceFlowEvent({
+      traceId,
+      workspace: "api",
+      file: "api/src/services/risk.service.ts",
+      fnOrRoute: "getRiskScore -> POST /infer",
+      direction: "exit",
+      durationMs: Date.now() - startedAt,
+      metadata: {
+        method: "POST",
+        status: res.status,
+        riskScore: Math.max(0.0, Math.min(1.0, score)),
+      },
+    });
     return Math.max(0.0, Math.min(1.0, score));
   } catch (error) {
+    traceFlowEvent({
+      traceId,
+      workspace: "api",
+      file: "api/src/services/risk.service.ts",
+      fnOrRoute: "getRiskScore -> POST /infer",
+      direction: "error",
+      durationMs: Date.now() - startedAt,
+      metadata: {
+        method: "POST",
+        errorType: error instanceof Error ? error.name : "UnknownError",
+      },
+    });
     if (axios.isAxiosError(error) && error.code === "ECONNABORTED") {
       console.warn("AI_ENGINE_TIMEOUT _ applying failopen behaviour.");
     } else {

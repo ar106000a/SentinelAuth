@@ -1,3 +1,4 @@
+import { defineCustomElement, HTMLElementBase } from "./platform.js";
 import type { SentinelAuth } from "../index.js";
 import "./forgot-password-form.js";
 import "./reset-password-form.js";
@@ -19,7 +20,7 @@ const TEMPLATE = /* html */ `
 </div>
 `;
 
-export class SentinelAuthPasswordResetFlowElement extends HTMLElement {
+export class SentinelAuthPasswordResetFlowElement extends HTMLElementBase {
   private sdk: SentinelAuth | null = null;
   private requestStep: HTMLElement;
   private resetStep: HTMLElement;
@@ -88,7 +89,7 @@ export class SentinelAuthPasswordResetFlowElement extends HTMLElement {
     this.showStep("request");
   }
 }
-customElements.define(
+defineCustomElement(
   "sentinel-auth-password-reset-flow",
   SentinelAuthPasswordResetFlowElement
 );

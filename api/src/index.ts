@@ -24,8 +24,10 @@ import { tenantOriginGuard } from "./middleware/tenant-origin";
 import authRoutes from "./routes/auth";
 import { assertRlsEnabled } from "./db/assert-rls";
 import { startCleanupJob } from "./services/refresh-cleanup.service";
+import { setFlowTraceLogging } from "@sentinelauth/types";
 
 const app = new Hono();
+setFlowTraceLogging(process.env.SENTINEL_FLOW_TRACE === "1");
 
 // Global error handler for all thrown errors
 app.onError((err, c) => {
@@ -41,17 +43,41 @@ app.use("*", logger());
 // app.use('*',logger());
 // 3. CORS
 const cookieCors = cors({
-  origin: ["http://localhost:3001", "http://localhost:3003"], // dashboard dev server
+  origin: [
+    "http://localhost:3001",
+    "http://localhost:3002",
+    "http://localhost:3003",
+  ], // local dashboard and integration apps
   allowMethods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
-  allowHeaders: ["Content-Type", "Authorization", "X-User-Token"],
-  exposeHeaders: ["X-RateLimit-Limit", "X-RateLimit-Remaining", "X-RateLimit-Reset"],
+  allowHeaders: [
+    "Content-Type",
+    "Authorization",
+    "X-User-Token",
+    "X-Request-ID",
+  ],
+  exposeHeaders: [
+    "X-RateLimit-Limit",
+    "X-RateLimit-Remaining",
+    "X-RateLimit-Reset",
+    "X-Request-ID",
+  ],
   credentials: true,
 });
 
 const dashboardCors = cors({
-  origin: ["http://localhost:3001", "http://localhost:3003"],
+  origin: [
+    "http://localhost:3001",
+    "http://localhost:3002",
+    "http://localhost:3003",
+  ],
   allowMethods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
-  allowHeaders: ["Content-Type", "Authorization", "X-User-Token"],
+  allowHeaders: [
+    "Content-Type",
+    "Authorization",
+    "X-User-Token",
+    "X-Request-ID",
+  ],
+  exposeHeaders: ["X-Request-ID"],
   credentials: true,
 });
 
@@ -65,15 +91,18 @@ app.use("*", async (c, next) => {
           "Access-Control-Allow-Origin": origin ?? "*",
           "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
           "Access-Control-Allow-Headers":
-            "Content-Type, Authorization, X-User-Token",
+            "Content-Type, Authorization, X-User-Token, X-Request-ID",
           "Access-Control-Expose-Headers":
-            "X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Reset",
+            "X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Reset, X-Request-ID",
           "Access-Control-Max-Age": "86400",
         },
       });
     }
 
-    if (c.req.path.startsWith("/dashboard/") || c.req.path.startsWith("/tenants/")) {
+    if (
+      c.req.path.startsWith("/dashboard/") ||
+      c.req.path.startsWith("/tenants/")
+    ) {
       return dashboardCors(c, next);
     }
 
@@ -96,7 +125,9 @@ app.use("*", requestId);
 
 // Helper: returns the right config for the current request path.
 function apiRateLimitConfig(c: Context): RateLimitConfig {
-  return c.req.path.startsWith("/api/auth/") ? AUTH_RATE_LIMIT : DEFAULT_RATE_LIMIT;
+  return c.req.path.startsWith("/api/auth/")
+    ? AUTH_RATE_LIMIT
+    : DEFAULT_RATE_LIMIT;
 }
 
 // Single /api/* IP limiter — path-aware, never double-charges

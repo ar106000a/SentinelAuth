@@ -1,4 +1,18 @@
 // Shared response shapes — SDK and Dashboard consume these
+export {
+  clearFlowTraceEvents,
+  getFlowTraceEvents,
+  printFlowTraceSummary,
+  setFlowTraceLogging,
+  traceFlowEvent,
+} from "./flow-trace.js";
+export type {
+  FlowTraceEvent,
+  FlowTraceInput,
+  TraceDirection,
+  TraceWorkspace,
+} from "./flow-trace.js";
+
 export interface AuthResponse {
   accessToken: string;
   mfaRequired: boolean;

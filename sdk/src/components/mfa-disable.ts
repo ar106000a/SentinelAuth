@@ -1,3 +1,4 @@
+import { defineCustomElement, HTMLElementBase } from "./platform.js";
 import { type SentinelAuth } from "../index";
 import { SentinelAuthOtpElement } from "./otp-input";
 import "./otp-input";
@@ -90,7 +91,7 @@ const template = `
 </div>
  `;
 
-export class SentinelAuthMfaDisableElement extends HTMLElement {
+export class SentinelAuthMfaDisableElement extends HTMLElementBase {
   private sdk: SentinelAuth | null = null;
   private otpEl: SentinelAuthOtpElement;
   private passwordField: HTMLInputElement;
@@ -197,7 +198,7 @@ export class SentinelAuthMfaDisableElement extends HTMLElement {
     this.errorEl.textContent = error;
   }
 }
-customElements.define(
+defineCustomElement(
   "sentinel-auth-mfa-disable",
   SentinelAuthMfaDisableElement
 );

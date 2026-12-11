@@ -1,3 +1,4 @@
+import { defineCustomElement, HTMLElementBase } from "./platform.js";
 import type { SentinelAuth } from "../index.js";
 
 const TEMPLATE = /* html */ `
@@ -96,7 +97,7 @@ const TEMPLATE = /* html */ `
 </form>
 `;
 
-export class SentinelAuthForgotPasswordElement extends HTMLElement {
+export class SentinelAuthForgotPasswordElement extends HTMLElementBase {
   private sdk: SentinelAuth | null = null;
   private form: HTMLFormElement;
   private emailInput: HTMLInputElement;
@@ -187,4 +188,7 @@ export class SentinelAuthForgotPasswordElement extends HTMLElement {
   };
 }
 
-customElements.define("sentinel-auth-forgot-password", SentinelAuthForgotPasswordElement);
+defineCustomElement(
+  "sentinel-auth-forgot-password",
+  SentinelAuthForgotPasswordElement
+);

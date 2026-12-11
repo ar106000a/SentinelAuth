@@ -1,3 +1,4 @@
+import { defineCustomElement, HTMLElementBase } from "./platform.js";
 import type { SentinelAuth } from "../index.js";
 import type { LoginResponse } from "@sentinelauth/types";
 
@@ -108,7 +109,7 @@ const TEMPLATE = /* html */ `
 </form>
 `;
 
-export class SentinelAuthLoginElement extends HTMLElement {
+export class SentinelAuthLoginElement extends HTMLElementBase {
   private sdk: SentinelAuth | null = null;
   private form: HTMLFormElement;
   private errorEl: HTMLElement;
@@ -188,4 +189,4 @@ export class SentinelAuthLoginElement extends HTMLElement {
   };
 }
 
-customElements.define("sentinel-auth-login", SentinelAuthLoginElement);
+defineCustomElement("sentinel-auth-login", SentinelAuthLoginElement);

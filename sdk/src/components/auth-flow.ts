@@ -1,3 +1,4 @@
+import { defineCustomElement, HTMLElementBase } from "./platform.js";
 import type { SentinelAuth } from "../index.js";
 import type { LoginResponse, MfaVerifyResponse } from "@sentinelauth/types";
 import "./login-form.js";
@@ -33,7 +34,7 @@ const TEMPLATE = /* html */ `
 </div>
 `;
 
-export class SentinelAuthFlowElement extends HTMLElement {
+export class SentinelAuthFlowElement extends HTMLElementBase {
   private sdk: SentinelAuth | null = null;
   private loginStep: HTMLElement;
   private mfaStep: HTMLElement;
@@ -128,4 +129,4 @@ export class SentinelAuthFlowElement extends HTMLElement {
   }
 }
 
-customElements.define("sentinel-auth-flow", SentinelAuthFlowElement);
+defineCustomElement("sentinel-auth-flow", SentinelAuthFlowElement);

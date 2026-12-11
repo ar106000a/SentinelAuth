@@ -1,3 +1,5 @@
+import { defineCustomElement, HTMLElementBase } from "./platform.js";
+
 const DIGIT_COUNT = 6;
 
 const TEMPLATE = /* html */ `
@@ -79,7 +81,7 @@ const TEMPLATE = /* html */ `
 </div>
 `;
 
-export class SentinelAuthOtpElement extends HTMLElement {
+export class SentinelAuthOtpElement extends HTMLElementBase {
   private inputs: HTMLInputElement[] = [];
   private errorEl: HTMLElement;
   private submitBtn: HTMLButtonElement;
@@ -234,4 +236,4 @@ export class SentinelAuthOtpElement extends HTMLElement {
   }
 }
 
-customElements.define("sentinel-auth-otp", SentinelAuthOtpElement);
+defineCustomElement("sentinel-auth-otp", SentinelAuthOtpElement);

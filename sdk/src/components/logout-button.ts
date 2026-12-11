@@ -1,3 +1,4 @@
+import { defineCustomElement, HTMLElementBase } from "./platform.js";
 import { type SentinelAuth } from "../index.js";
 
 const template = /*html*/ `
@@ -42,7 +43,7 @@ const template = /*html*/ `
 
 
 `;
-export class SentinelAuthLogoutElement extends HTMLElement {
+export class SentinelAuthLogoutElement extends HTMLElementBase {
   private sdk: SentinelAuth | null = null;
   private logoutBtn: HTMLButtonElement;
   private errorElem: HTMLElement;
@@ -115,4 +116,4 @@ export class SentinelAuthLogoutElement extends HTMLElement {
     this.errorElem.textContent = "";
   }
 }
-customElements.define("sentinel-auth-logout-button", SentinelAuthLogoutElement);
+defineCustomElement("sentinel-auth-logout-button", SentinelAuthLogoutElement);

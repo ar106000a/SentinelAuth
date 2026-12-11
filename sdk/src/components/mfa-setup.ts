@@ -1,3 +1,4 @@
+import { defineCustomElement, HTMLElementBase } from "./platform.js";
 import type { SentinelAuth } from "../index.js";
 import "./otp-input.js";
 import type { SentinelAuthOtpElement } from "./otp-input.js";
@@ -98,7 +99,7 @@ const TEMPLATE = /* html */ `
 </div>
 `;
 
-export class SentinelAuthMfaSetupElement extends HTMLElement {
+export class SentinelAuthMfaSetupElement extends HTMLElementBase {
   private sdk: SentinelAuth | null = null;
   private qrStep: HTMLElement;
   private confirmStep: HTMLElement;
@@ -204,4 +205,4 @@ export class SentinelAuthMfaSetupElement extends HTMLElement {
   }
 }
 
-customElements.define("sentinel-auth-mfa-setup", SentinelAuthMfaSetupElement);
+defineCustomElement("sentinel-auth-mfa-setup", SentinelAuthMfaSetupElement);

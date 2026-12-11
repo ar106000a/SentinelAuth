@@ -6,7 +6,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
   return (
     <SentinelAuthProvider
       apiUrl="http://localhost:3000"
-      apiKey="d739bbf086564fde444f6b927506864b50eb7ff2f3a14626d5f4070a6bedf1bb"
+      apiKey="62ed228e65ece092073fc6d8d8d5bed6569993a2cdd262136023b87574180d60"
     >
       {children}
     </SentinelAuthProvider>

@@ -1,14 +1,16 @@
 import os
 import time
 import logging
+import uuid
 from contextlib import asynccontextmanager
 from typing import Optional
 
 import numpy as np
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 
 from features import LoginFeatures, InferenceResult, engineer_features
+from flow_trace import trace_flow_event
 
 
 # ── Logging ───────────────────────────────────────────────────────────────────
@@ -83,6 +85,50 @@ app.add_middleware(
     allow_methods=["POST", "GET"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def trace_requests(request: Request, call_next):
+    supplied_id = request.headers.get("X-Request-ID", "")
+    trace_id = (
+        supplied_id
+        if supplied_id.isascii()
+        and 1 <= len(supplied_id) <= 128
+        and all(char.isalnum() or char in "._:-" for char in supplied_id)
+        else str(uuid.uuid4())
+    )
+    path = request.url.path
+    route = "POST /infer" if path == "/infer" else path
+    started_at = time.perf_counter()
+    trace_flow_event(
+        trace_id,
+        "ai/main.py",
+        route,
+        "enter",
+        metadata={"method": request.method},
+    )
+    try:
+        response = await call_next(request)
+        response.headers["X-Request-ID"] = trace_id
+        trace_flow_event(
+            trace_id,
+            "ai/main.py",
+            route,
+            "exit" if response.status_code < 400 else "error",
+            (time.perf_counter() - started_at) * 1000,
+            {"method": request.method, "status": response.status_code},
+        )
+        return response
+    except Exception as error:
+        trace_flow_event(
+            trace_id,
+            "ai/main.py",
+            route,
+            "error",
+            (time.perf_counter() - started_at) * 1000,
+            {"method": request.method, "errorType": type(error).__name__},
+        )
+        raise
 
 
 # ── Health ────────────────────────────────────────────────────────────────────

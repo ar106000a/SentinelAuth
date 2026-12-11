@@ -41,6 +41,7 @@ export interface LoginInput {
   ipAddress?: string | null;
   fingerprint?: string | null;
   userAgent?: string | null;
+  traceId?: string;
 }
 export interface LoginOutput {
   accessToken?: string;
@@ -66,7 +67,7 @@ function decideMfa(args: {
 }
 
 export async function loginUser(input: LoginInput): Promise<LoginOutput> {
-  const { tenantId, email, password, ipAddress, userAgent, fingerprint } =
+  const { tenantId, email, password, ipAddress, userAgent, fingerprint, traceId } =
     input;
 
   let mfaRequired = false;
@@ -214,7 +215,7 @@ export async function loginUser(input: LoginInput): Promise<LoginOutput> {
     });
 
     const failOpen = (tenant.settings?.failOpen as boolean) ?? true;
-    const riskScore = await getRiskScore(featureVector, failOpen);
+    const riskScore = await getRiskScore(featureVector, failOpen, traceId);
     const riskThreshold = (tenant.settings?.riskThreshold as number) ?? 0.7;
 
     const mfaDecision = decideMfa({
@@ -440,7 +441,11 @@ export async function refreshAccessToken(
   await withTenant(tenantId, async (client: PoolClient) => {
     if (env.REQ_BODY_TOKENS) {
       // ── Body mode: full rotation with history table ───────────────────────
-      const rotated = await rotateRefreshToken({ client, tenantId, refreshToken });
+      const rotated = await rotateRefreshToken({
+        client,
+        tenantId,
+        refreshToken,
+      });
 
       // Verify the user still exists.
       const tenantDb = drizzle(client, { schema });
@@ -479,7 +484,9 @@ export async function refreshAccessToken(
       // compatibility (body mode userAuth no longer checks the hash, but we
       // keep the field accurate for metrics/debugging).
       const newTokenHash = hashToken(accessToken);
-      const newExpiresAt = new Date(Date.now() + parseExpiry(env.JWT_ACCESS_EXPIRY));
+      const newExpiresAt = new Date(
+        Date.now() + parseExpiry(env.JWT_ACCESS_EXPIRY)
+      );
       await client.query(
         `UPDATE sessions SET token_hash = $1, expires_at = $2 WHERE id = $3 AND tenant_id = $4`,
         [newTokenHash, newExpiresAt, rotated.sessionId, tenantId]

@@ -21,7 +21,7 @@ export function signJwt(
 ): string {
   const privateKey: Secret = decryptPrivateKey(encryptedPrivateKey);
   if (env.JWT_ACCESS_EXPIRY == undefined) {
-    throw new ValidationError("");
+    throw new ValidationError("JWT_ACCESS_EXPIRY is not defined in the environment variables. Mandatory!");
   }
   const options: SignOptions = {
     algorithm: "RS256",

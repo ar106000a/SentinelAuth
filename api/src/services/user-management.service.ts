@@ -114,7 +114,7 @@ export async function gdprDeleteUser(
   await adminDb.insert(riskLogs).values({
     tenantId,
     userId: null,
-    eventType: "gpr_user_deleted",
+    eventType: "gdpr_user_deleted",
     mfaTriggered: false,
   });
 

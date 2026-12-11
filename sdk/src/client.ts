@@ -1,4 +1,5 @@
 import type { SessionManager } from "./session-manager";
+import { traceFlowEvent } from "@sentinelauth/types";
 
 export type TokenTransport = "cookie" | "storage";
 
@@ -51,23 +52,76 @@ export class HttpClient {
     extraHeaders: Record<string, string>,
     isRetry: boolean
   ): Promise<TResponse> {
+    const traceId =
+      extraHeaders["X-Request-ID"] ?? globalThis.crypto.randomUUID();
+    const startedAt = Date.now();
     const credentials =
       this.tokenTransport === "storage" ? "omit" : "include";
-    const res = await fetch(`${this.baseUrl}${path}`, {
-      method,
-      credentials,
-      headers: {
-        ...(method === "POST" ? { "content-type": "application/json" } : {}),
-        ...extraHeaders,
-        Authorization: `Bearer ${this.apiKey}`,
-      },
-      ...(method === "POST" ? { body: JSON.stringify(body) } : {}),
+    traceFlowEvent({
+      traceId,
+      workspace: "sdk",
+      file: "sdk/src/client.ts",
+      fnOrRoute: `HttpClient.${method} ${path}`,
+      direction: "enter",
+      durationMs: 0,
+      metadata: { method },
     });
+    let res: Response;
+    try {
+      res = await fetch(`${this.baseUrl}${path}`, {
+        method,
+        credentials,
+        headers: {
+          ...(method === "POST" ? { "content-type": "application/json" } : {}),
+          ...extraHeaders,
+          "X-Request-ID": traceId,
+          Authorization: `Bearer ${this.apiKey}`,
+        },
+        ...(method === "POST" ? { body: JSON.stringify(body) } : {}),
+      });
+    } catch (error) {
+      traceFlowEvent({
+        traceId,
+        workspace: "sdk",
+        file: "sdk/src/client.ts",
+        fnOrRoute: `HttpClient.${method} ${path}`,
+        direction: "error",
+        durationMs: Date.now() - startedAt,
+        metadata: {
+          method,
+          errorType: error instanceof Error ? error.name : "UnknownError",
+        },
+      });
+      throw error;
+    }
     const parsed = await res.json();
 
     if (res.ok && parsed.success !== false) {
+      traceFlowEvent({
+        traceId,
+        workspace: "sdk",
+        file: "sdk/src/client.ts",
+        fnOrRoute: `HttpClient.${method} ${path}`,
+        direction: "exit",
+        durationMs: Date.now() - startedAt,
+        metadata: { method, status: res.status },
+      });
       return parsed.data as TResponse;
     }
+
+    traceFlowEvent({
+      traceId,
+      workspace: "sdk",
+      file: "sdk/src/client.ts",
+      fnOrRoute: `HttpClient.${method} ${path}`,
+      direction: "error",
+      durationMs: Date.now() - startedAt,
+      metadata: {
+        method,
+        status: res.status,
+        errorCode: parsed.error?.code,
+      },
+    });
 
     // Only ever attempt a refresh-and-retry for requests that carried
     // an authenticated user's token in the first place. login/register/
@@ -80,7 +134,11 @@ export class HttpClient {
     if (isUserAuthenticated && is401 && !isRetry && this.sessionManager) {
       try {
         const newToken = await this.sessionManager.refreshIfNeeded();
-        const retriedHeaders = { ...extraHeaders, "X-User-Token": newToken };
+        const retriedHeaders = {
+          ...extraHeaders,
+          "X-User-Token": newToken,
+          "X-Request-ID": traceId,
+        };
         // Exactly one retry -- isRetry=true this time, so a 401 on the
         // retried request itself falls straight through below rather
         // than looping.
