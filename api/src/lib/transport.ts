@@ -34,7 +34,7 @@ export function cookieCapable(
 ): boolean {
   return (
     tenant.domainStatus === "active" ||
-    (devSkipDomainChecks && tenant.customDomain !== null)
+    (devSkipDomainChecks && Boolean(tenant.customDomain))
   );
 }
 
@@ -163,7 +163,7 @@ export function computeTransportContext(
     options?.edgeSharedSecret ?? env.EDGE_SHARED_SECRET
   );
   const hostMatch =
-    tenant.customDomain !== null && requestHost === tenant.customDomain;
+    Boolean(tenant.customDomain) && requestHost === tenant.customDomain;
   const mode = effectiveMode(tenant, options?.devSkipDomainChecks);
   const cookieAllowed = mode === "cookie" && hostMatch;
 

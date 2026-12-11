@@ -1,8 +1,8 @@
 import { eq, sql } from "drizzle-orm";
 import { adminDb } from "../db/index";
 import { tenants, type TokenTransportChoice } from "../db/schema";
-import { NotFoundError, ValidationError } from "../utils/error";
-import { shouldBumpTransportVersion } from "../lib/transport";
+import { NotFoundError, ValidationError, ConflictError } from "../utils/error";
+import { cookieCapable, shouldBumpTransportVersion } from "../lib/transport";
 
 export interface TenantSettings {
   riskThreshold: number;
@@ -40,15 +40,32 @@ export async function updateTenantSettings(
       })
       .from(tenants)
       .where(eq(tenants.id, tenantId))
-      .limit(1);
+      .limit(1)
+      .for("update");
 
     if (!tenant) {
       throw new NotFoundError("Tenant");
     }
 
     const current = tenant.settings as TenantSettings;
+    const currentChoice: TokenTransportChoice = current.tokenTransport ?? "body";
+
+    if (
+      updates.tokenTransport === "cookie" &&
+      currentChoice !== "cookie" &&
+      !cookieCapable({
+        domainStatus: tenant.domainStatus,
+        customDomain: tenant.customDomain,
+      })
+    ) {
+      throw new ConflictError(
+        "Custom domain must be active before enabling cookie token transport",
+        "DOMAIN_NOT_ACTIVE"
+      );
+    }
+
     const nextChoice: TokenTransportChoice =
-      updates.tokenTransport ?? current.tokenTransport ?? "body";
+      updates.tokenTransport ?? currentChoice;
 
     const merged: TenantSettings = {
       riskThreshold: updates.riskThreshold ?? current.riskThreshold,

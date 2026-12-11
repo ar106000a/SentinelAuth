@@ -79,11 +79,25 @@ const envSchema = z.object({
 
   // ── Per-tenant token transport ────────────────────────────────────────────
   EDGE_CNAME_TARGET: z.string().optional(),
-  EDGE_SHARED_SECRET: z.string().optional(),
+  EDGE_SHARED_SECRET: z
+    .string()
+    .optional()
+    .transform((v, ctx) => {
+      if (v === undefined || v.trim() === "") return undefined;
+      if (v.length < 32) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "EDGE_SHARED_SECRET must be at least 32 characters",
+        });
+        return z.NEVER;
+      }
+      return v;
+    }),
   DEV_SKIP_DOMAIN_CHECKS: z
     .string()
     .default("false")
     .transform((v) => v.toLowerCase() === "true"),
+  // Dev-only port appended to hostUrl ONLY when DEV_SKIP_DOMAIN_CHECKS=true.
   DEV_HOST_PORT: z
     .string()
     .optional()

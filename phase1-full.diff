@@ -1,0 +1,1820 @@
+diff --git a/.pnpm-store/v11/index.db b/.pnpm-store/v11/index.db
+new file mode 100644
+index 0000000..341d902
+Binary files /dev/null and b/.pnpm-store/v11/index.db differ
+diff --git a/TENANT_TRANSPORT_PROGRESS.md b/TENANT_TRANSPORT_PROGRESS.md
+new file mode 100644
+index 0000000..7406dca
+--- /dev/null
++++ b/TENANT_TRANSPORT_PROGRESS.md
+@@ -0,0 +1,84 @@
++# Per-Tenant Token Transport — Implementation Log & Agent Handoff
++
++Branch: `feat/tenant-transport` (branched from `feature/p0-6-refresh-token-transport` at `d989ba7`).
++
++---
++
++## Phase 0 — Read-Only Audit Report
++
++### 1. `allowedOrigins` and its Guard
++- **Schema**: [api/src/db/schema/tenants.ts](api/src/db/schema/tenants.ts) stores `settings` (JSONB) typed as `{ riskThreshold: number; failOpen: boolean; allowedOrigins?: string[] }` (default `{ riskThreshold: 0.7, failOpen: true }`).
++- **Validator**: [api/src/validators/settings.validator.ts](api/src/validators/settings.validator.ts) defines `allowedOriginSchema` (rejects `*`, requires `http:` or `https:`, rejects non-empty `pathname`, normalizes to `url.origin`) and `updateSettingsSchema` (`riskThreshold`, `failOpen`, `allowedOrigins`).
++  - *Note*: Current `allowedOriginSchema` does not yet enforce HTTPS-only except `localhost` / `127.0.0.1` (Section 7.7) — will be tightened in Phase 3/4.
++- **Service**: [api/src/services/tenant-settings.service.ts](api/src/services/tenant-settings.service.ts) reads/updates `tenants.settings`, preserving `allowedOrigins` (default `[]`).
++- **Guard**: [api/src/middleware/tenant-origin.ts](api/src/middleware/tenant-origin.ts) (`tenantOriginGuard`) runs on `/api/*` right after `tenantContext`:
++  - Currently a no-op when `env.REQ_BODY_TOKENS` is `false`.
++  - Allows requests without an `Origin` header.
++  - Checks `allowedOrigins.includes(origin)` (no empty-list production block yet), throws `ForbiddenError` on mismatch, and sets uncredentialed CORS headers (`Access-Control-Allow-Origin`, `Allow-Methods`, `Allow-Headers`, `Expose-Headers`).
++
++### 2. Refresh and Cookie Code
++- **Global toggle**: [api/src/config/env.ts](api/src/config/env.ts) has `REQ_BODY_TOKENS` (boolean, default `false`), `REFRESH_SUCCESSOR_ENC_KEY` (required only when `REQ_BODY_TOKENS=true`), `REFRESH_IDLE_TTL`, `REFRESH_ABSOLUTE_TTL`, `REFRESH_GRACE_SECONDS`.
++- **Routes**: [api/src/routes/auth.ts](api/src/routes/auth.ts):
++  - `setRefreshCookie` / `deleteRefreshCookie` set `sentinel_refresh` (`httpOnly: true`, `secure: env.NODE_ENV === "production"`, `sameSite: "Strict"`, `maxAge: 24 * 60 * 60`, `path: "/"`, no `Domain` attribute).
++  - `/login`, `/mfa/verify`, `/refresh`, `/logout` all branch on `env.REQ_BODY_TOKENS`.
++- **Services**:
++  - [api/src/services/refresh-issuance.service.ts](api/src/services/refresh-issuance.service.ts): `issueInitialRefreshToken` branches on `env.REQ_BODY_TOKENS` (cookie mode skips `refresh_token_history` and session `refreshIdleExpiresAt`/`refreshAbsoluteExpiresAt`; body mode writes both). `rotateRefreshToken` implements family rotation, `FOR UPDATE` locking, grace-window replay with `successorCiphertext`, and reuse detection.
++  - [api/src/services/auth.service.ts](api/src/services/auth.service.ts): `refreshAccessToken` and `logoutUser` branch on `env.REQ_BODY_TOKENS`.
++  - [api/src/services/refresh-cleanup.service.ts](api/src/services/refresh-cleanup.service.ts): skips cleanup when `!env.REQ_BODY_TOKENS`.
++  - [api/src/middleware/user-auth.ts](api/src/middleware/user-auth.ts): branches on `env.REQ_BODY_TOKENS` (cookie mode checks `sessions.tokenHash` equality; body mode checks session existence + `!isRevoked` + `!expired`). Must be unified to the P0-6 session check in Phase 2 so cookie-mode rotation works across tabs.
++
++### 3. Settings Validator, Audit Logs, and Dashboard UI
++- **Dashboard API**: [api/src/routes/dashboard.ts](api/src/routes/dashboard.ts) exposes `GET/PUT /dashboard/settings` and `GET /dashboard/audit-logs`.
++- **Audit log validator**: [api/src/validators/audit-log.validator.ts](api/src/validators/audit-log.validator.ts) defines `VALID_EVENT_TYPES` enum; `transport_changed` is not yet present.
++- **Dashboard UI**:
++  - [dashboard/lib/api.ts](dashboard/lib/api.ts): typed client (`apiFetch` with `credentials: "include"`).
++  - [dashboard/components/app/SettingsForm.tsx](dashboard/components/app/SettingsForm.tsx): only edits `riskThreshold` and `failOpen` (no Token Transport card, no Domain section, no Allowed Origins editor yet).
++  - [dashboard/components/auth/VerifyEmailFlow.tsx](dashboard/components/auth/VerifyEmailFlow.tsx): after email verification, shows API keys with `"Continue to sign in"` -> `/login`.
++  - [dashboard/components/auth/LoginForm.tsx](dashboard/components/auth/LoginForm.tsx): redirects to `/app` after login. Per user decision, first login will redirect to `/onboarding/domain`.
++
++### 4. Current CORS Code
++- [api/src/index.ts](api/src/index.ts):
++  - When `REQ_BODY_TOKENS=false`: applies `cookieCors` globally (`origin: ["http://localhost:3001", "http://localhost:3002", "http://localhost:3003"]`, `credentials: true`).
++  - When `REQ_BODY_TOKENS=true`: handles `/api/*` `OPTIONS` preflight with `Access-Control-Allow-Origin: origin ?? "*"` (no `Vary: Origin`, `Max-Age: 86400`), and applies `dashboardCors` to `/dashboard/*` and `/tenants/*`.
++  - *Note*: Preserving `X-Request-ID` in `Allow-Headers` and `Access-Control-Expose-Headers` (`X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Reset, X-Request-ID`) in Phase 3 per user instruction.
++
++### 5. SDK & React Package
++- [sdk/src/index.ts](sdk/src/index.ts), [sdk/src/client.ts](sdk/src/client.ts), [sdk/src/session-manager.ts](sdk/src/session-manager.ts): currently use a static `tokenTransport?: "cookie" | "storage"` config option (default `"cookie"`).
++- [packages/react/src/SentinelAuthProvider.tsx](packages/react/src/SentinelAuthProvider.tsx) & [packages/react/src/useSentinelAuth.ts](packages/react/src/useSentinelAuth.ts): forward and expose `tokenTransport`.
++
++### 6. Conflicts / Notes Found
++- **Resolved via user clarification**:
++  1. `VerifyEmailFlow` -> `/login` -> `/onboarding/domain` on first login (since `/dashboard/domain` requires `dashboardAuth`).
++  2. `tldts` approved as new API dependency.
++  3. Existing `X-Request-ID` and `Access-Control-Expose-Headers` preserved on `/api/*` CORS with a comment note.
++- **Technical note for Phase 2**: [api/src/middleware/user-auth.ts](api/src/middleware/user-auth.ts) still has a `REQ_BODY_TOKENS` branch that checks `sessions.tokenHash` equality in cookie mode; under D1 (unified P0-6 rotation), `userAuth` must always use the session-row validity check (`!isRevoked && now <= expiresAt`).
++- **No blocking conflicts** with the spec. Ready for **Phase 1** upon approval.
++
++---
++
++## Phase 1 — Schema, Env, `effectiveMode`, `transportContext`, Version Bumping
++
++### Approach & Changes
++1. **Env ([api/src/config/env.ts](file:///Users/ali/Vacs/SentinelAuth/api/src/config/env.ts))**:
++   - Added `EDGE_CNAME_TARGET` (required when `NODE_ENV=production`), `EDGE_SHARED_SECRET` (optional), `DEV_SKIP_DOMAIN_CHECKS` (boolean, default `false`, refused when `NODE_ENV=production`), and `DEV_HOST_PORT` (optional positive integer).
++   - *Temporary note*: `REQ_BODY_TOKENS` is kept until Phase 2/3 removes all remaining callers in `auth.ts`, `auth.service.ts`, `refresh-issuance.service.ts`, `user-auth.ts`, `tenant-origin.ts`, and `index.ts` so `typecheck` and existing code stay green after each phase.
++2. **Database Schema & Migration**:
++   - Updated [api/src/db/schema/tenants.ts](file:///Users/ali/Vacs/SentinelAuth/api/src/db/schema/tenants.ts) with `customDomain` (unique, nullable), `domainStatus` (not null, default `'none'`), `domainVerificationToken`, `domainVerifiedAt`, `domainCheckedAt`, `transportVersion` (integer, not null, default `1`), and `settings.tokenTransport` (`'body' | 'cookie'`, default `'body'`).
++   - Generated Drizzle migration [api/src/db/migrations/0009_tenant_transport.sql](file:///Users/ali/Vacs/SentinelAuth/api/src/db/migrations/0009_tenant_transport.sql) (and updated `meta/_journal.json` / `meta/0009_snapshot.json`).
++3. **Pure Transport Helpers ([api/src/lib/transport.ts](file:///Users/ali/Vacs/SentinelAuth/api/src/lib/transport.ts))**:
++   - Implemented `cookieCapable`, `canUseCookieTransport` (returns `true` as single future entitlement hook), `effectiveMode`, `shouldBumpTransportVersion`, `extractRequestHost` (timing-safe `X-Edge-Secret` comparison via `crypto.timingSafeEqual`), and `computeTransportContext`.
++4. **Middleware & Context**:
++   - Updated [api/src/types/hono.d.ts](file:///Users/ali/Vacs/SentinelAuth/api/src/types/hono.d.ts) with `tenantTransportMeta` and `transportContext`.
++   - Updated [api/src/middleware/tenant-context.ts](file:///Users/ali/Vacs/SentinelAuth/api/src/middleware/tenant-context.ts) to select and attach `customDomain`, `domainStatus`, `transportVersion`, and `settings`.
++   - Created [api/src/middleware/transport-context.ts](file:///Users/ali/Vacs/SentinelAuth/api/src/middleware/transport-context.ts) and wired it right after `tenantContext` in [api/src/index.ts](file:///Users/ali/Vacs/SentinelAuth/api/src/index.ts).
++5. **Settings & Version Bumping**:
++   - Added `tokenTransport: z.enum(["body", "cookie"]).optional()` to [api/src/validators/settings.validator.ts](file:///Users/ali/Vacs/SentinelAuth/api/src/validators/settings.validator.ts).
++   - Updated [api/src/services/tenant-settings.service.ts](file:///Users/ali/Vacs/SentinelAuth/api/src/services/tenant-settings.service.ts) to run `updateTenantSettings` in `adminDb.transaction(...)`, normalize `tokenTransport` (default `'body'`), and atomically increment `transportVersion` when `shouldBumpTransportVersion` is true.
++   - *Note*: The `409 DOMAIN_NOT_ACTIVE` guard and `transport_changed` audit log event are scheduled for Phase 4 alongside the domain endpoints.
++6. **Tests ([api/src/tests/transport.test.ts](file:///Users/ali/Vacs/SentinelAuth/api/src/tests/transport.test.ts))**:
++   - Added 27 unit tests covering the `effectiveMode`/`cookieCapable` truth table, `shouldBumpTransportVersion` transitions, `extractRequestHost` with/without `EDGE_SHARED_SECRET`, `computeTransportContext`, and `transportContext` middleware.
++
++### Verification
++- `tsc --noEmit -p api/tsconfig.json`: passed (0 errors).
++- `eslint` on all touched API files: passed (0 errors; 1 pre-existing `no-console` warning in `api/src/index.ts`).
++- `vitest run --root api src/tests/transport.test.ts`: 27/27 passed.
+diff --git a/api/src/config/env.ts b/api/src/config/env.ts
+index 316d84a..3b4c0e8 100644
+--- a/api/src/config/env.ts
++++ b/api/src/config/env.ts
+@@ -76,6 +76,29 @@ const envSchema = z.object({
+   REFRESH_ABSOLUTE_TTL: z.string().default("30d"),
+   // Grace window in seconds for lost-response idempotency replay.
+   REFRESH_GRACE_SECONDS: z.coerce.number().default(10),
++
++  // ── Per-tenant token transport ────────────────────────────────────────────
++  EDGE_CNAME_TARGET: z.string().optional(),
++  EDGE_SHARED_SECRET: z.string().optional(),
++  DEV_SKIP_DOMAIN_CHECKS: z
++    .string()
++    .default("false")
++    .transform((v) => v.toLowerCase() === "true"),
++  DEV_HOST_PORT: z
++    .string()
++    .optional()
++    .transform((v, ctx) => {
++      if (v === undefined || v.trim() === "") return undefined;
++      const n = Number(v);
++      if (!Number.isInteger(n) || n <= 0) {
++        ctx.addIssue({
++          code: z.ZodIssueCode.custom,
++          message: "DEV_HOST_PORT must be a positive integer",
++        });
++        return z.NEVER;
++      }
++      return n;
++    }),
+ });
+ 
+ const parsed = envSchema.safeParse(process.env); //we dont use parse() here because if there is an error, it screams out loud unless we wrap a try catch block around it...safeParse() returns a plain object indicating inside whether the validation succeeded or not
+@@ -115,6 +138,20 @@ if (data.REQ_BODY_TOKENS === true && !data.REFRESH_SUCCESSOR_ENC_KEY) {
+   // In tests provide a deterministic 32-byte key so body-mode tests work without .env.
+   data.REFRESH_SUCCESSOR_ENC_KEY = "a".repeat(64);
+ }
++
++if (data.NODE_ENV === "production" && !data.EDGE_CNAME_TARGET) {
++  console.error("Invalid environment variables:");
++  console.error("  EDGE_CNAME_TARGET: required when NODE_ENV=production");
++  process.exit(1);
++}
++
++if (data.NODE_ENV === "production" && data.DEV_SKIP_DOMAIN_CHECKS === true) {
++  console.error("Invalid environment variables:");
++  console.error(
++    "  DEV_SKIP_DOMAIN_CHECKS: must not be enabled when NODE_ENV=production"
++  );
++  process.exit(1);
++}
+ /**
+  * Validated environment variables parsed and normalized for the application.
+  */
+@@ -148,4 +185,9 @@ export const env = data as {
+   REFRESH_IDLE_TTL: string;
+   REFRESH_ABSOLUTE_TTL: string;
+   REFRESH_GRACE_SECONDS: number;
++  // Per-tenant token transport
++  EDGE_CNAME_TARGET?: string;
++  EDGE_SHARED_SECRET?: string;
++  DEV_SKIP_DOMAIN_CHECKS: boolean;
++  DEV_HOST_PORT?: number;
+ };
+diff --git a/api/src/db/migrations/0009_tenant_transport.sql b/api/src/db/migrations/0009_tenant_transport.sql
+new file mode 100644
+index 0000000..b2a2581
+--- /dev/null
++++ b/api/src/db/migrations/0009_tenant_transport.sql
+@@ -0,0 +1,8 @@
++ALTER TABLE "tenants" ALTER COLUMN "settings" SET DEFAULT '{"riskThreshold":0.7,"failOpen":true,"tokenTransport":"body"}'::jsonb;--> statement-breakpoint
++ALTER TABLE "tenants" ADD COLUMN "custom_domain" text;--> statement-breakpoint
++ALTER TABLE "tenants" ADD COLUMN "domain_status" text DEFAULT 'none' NOT NULL;--> statement-breakpoint
++ALTER TABLE "tenants" ADD COLUMN "domain_verification_token" text;--> statement-breakpoint
++ALTER TABLE "tenants" ADD COLUMN "domain_verified_at" timestamp;--> statement-breakpoint
++ALTER TABLE "tenants" ADD COLUMN "domain_checked_at" timestamp;--> statement-breakpoint
++ALTER TABLE "tenants" ADD COLUMN "transport_version" integer DEFAULT 1 NOT NULL;--> statement-breakpoint
++ALTER TABLE "tenants" ADD CONSTRAINT "tenants_custom_domain_unique" UNIQUE("custom_domain");
+\ No newline at end of file
+diff --git a/api/src/db/migrations/meta/0009_snapshot.json b/api/src/db/migrations/meta/0009_snapshot.json
+new file mode 100644
+index 0000000..4aff7ad
+--- /dev/null
++++ b/api/src/db/migrations/meta/0009_snapshot.json
+@@ -0,0 +1,879 @@
++{
++  "id": "d5a2c4cf-9891-456e-8de5-819e31a05a78",
++  "prevId": "c610a5b4-c695-433d-97c5-bc9348051905",
++  "version": "7",
++  "dialect": "postgresql",
++  "tables": {
++    "public.tenants": {
++      "name": "tenants",
++      "schema": "",
++      "columns": {
++        "id": {
++          "name": "id",
++          "type": "uuid",
++          "primaryKey": true,
++          "notNull": true,
++          "default": "gen_random_uuid()"
++        },
++        "name": {
++          "name": "name",
++          "type": "text",
++          "primaryKey": false,
++          "notNull": true
++        },
++        "admin_email": {
++          "name": "admin_email",
++          "type": "text",
++          "primaryKey": false,
++          "notNull": true
++        },
++        "password_hash": {
++          "name": "password_hash",
++          "type": "text",
++          "primaryKey": false,
++          "notNull": true
++        },
++        "public_key": {
++          "name": "public_key",
++          "type": "text",
++          "primaryKey": false,
++          "notNull": true
++        },
++        "secret_key_hash": {
++          "name": "secret_key_hash",
++          "type": "text",
++          "primaryKey": false,
++          "notNull": true
++        },
++        "settings": {
++          "name": "settings",
++          "type": "jsonb",
++          "primaryKey": false,
++          "notNull": true,
++          "default": "'{\"riskThreshold\":0.7,\"failOpen\":true,\"tokenTransport\":\"body\"}'::jsonb"
++        },
++        "is_verified": {
++          "name": "is_verified",
++          "type": "boolean",
++          "primaryKey": false,
++          "notNull": true,
++          "default": false
++        },
++        "private_key_encrypted": {
++          "name": "private_key_encrypted",
++          "type": "text",
++          "primaryKey": false,
++          "notNull": true,
++          "default": "'sample'"
++        },
++        "custom_domain": {
++          "name": "custom_domain",
++          "type": "text",
++          "primaryKey": false,
++          "notNull": false
++        },
++        "domain_status": {
++          "name": "domain_status",
++          "type": "text",
++          "primaryKey": false,
++          "notNull": true,
++          "default": "'none'"
++        },
++        "domain_verification_token": {
++          "name": "domain_verification_token",
++          "type": "text",
++          "primaryKey": false,
++          "notNull": false
++        },
++        "domain_verified_at": {
++          "name": "domain_verified_at",
++          "type": "timestamp",
++          "primaryKey": false,
++          "notNull": false
++        },
++        "domain_checked_at": {
++          "name": "domain_checked_at",
++          "type": "timestamp",
++          "primaryKey": false,
++          "notNull": false
++        },
++        "transport_version": {
++          "name": "transport_version",
++          "type": "integer",
++          "primaryKey": false,
++          "notNull": true,
++          "default": 1
++        },
++        "created_at": {
++          "name": "created_at",
++          "type": "timestamp",
++          "primaryKey": false,
++          "notNull": true,
++          "default": "now()"
++        },
++        "updated_at": {
++          "name": "updated_at",
++          "type": "timestamp",
++          "primaryKey": false,
++          "notNull": true,
++          "default": "now()"
++        }
++      },
++      "indexes": {},
++      "foreignKeys": {},
++      "compositePrimaryKeys": {},
++      "uniqueConstraints": {
++        "tenants_admin_email_unique": {
++          "name": "tenants_admin_email_unique",
++          "nullsNotDistinct": false,
++          "columns": [
++            "admin_email"
++          ]
++        },
++        "tenants_secret_key_hash_unique": {
++          "name": "tenants_secret_key_hash_unique",
++          "nullsNotDistinct": false,
++          "columns": [
++            "secret_key_hash"
++          ]
++        },
++        "tenants_custom_domain_unique": {
++          "name": "tenants_custom_domain_unique",
++          "nullsNotDistinct": false,
++          "columns": [
++            "custom_domain"
++          ]
++        }
++      },
++      "policies": {},
++      "checkConstraints": {},
++      "isRLSEnabled": false
++    },
++    "public.tenant_sessions": {
++      "name": "tenant_sessions",
++      "schema": "",
++      "columns": {
++        "id": {
++          "name": "id",
++          "type": "uuid",
++          "primaryKey": true,
++          "notNull": true,
++          "default": "gen_random_uuid()"
++        },
++        "tenant_id": {
++          "name": "tenant_id",
++          "type": "uuid",
++          "primaryKey": false,
++          "notNull": true
++        },
++        "token_hash": {
++          "name": "token_hash",
++          "type": "text",
++          "primaryKey": false,
++          "notNull": true
++        },
++        "expires_at": {
++          "name": "expires_at",
++          "type": "timestamp",
++          "primaryKey": false,
++          "notNull": true
++        },
++        "created_at": {
++          "name": "created_at",
++          "type": "timestamp",
++          "primaryKey": false,
++          "notNull": true,
++          "default": "now()"
++        }
++      },
++      "indexes": {},
++      "foreignKeys": {
++        "tenant_sessions_tenant_id_tenants_id_fk": {
++          "name": "tenant_sessions_tenant_id_tenants_id_fk",
++          "tableFrom": "tenant_sessions",
++          "tableTo": "tenants",
++          "columnsFrom": [
++            "tenant_id"
++          ],
++          "columnsTo": [
++            "id"
++          ],
++          "onDelete": "cascade",
++          "onUpdate": "no action"
++        }
++      },
++      "compositePrimaryKeys": {},
++      "uniqueConstraints": {
++        "tenant_sessions_token_hash_unique": {
++          "name": "tenant_sessions_token_hash_unique",
++          "nullsNotDistinct": false,
++          "columns": [
++            "token_hash"
++          ]
++        }
++      },
++      "policies": {},
++      "checkConstraints": {},
++      "isRLSEnabled": false
++    },
++    "public.users": {
++      "name": "users",
++      "schema": "",
++      "columns": {
++        "id": {
++          "name": "id",
++          "type": "uuid",
++          "primaryKey": true,
++          "notNull": true,
++          "default": "gen_random_uuid()"
++        },
++        "tenant_id": {
++          "name": "tenant_id",
++          "type": "uuid",
++          "primaryKey": false,
++          "notNull": true
++        },
++        "email": {
++          "name": "email",
++          "type": "text",
++          "primaryKey": false,
++          "notNull": true
++        },
++        "password_hash": {
++          "name": "password_hash",
++          "type": "text",
++          "primaryKey": false,
++          "notNull": true
++        },
++        "is_verified": {
++          "name": "is_verified",
++          "type": "boolean",
++          "primaryKey": false,
++          "notNull": true,
++          "default": false
++        },
++        "mfa_enabled": {
++          "name": "mfa_enabled",
++          "type": "boolean",
++          "primaryKey": false,
++          "notNull": true,
++          "default": false
++        },
++        "mfa_secret": {
++          "name": "mfa_secret",
++          "type": "text",
++          "primaryKey": false,
++          "notNull": false
++        },
++        "last_login_at": {
++          "name": "last_login_at",
++          "type": "timestamp",
++          "primaryKey": false,
++          "notNull": false
++        },
++        "last_login_ip": {
++          "name": "last_login_ip",
++          "type": "text",
++          "primaryKey": false,
++          "notNull": false
++        },
++        "last_login_lat": {
++          "name": "last_login_lat",
++          "type": "text",
++          "primaryKey": false,
++          "notNull": false
++        },
++        "last_login_lng": {
++          "name": "last_login_lng",
++          "type": "text",
++          "primaryKey": false,
++          "notNull": false
++        },
++        "login_hour_profile": {
++          "name": "login_hour_profile",
++          "type": "jsonb",
++          "primaryKey": false,
++          "notNull": false
++        },
++        "created_at": {
++          "name": "created_at",
++          "type": "timestamp",
++          "primaryKey": false,
++          "notNull": true,
++          "default": "now()"
++        },
++        "updated_at": {
++          "name": "updated_at",
++          "type": "timestamp",
++          "primaryKey": false,
++          "notNull": true,
++          "default": "now()"
++        }
++      },
++      "indexes": {},
++      "foreignKeys": {
++        "users_tenant_id_tenants_id_fk": {
++          "name": "users_tenant_id_tenants_id_fk",
++          "tableFrom": "users",
++          "tableTo": "tenants",
++          "columnsFrom": [
++            "tenant_id"
++          ],
++          "columnsTo": [
++            "id"
++          ],
++          "onDelete": "cascade",
++          "onUpdate": "no action"
++        }
++      },
++      "compositePrimaryKeys": {},
++      "uniqueConstraints": {},
++      "policies": {},
++      "checkConstraints": {},
++      "isRLSEnabled": false
++    },
++    "public.sessions": {
++      "name": "sessions",
++      "schema": "",
++      "columns": {
++        "id": {
++          "name": "id",
++          "type": "uuid",
++          "primaryKey": true,
++          "notNull": true,
++          "default": "gen_random_uuid()"
++        },
++        "tenant_id": {
++          "name": "tenant_id",
++          "type": "uuid",
++          "primaryKey": false,
++          "notNull": true
++        },
++        "user_id": {
++          "name": "user_id",
++          "type": "uuid",
++          "primaryKey": false,
++          "notNull": true
++        },
++        "token_hash": {
++          "name": "token_hash",
++          "type": "text",
++          "primaryKey": false,
++          "notNull": true
++        },
++        "is_revoked": {
++          "name": "is_revoked",
++          "type": "boolean",
++          "primaryKey": false,
++          "notNull": true,
++          "default": false
++        },
++        "expires_at": {
++          "name": "expires_at",
++          "type": "timestamp",
++          "primaryKey": false,
++          "notNull": true
++        },
++        "created_at": {
++          "name": "created_at",
++          "type": "timestamp",
++          "primaryKey": false,
++          "notNull": true,
++          "default": "now()"
++        },
++        "refresh_idle_expires_at": {
++          "name": "refresh_idle_expires_at",
++          "type": "timestamp",
++          "primaryKey": false,
++          "notNull": false
++        },
++        "refresh_absolute_expires_at": {
++          "name": "refresh_absolute_expires_at",
++          "type": "timestamp",
++          "primaryKey": false,
++          "notNull": false
++        }
++      },
++      "indexes": {},
++      "foreignKeys": {
++        "sessions_tenant_id_tenants_id_fk": {
++          "name": "sessions_tenant_id_tenants_id_fk",
++          "tableFrom": "sessions",
++          "tableTo": "tenants",
++          "columnsFrom": [
++            "tenant_id"
++          ],
++          "columnsTo": [
++            "id"
++          ],
++          "onDelete": "cascade",
++          "onUpdate": "no action"
++        },
++        "sessions_user_id_users_id_fk": {
++          "name": "sessions_user_id_users_id_fk",
++          "tableFrom": "sessions",
++          "tableTo": "users",
++          "columnsFrom": [
++            "user_id"
++          ],
++          "columnsTo": [
++            "id"
++          ],
++          "onDelete": "cascade",
++          "onUpdate": "no action"
++        }
++      },
++      "compositePrimaryKeys": {},
++      "uniqueConstraints": {
++        "sessions_token_hash_unique": {
++          "name": "sessions_token_hash_unique",
++          "nullsNotDistinct": false,
++          "columns": [
++            "token_hash"
++          ]
++        }
++      },
++      "policies": {},
++      "checkConstraints": {},
++      "isRLSEnabled": false
++    },
++    "public.otp_tokens": {
++      "name": "otp_tokens",
++      "schema": "",
++      "columns": {
++        "id": {
++          "name": "id",
++          "type": "uuid",
++          "primaryKey": true,
++          "notNull": true,
++          "default": "gen_random_uuid()"
++        },
++        "tenant_id": {
++          "name": "tenant_id",
++          "type": "uuid",
++          "primaryKey": false,
++          "notNull": true
++        },
++        "user_id": {
++          "name": "user_id",
++          "type": "uuid",
++          "primaryKey": false,
++          "notNull": false
++        },
++        "token_hash": {
++          "name": "token_hash",
++          "type": "text",
++          "primaryKey": false,
++          "notNull": true
++        },
++        "type": {
++          "name": "type",
++          "type": "text",
++          "primaryKey": false,
++          "notNull": true
++        },
++        "attempts": {
++          "name": "attempts",
++          "type": "integer",
++          "primaryKey": false,
++          "notNull": true,
++          "default": 0
++        },
++        "expires_at": {
++          "name": "expires_at",
++          "type": "timestamp",
++          "primaryKey": false,
++          "notNull": true
++        },
++        "used_at": {
++          "name": "used_at",
++          "type": "timestamp",
++          "primaryKey": false,
++          "notNull": false
++        },
++        "created_at": {
++          "name": "created_at",
++          "type": "timestamp",
++          "primaryKey": false,
++          "notNull": true,
++          "default": "now()"
++        }
++      },
++      "indexes": {},
++      "foreignKeys": {
++        "otp_tokens_tenant_id_tenants_id_fk": {
++          "name": "otp_tokens_tenant_id_tenants_id_fk",
++          "tableFrom": "otp_tokens",
++          "tableTo": "tenants",
++          "columnsFrom": [
++            "tenant_id"
++          ],
++          "columnsTo": [
++            "id"
++          ],
++          "onDelete": "cascade",
++          "onUpdate": "no action"
++        },
++        "otp_tokens_user_id_users_id_fk": {
++          "name": "otp_tokens_user_id_users_id_fk",
++          "tableFrom": "otp_tokens",
++          "tableTo": "users",
++          "columnsFrom": [
++            "user_id"
++          ],
++          "columnsTo": [
++            "id"
++          ],
++          "onDelete": "cascade",
++          "onUpdate": "no action"
++        }
++      },
++      "compositePrimaryKeys": {},
++      "uniqueConstraints": {},
++      "policies": {},
++      "checkConstraints": {},
++      "isRLSEnabled": false
++    },
++    "public.risk_logs": {
++      "name": "risk_logs",
++      "schema": "",
++      "columns": {
++        "id": {
++          "name": "id",
++          "type": "uuid",
++          "primaryKey": true,
++          "notNull": true,
++          "default": "gen_random_uuid()"
++        },
++        "tenant_id": {
++          "name": "tenant_id",
++          "type": "uuid",
++          "primaryKey": false,
++          "notNull": true
++        },
++        "user_id": {
++          "name": "user_id",
++          "type": "uuid",
++          "primaryKey": false,
++          "notNull": false
++        },
++        "event_type": {
++          "name": "event_type",
++          "type": "text",
++          "primaryKey": false,
++          "notNull": true
++        },
++        "risk_score": {
++          "name": "risk_score",
++          "type": "real",
++          "primaryKey": false,
++          "notNull": false
++        },
++        "mfa_triggered": {
++          "name": "mfa_triggered",
++          "type": "boolean",
++          "primaryKey": false,
++          "notNull": true,
++          "default": false
++        },
++        "ip_address": {
++          "name": "ip_address",
++          "type": "text",
++          "primaryKey": false,
++          "notNull": false
++        },
++        "user_agent": {
++          "name": "user_agent",
++          "type": "text",
++          "primaryKey": false,
++          "notNull": false
++        },
++        "fingerprint": {
++          "name": "fingerprint",
++          "type": "text",
++          "primaryKey": false,
++          "notNull": false
++        },
++        "geo_lat": {
++          "name": "geo_lat",
++          "type": "text",
++          "primaryKey": false,
++          "notNull": false
++        },
++        "geo_lng": {
++          "name": "geo_lng",
++          "type": "text",
++          "primaryKey": false,
++          "notNull": false
++        },
++        "features": {
++          "name": "features",
++          "type": "jsonb",
++          "primaryKey": false,
++          "notNull": false
++        },
++        "created_at": {
++          "name": "created_at",
++          "type": "timestamp",
++          "primaryKey": false,
++          "notNull": true,
++          "default": "now()"
++        }
++      },
++      "indexes": {},
++      "foreignKeys": {
++        "risk_logs_tenant_id_tenants_id_fk": {
++          "name": "risk_logs_tenant_id_tenants_id_fk",
++          "tableFrom": "risk_logs",
++          "tableTo": "tenants",
++          "columnsFrom": [
++            "tenant_id"
++          ],
++          "columnsTo": [
++            "id"
++          ],
++          "onDelete": "cascade",
++          "onUpdate": "no action"
++        },
++        "risk_logs_user_id_users_id_fk": {
++          "name": "risk_logs_user_id_users_id_fk",
++          "tableFrom": "risk_logs",
++          "tableTo": "users",
++          "columnsFrom": [
++            "user_id"
++          ],
++          "columnsTo": [
++            "id"
++          ],
++          "onDelete": "set null",
++          "onUpdate": "no action"
++        }
++      },
++      "compositePrimaryKeys": {},
++      "uniqueConstraints": {},
++      "policies": {},
++      "checkConstraints": {},
++      "isRLSEnabled": false
++    },
++    "public.device_fingerprints": {
++      "name": "device_fingerprints",
++      "schema": "",
++      "columns": {
++        "id": {
++          "name": "id",
++          "type": "uuid",
++          "primaryKey": true,
++          "notNull": true,
++          "default": "gen_random_uuid()"
++        },
++        "tenant_id": {
++          "name": "tenant_id",
++          "type": "uuid",
++          "primaryKey": false,
++          "notNull": true
++        },
++        "user_id": {
++          "name": "user_id",
++          "type": "uuid",
++          "primaryKey": false,
++          "notNull": true
++        },
++        "fingerprint_hash": {
++          "name": "fingerprint_hash",
++          "type": "text",
++          "primaryKey": false,
++          "notNull": true
++        },
++        "first_seen_at": {
++          "name": "first_seen_at",
++          "type": "timestamp",
++          "primaryKey": false,
++          "notNull": true,
++          "default": "now()"
++        },
++        "last_seen_at": {
++          "name": "last_seen_at",
++          "type": "timestamp",
++          "primaryKey": false,
++          "notNull": true,
++          "default": "now()"
++        }
++      },
++      "indexes": {},
++      "foreignKeys": {
++        "device_fingerprints_tenant_id_tenants_id_fk": {
++          "name": "device_fingerprints_tenant_id_tenants_id_fk",
++          "tableFrom": "device_fingerprints",
++          "tableTo": "tenants",
++          "columnsFrom": [
++            "tenant_id"
++          ],
++          "columnsTo": [
++            "id"
++          ],
++          "onDelete": "cascade",
++          "onUpdate": "no action"
++        },
++        "device_fingerprints_user_id_users_id_fk": {
++          "name": "device_fingerprints_user_id_users_id_fk",
++          "tableFrom": "device_fingerprints",
++          "tableTo": "users",
++          "columnsFrom": [
++            "user_id"
++          ],
++          "columnsTo": [
++            "id"
++          ],
++          "onDelete": "cascade",
++          "onUpdate": "no action"
++        }
++      },
++      "compositePrimaryKeys": {},
++      "uniqueConstraints": {},
++      "policies": {},
++      "checkConstraints": {},
++      "isRLSEnabled": false
++    },
++    "public.refresh_token_history": {
++      "name": "refresh_token_history",
++      "schema": "",
++      "columns": {
++        "id": {
++          "name": "id",
++          "type": "uuid",
++          "primaryKey": true,
++          "notNull": true,
++          "default": "gen_random_uuid()"
++        },
++        "tenant_id": {
++          "name": "tenant_id",
++          "type": "uuid",
++          "primaryKey": false,
++          "notNull": true
++        },
++        "session_id": {
++          "name": "session_id",
++          "type": "uuid",
++          "primaryKey": false,
++          "notNull": true
++        },
++        "token_hash": {
++          "name": "token_hash",
++          "type": "text",
++          "primaryKey": false,
++          "notNull": true
++        },
++        "created_at": {
++          "name": "created_at",
++          "type": "timestamp",
++          "primaryKey": false,
++          "notNull": true,
++          "default": "now()"
++        },
++        "consumed_at": {
++          "name": "consumed_at",
++          "type": "timestamp",
++          "primaryKey": false,
++          "notNull": false
++        },
++        "successor_ciphertext": {
++          "name": "successor_ciphertext",
++          "type": "text",
++          "primaryKey": false,
++          "notNull": false
++        }
++      },
++      "indexes": {
++        "refresh_token_history_token_hash_unique": {
++          "name": "refresh_token_history_token_hash_unique",
++          "columns": [
++            {
++              "expression": "token_hash",
++              "isExpression": false,
++              "asc": true,
++              "nulls": "last"
++            }
++          ],
++          "isUnique": true,
++          "concurrently": false,
++          "method": "btree",
++          "with": {}
++        },
++        "refresh_token_history_session_id_idx": {
++          "name": "refresh_token_history_session_id_idx",
++          "columns": [
++            {
++              "expression": "session_id",
++              "isExpression": false,
++              "asc": true,
++              "nulls": "last"
++            }
++          ],
++          "isUnique": false,
++          "concurrently": false,
++          "method": "btree",
++          "with": {}
++        },
++        "refresh_token_history_tenant_id_idx": {
++          "name": "refresh_token_history_tenant_id_idx",
++          "columns": [
++            {
++              "expression": "tenant_id",
++              "isExpression": false,
++              "asc": true,
++              "nulls": "last"
++            }
++          ],
++          "isUnique": false,
++          "concurrently": false,
++          "method": "btree",
++          "with": {}
++        }
++      },
++      "foreignKeys": {
++        "refresh_token_history_tenant_id_tenants_id_fk": {
++          "name": "refresh_token_history_tenant_id_tenants_id_fk",
++          "tableFrom": "refresh_token_history",
++          "tableTo": "tenants",
++          "columnsFrom": [
++            "tenant_id"
++          ],
++          "columnsTo": [
++            "id"
++          ],
++          "onDelete": "cascade",
++          "onUpdate": "no action"
++        },
++        "refresh_token_history_session_id_sessions_id_fk": {
++          "name": "refresh_token_history_session_id_sessions_id_fk",
++          "tableFrom": "refresh_token_history",
++          "tableTo": "sessions",
++          "columnsFrom": [
++            "session_id"
++          ],
++          "columnsTo": [
++            "id"
++          ],
++          "onDelete": "cascade",
++          "onUpdate": "no action"
++        }
++      },
++      "compositePrimaryKeys": {},
++      "uniqueConstraints": {},
++      "policies": {},
++      "checkConstraints": {},
++      "isRLSEnabled": false
++    }
++  },
++  "enums": {},
++  "schemas": {},
++  "sequences": {},
++  "roles": {},
++  "policies": {},
++  "views": {},
++  "_meta": {
++    "columns": {},
++    "schemas": {},
++    "tables": {}
++  }
++}
+\ No newline at end of file
+diff --git a/api/src/db/migrations/meta/_journal.json b/api/src/db/migrations/meta/_journal.json
+index 1546e76..e6b13f3 100644
+--- a/api/src/db/migrations/meta/_journal.json
++++ b/api/src/db/migrations/meta/_journal.json
+@@ -64,6 +64,13 @@
+       "when": 1794734436214,
+       "tag": "0008_huge_blade",
+       "breakpoints": true
++    },
++    {
++      "idx": 9,
++      "version": "7",
++      "when": 1797007165605,
++      "tag": "0009_tenant_transport",
++      "breakpoints": true
+     }
+   ]
+ }
+\ No newline at end of file
+diff --git a/api/src/db/schema/tenants.ts b/api/src/db/schema/tenants.ts
+index 7c3d6c1..05e20c8 100644
+--- a/api/src/db/schema/tenants.ts
++++ b/api/src/db/schema/tenants.ts
+@@ -1,5 +1,14 @@
+-import { boolean } from "drizzle-orm/pg-core";
+-import { pgTable, uuid, text, timestamp, jsonb } from "drizzle-orm/pg-core";
++import { boolean, integer, pgTable, uuid, text, timestamp, jsonb } from "drizzle-orm/pg-core";
++
++export type DomainStatus = "none" | "pending" | "verified" | "active" | "degraded";
++export type TokenTransportChoice = "body" | "cookie";
++
++export interface TenantSettingsJson {
++  riskThreshold: number;
++  failOpen: boolean;
++  allowedOrigins?: string[];
++  tokenTransport?: TokenTransportChoice;
++}
+ 
+ export const tenants = pgTable("tenants", {
+   id: uuid("id").primaryKey().defaultRandom(),
+@@ -9,17 +18,19 @@ export const tenants = pgTable("tenants", {
+   publicKey: text("public_key").notNull(),
+   secretKeyHash: text("secret_key_hash").notNull().unique(),
+   settings: jsonb("settings")
+-    .$type<{
+-      riskThreshold: number;
+-      failOpen: boolean;
+-      allowedOrigins?: string[];
+-    }>()
++    .$type<TenantSettingsJson>()
+     .notNull()
+-    .default({ riskThreshold: 0.7, failOpen: true }),
++    .default({ riskThreshold: 0.7, failOpen: true, tokenTransport: "body" }),
+   isVerified: boolean("is_verified").notNull().default(false),
+   privateKeyEncrypted: text("private_key_encrypted")
+     .notNull()
+     .default("sample"),
++  customDomain: text("custom_domain").unique(),
++  domainStatus: text("domain_status").$type<DomainStatus>().notNull().default("none"),
++  domainVerificationToken: text("domain_verification_token"),
++  domainVerifiedAt: timestamp("domain_verified_at"),
++  domainCheckedAt: timestamp("domain_checked_at"),
++  transportVersion: integer("transport_version").notNull().default(1),
+   createdAt: timestamp("created_at").notNull().defaultNow(),
+   updatedAt: timestamp("updated_at").notNull().defaultNow(),
+ });
+diff --git a/api/src/index.ts b/api/src/index.ts
+index fdefb10..0db0b04 100644
+--- a/api/src/index.ts
++++ b/api/src/index.ts
+@@ -20,6 +20,7 @@ import healthRoutes from "./routes/health";
+ import tenantRoutes from "./routes/tenants";
+ import dashboardRoutes from "./routes/dashboard";
+ import { tenantContext } from "./middleware/tenant-context";
++import { transportContext } from "./middleware/transport-context";
+ import { tenantOriginGuard } from "./middleware/tenant-origin";
+ import authRoutes from "./routes/auth";
+ import { assertRlsEnabled } from "./db/assert-rls";
+@@ -155,6 +156,7 @@ app.use("/health/*", preAuthRateLimit(MAINT_RATE_LIMIT));
+ // tenantContext verifies the Bearer API key and populates c.get("tenantId").
+ // It only applies to /api/* — /tenants/* and /dashboard/* use their own auth.
+ app.use("/api/*", tenantContext);
++app.use("/api/*", transportContext);
+ app.use("/api/*", tenantOriginGuard);
+ 
+ // ─── Layer 2: Tenant rate-limiting (post-auth) ────────────────────────────────
+diff --git a/api/src/lib/transport.ts b/api/src/lib/transport.ts
+new file mode 100644
+index 0000000..01d9fc4
+--- /dev/null
++++ b/api/src/lib/transport.ts
+@@ -0,0 +1,179 @@
++import crypto from "crypto";
++import { env } from "../config/env";
++import type {
++  DomainStatus,
++  TenantSettingsJson,
++  TokenTransportChoice,
++} from "../db/schema/tenants";
++
++export interface TenantTransportFields {
++  customDomain: string | null;
++  domainStatus: DomainStatus;
++  transportVersion: number;
++  settings: Pick<TenantSettingsJson, "tokenTransport">;
++}
++
++export interface TransportContextValue {
++  requestHost: string;
++  hostMatch: boolean;
++  mode: TokenTransportChoice;
++  cookieAllowed: boolean;
++  customDomain: string | null;
++  domainStatus: DomainStatus;
++  transportVersion: number;
++}
++
++/**
++ * Whether the tenant's domain configuration supports cookie transport.
++ * In non-production with DEV_SKIP_DOMAIN_CHECKS=true, any non-null customDomain is capable.
++ */
++export function cookieCapable(
++  tenant: Pick<TenantTransportFields, "domainStatus" | "customDomain">,
++  devSkipDomainChecks: boolean = env.DEV_SKIP_DOMAIN_CHECKS &&
++    env.NODE_ENV !== "production"
++): boolean {
++  return (
++    tenant.domainStatus === "active" ||
++    (devSkipDomainChecks && tenant.customDomain !== null)
++  );
++}
++
++/**
++ * Single hook for future plan/entitlement gating of cookie transport.
++ */
++export function canUseCookieTransport(
++  _tenant: Pick<TenantTransportFields, "domainStatus" | "customDomain">
++): boolean {
++  return true;
++}
++
++/**
++ * Effective transport mode for a tenant: 'cookie' only when the tenant chose
++ * 'cookie', is cookie-capable, and is entitled; otherwise 'body'.
++ */
++export function effectiveMode(
++  tenant: Pick<
++    TenantTransportFields,
++    "domainStatus" | "customDomain" | "settings"
++  >,
++  devSkipDomainChecks: boolean = env.DEV_SKIP_DOMAIN_CHECKS &&
++    env.NODE_ENV !== "production"
++): TokenTransportChoice {
++  const choice = tenant.settings?.tokenTransport ?? "body";
++  if (
++    choice === "cookie" &&
++    cookieCapable(tenant, devSkipDomainChecks) &&
++    canUseCookieTransport(tenant)
++  ) {
++    return "cookie";
++  }
++  return "body";
++}
++
++function isActiveOrDegraded(status: DomainStatus): boolean {
++  return status === "active" || status === "degraded";
++}
++
++/**
++ * Whether a tenant update MUST increment `transport_version`.
++ * Bumps when:
++ * - `settings.tokenTransport` changes (normalized with default 'body')
++ * - `customDomain` changes
++ * - `domainStatus` enters or leaves 'active' or 'degraded'
++ */
++export function shouldBumpTransportVersion(
++  prev: {
++    tokenTransport?: TokenTransportChoice;
++    customDomain: string | null;
++    domainStatus: DomainStatus;
++  },
++  next: {
++    tokenTransport?: TokenTransportChoice;
++    customDomain: string | null;
++    domainStatus: DomainStatus;
++  }
++): boolean {
++  const prevChoice = prev.tokenTransport ?? "body";
++  const nextChoice = next.tokenTransport ?? "body";
++  if (prevChoice !== nextChoice) return true;
++  if (prev.customDomain !== next.customDomain) return true;
++  if (
++    prev.domainStatus !== next.domainStatus &&
++    (isActiveOrDegraded(prev.domainStatus) ||
++      isActiveOrDegraded(next.domainStatus))
++  ) {
++    return true;
++  }
++  return false;
++}
++
++function timingSafeEqualStrings(a: string, b: string): boolean {
++  const bufA = Buffer.from(a, "utf8");
++  const bufB = Buffer.from(b, "utf8");
++  if (bufA.length !== bufB.length) return false;
++  return crypto.timingSafeEqual(bufA, bufB);
++}
++
++/**
++ * Extracts and normalizes the request hostname (lowercase, no port).
++ * Only trusts `X-Forwarded-Host` when `EDGE_SHARED_SECRET` is configured
++ * and `X-Edge-Secret` matches it in constant time.
++ */
++export function extractRequestHost(
++  headers: {
++    host?: string;
++    xForwardedHost?: string;
++    xEdgeSecret?: string;
++  },
++  edgeSharedSecret: string | undefined = env.EDGE_SHARED_SECRET
++): string {
++  const trustForwarded =
++    Boolean(edgeSharedSecret) &&
++    Boolean(headers.xEdgeSecret) &&
++    Boolean(headers.xForwardedHost) &&
++    timingSafeEqualStrings(headers.xEdgeSecret!, edgeSharedSecret!);
++
++  const rawHost =
++    (trustForwarded ? headers.xForwardedHost : headers.host) ?? "";
++
++  // Handle comma-separated X-Forwarded-Host by taking the first value.
++  const firstHost = rawHost.split(",")[0].trim();
++  // Strip port (supports host:port; avoids stripping inside bracketed IPv6 unless followed by :port).
++  const withoutPort = firstHost.replace(/:\d+$/, "");
++  return withoutPort.toLowerCase();
++}
++
++/**
++ * Computes the per-request transport context from tenant state and request headers.
++ */
++export function computeTransportContext(
++  tenant: TenantTransportFields,
++  headers: {
++    host?: string;
++    xForwardedHost?: string;
++    xEdgeSecret?: string;
++  },
++  options?: {
++    edgeSharedSecret?: string;
++    devSkipDomainChecks?: boolean;
++  }
++): TransportContextValue {
++  const requestHost = extractRequestHost(
++    headers,
++    options?.edgeSharedSecret ?? env.EDGE_SHARED_SECRET
++  );
++  const hostMatch =
++    tenant.customDomain !== null && requestHost === tenant.customDomain;
++  const mode = effectiveMode(tenant, options?.devSkipDomainChecks);
++  const cookieAllowed = mode === "cookie" && hostMatch;
++
++  return {
++    requestHost,
++    hostMatch,
++    mode,
++    cookieAllowed,
++    customDomain: tenant.customDomain,
++    domainStatus: tenant.domainStatus,
++    transportVersion: tenant.transportVersion,
++  };
++}
+diff --git a/api/src/middleware/tenant-context.ts b/api/src/middleware/tenant-context.ts
+index 5588db8..24c6e53 100644
+--- a/api/src/middleware/tenant-context.ts
++++ b/api/src/middleware/tenant-context.ts
+@@ -25,6 +25,9 @@ export async function tenantContext(c: Context, next: Next) {
+       name: tenants.name,
+       isVerified: tenants.isVerified,
+       settings: tenants.settings,
++      customDomain: tenants.customDomain,
++      domainStatus: tenants.domainStatus,
++      transportVersion: tenants.transportVersion,
+     })
+     .from(tenants)
+     .where(eq(tenants.secretKeyHash, secretKeyHash))
+@@ -43,6 +46,12 @@ export async function tenantContext(c: Context, next: Next) {
+   c.set("tenantId", tenant.id);
+   c.set("tenantName", tenant.name);
+   c.set("tenantSettings", tenant.settings);
++  c.set("tenantTransportMeta", {
++    customDomain: tenant.customDomain,
++    domainStatus: tenant.domainStatus,
++    transportVersion: tenant.transportVersion,
++    settings: tenant.settings,
++  });
+ 
+   await next();
+ }
+diff --git a/api/src/middleware/transport-context.ts b/api/src/middleware/transport-context.ts
+new file mode 100644
+index 0000000..1bc829a
+--- /dev/null
++++ b/api/src/middleware/transport-context.ts
+@@ -0,0 +1,19 @@
++import { Context, Next } from "hono";
++import { computeTransportContext } from "../lib/transport";
++
++/**
++ * Computes per-request transport context (hostMatch, effective mode, cookieAllowed)
++ * from the tenant loaded by `tenantContext` and the request Host / X-Forwarded-Host headers.
++ * Must run immediately after `tenantContext`.
++ */
++export async function transportContext(c: Context, next: Next) {
++  const tenantMeta = c.get("tenantTransportMeta");
++  const ctx = computeTransportContext(tenantMeta, {
++    host: c.req.header("Host"),
++    xForwardedHost: c.req.header("X-Forwarded-Host"),
++    xEdgeSecret: c.req.header("X-Edge-Secret"),
++  });
++
++  c.set("transportContext", ctx);
++  await next();
++}
+diff --git a/api/src/services/tenant-settings.service.ts b/api/src/services/tenant-settings.service.ts
+index 807f388..d5ec3bc 100644
+--- a/api/src/services/tenant-settings.service.ts
++++ b/api/src/services/tenant-settings.service.ts
+@@ -1,12 +1,14 @@
+-import { eq } from "drizzle-orm";
++import { eq, sql } from "drizzle-orm";
+ import { adminDb } from "../db/index";
+-import { tenants } from "../db/schema";
++import { tenants, type TokenTransportChoice } from "../db/schema";
+ import { NotFoundError, ValidationError } from "../utils/error";
++import { shouldBumpTransportVersion } from "../lib/transport";
+ 
+ export interface TenantSettings {
+   riskThreshold: number;
+   failOpen: boolean;
+   allowedOrigins?: string[];
++  tokenTransport?: TokenTransportChoice;
+ }
+ 
+ export async function getTenantSettings(
+@@ -29,26 +31,61 @@ export async function updateTenantSettings(
+   tenantId: string,
+   updates: Partial<TenantSettings>
+ ): Promise<TenantSettings> {
+-  //fetching tenant
+-  const current = await getTenantSettings(tenantId);
++  return adminDb.transaction(async (tx) => {
++    const [tenant] = await tx
++      .select({
++        settings: tenants.settings,
++        customDomain: tenants.customDomain,
++        domainStatus: tenants.domainStatus,
++      })
++      .from(tenants)
++      .where(eq(tenants.id, tenantId))
++      .limit(1);
+ 
+-  const merged: TenantSettings = {
+-    riskThreshold: updates.riskThreshold ?? current.riskThreshold,
+-    failOpen: updates.failOpen ?? current.failOpen,
+-    allowedOrigins: updates.allowedOrigins ?? current.allowedOrigins ?? [],
+-  };
++    if (!tenant) {
++      throw new NotFoundError("Tenant");
++    }
+ 
+-  if (merged.riskThreshold < 0 || merged.riskThreshold > 1) {
+-    throw new ValidationError("Risk Threshold must be between 0.0 and 1.0.");
+-  }
+-  const [updated] = await adminDb
+-    .update(tenants)
+-    .set({
+-      settings: merged,
+-      updatedAt: new Date(),
+-    })
+-    .where(eq(tenants.id, tenantId))
+-    .returning({ settings: tenants.settings });
++    const current = tenant.settings as TenantSettings;
++    const nextChoice: TokenTransportChoice =
++      updates.tokenTransport ?? current.tokenTransport ?? "body";
++
++    const merged: TenantSettings = {
++      riskThreshold: updates.riskThreshold ?? current.riskThreshold,
++      failOpen: updates.failOpen ?? current.failOpen,
++      allowedOrigins: updates.allowedOrigins ?? current.allowedOrigins ?? [],
++      tokenTransport: nextChoice,
++    };
++
++    if (merged.riskThreshold < 0 || merged.riskThreshold > 1) {
++      throw new ValidationError("Risk Threshold must be between 0.0 and 1.0.");
++    }
++
++    const bumpVersion = shouldBumpTransportVersion(
++      {
++        tokenTransport: current.tokenTransport,
++        customDomain: tenant.customDomain,
++        domainStatus: tenant.domainStatus,
++      },
++      {
++        tokenTransport: nextChoice,
++        customDomain: tenant.customDomain,
++        domainStatus: tenant.domainStatus,
++      }
++    );
++
++    const [updated] = await tx
++      .update(tenants)
++      .set({
++        settings: merged,
++        ...(bumpVersion
++          ? { transportVersion: sql`${tenants.transportVersion} + 1` }
++          : {}),
++        updatedAt: new Date(),
++      })
++      .where(eq(tenants.id, tenantId))
++      .returning({ settings: tenants.settings });
+ 
+-  return updated.settings as TenantSettings;
++    return updated.settings as TenantSettings;
++  });
+ }
+diff --git a/api/src/tests/transport.test.ts b/api/src/tests/transport.test.ts
+new file mode 100644
+index 0000000..132c7ab
+--- /dev/null
++++ b/api/src/tests/transport.test.ts
+@@ -0,0 +1,281 @@
++import { describe, expect, it } from "vitest";
++import { Hono } from "hono";
++import {
++  cookieCapable,
++  effectiveMode,
++  shouldBumpTransportVersion,
++  extractRequestHost,
++  computeTransportContext,
++} from "../lib/transport";
++import { transportContext } from "../middleware/transport-context";
++import type { DomainStatus, TokenTransportChoice } from "../db/schema/tenants";
++
++describe("effectiveMode & cookieCapable truth table", () => {
++  const statuses: DomainStatus[] = [
++    "none",
++    "pending",
++    "verified",
++    "active",
++    "degraded",
++  ];
++  const choices: Array<TokenTransportChoice | undefined> = [
++    undefined,
++    "body",
++    "cookie",
++  ];
++
++  for (const domainStatus of statuses) {
++    for (const tokenTransport of choices) {
++      it(`choice=${String(tokenTransport)}, domainStatus=${domainStatus}, devSkip=false`, () => {
++        const tenant = {
++          customDomain: domainStatus === "none" ? null : "auth.acme.com",
++          domainStatus,
++          settings: { tokenTransport },
++        };
++
++        const expectedCapable = domainStatus === "active";
++        expect(cookieCapable(tenant, false)).toBe(expectedCapable);
++
++        const expectedMode: TokenTransportChoice =
++          tokenTransport === "cookie" && expectedCapable ? "cookie" : "body";
++        expect(effectiveMode(tenant, false)).toBe(expectedMode);
++      });
++    }
++  }
++
++  it("allows cookie when DEV_SKIP_DOMAIN_CHECKS=true and customDomain is set", () => {
++    expect(
++      effectiveMode(
++        {
++          customDomain: "auth.sentinel.test",
++          domainStatus: "pending",
++          settings: { tokenTransport: "cookie" },
++        },
++        true
++      )
++    ).toBe("cookie");
++  });
++
++  it("stays body when DEV_SKIP_DOMAIN_CHECKS=true but customDomain is null", () => {
++    expect(
++      effectiveMode(
++        {
++          customDomain: null,
++          domainStatus: "none",
++          settings: { tokenTransport: "cookie" },
++        },
++        true
++      )
++    ).toBe("body");
++  });
++});
++
++describe("shouldBumpTransportVersion truth table", () => {
++  it("does not bump when choice defaults from undefined to body", () => {
++    expect(
++      shouldBumpTransportVersion(
++        { tokenTransport: undefined, customDomain: null, domainStatus: "none" },
++        { tokenTransport: "body", customDomain: null, domainStatus: "none" }
++      )
++    ).toBe(false);
++  });
++
++  it("bumps when choice switches between body and cookie", () => {
++    expect(
++      shouldBumpTransportVersion(
++        {
++          tokenTransport: "body",
++          customDomain: "auth.acme.com",
++          domainStatus: "active",
++        },
++        {
++          tokenTransport: "cookie",
++          customDomain: "auth.acme.com",
++          domainStatus: "active",
++        }
++      )
++    ).toBe(true);
++
++    expect(
++      shouldBumpTransportVersion(
++        {
++          tokenTransport: "cookie",
++          customDomain: "auth.acme.com",
++          domainStatus: "active",
++        },
++        {
++          tokenTransport: "body",
++          customDomain: "auth.acme.com",
++          domainStatus: "active",
++        }
++      )
++    ).toBe(true);
++  });
++
++  it("bumps when customDomain changes", () => {
++    expect(
++      shouldBumpTransportVersion(
++        { tokenTransport: "body", customDomain: null, domainStatus: "none" },
++        {
++          tokenTransport: "body",
++          customDomain: "auth.acme.com",
++          domainStatus: "pending",
++        }
++      )
++    ).toBe(true);
++  });
++
++  it("does not bump for none <-> pending <-> verified transitions", () => {
++    const pairs: Array<[DomainStatus, DomainStatus]> = [
++      ["none", "pending"],
++      ["pending", "verified"],
++      ["verified", "pending"],
++    ];
++    for (const [from, to] of pairs) {
++      expect(
++        shouldBumpTransportVersion(
++          {
++            tokenTransport: "body",
++            customDomain: "auth.acme.com",
++            domainStatus: from,
++          },
++          {
++            tokenTransport: "body",
++            customDomain: "auth.acme.com",
++            domainStatus: to,
++          }
++        )
++      ).toBe(false);
++    }
++  });
++
++  it("bumps when domainStatus enters or leaves active or degraded", () => {
++    const pairs: Array<[DomainStatus, DomainStatus]> = [
++      ["verified", "active"],
++      ["active", "degraded"],
++      ["degraded", "active"],
++      ["active", "none"],
++      ["degraded", "none"],
++    ];
++    for (const [from, to] of pairs) {
++      expect(
++        shouldBumpTransportVersion(
++          {
++            tokenTransport: "cookie",
++            customDomain: "auth.acme.com",
++            domainStatus: from,
++          },
++          {
++            tokenTransport: "cookie",
++            customDomain: "auth.acme.com",
++            domainStatus: to,
++          }
++        )
++      ).toBe(true);
++    }
++  });
++});
++
++describe("extractRequestHost & computeTransportContext", () => {
++  it("strips port and lowercases Host when no edge secret is set", () => {
++    expect(
++      extractRequestHost(
++        {
++          host: "Auth.Acme.COM:8443",
++          xForwardedHost: "evil.example.com",
++          xEdgeSecret: "some-secret",
++        },
++        undefined
++      )
++    ).toBe("auth.acme.com");
++  });
++
++  it("ignores X-Forwarded-Host when X-Edge-Secret does not match", () => {
++    expect(
++      extractRequestHost(
++        {
++          host: "api.sentinel.local:3000",
++          xForwardedHost: "auth.acme.com",
++          xEdgeSecret: "wrong-secret",
++        },
++        "correct-secret"
++      )
++    ).toBe("api.sentinel.local");
++  });
++
++  it("uses X-Forwarded-Host when X-Edge-Secret matches EDGE_SHARED_SECRET", () => {
++    expect(
++      extractRequestHost(
++        {
++          host: "internal-origin:3000",
++          xForwardedHost: "Auth.Acme.com:443",
++          xEdgeSecret: "correct-secret",
++        },
++        "correct-secret"
++      )
++    ).toBe("auth.acme.com");
++  });
++
++  it("computes hostMatch and cookieAllowed accurately", () => {
++    const activeCookieTenant = {
++      customDomain: "auth.acme.com",
++      domainStatus: "active" as const,
++      transportVersion: 3,
++      settings: { tokenTransport: "cookie" as const },
++    };
++
++    expect(
++      computeTransportContext(activeCookieTenant, { host: "auth.acme.com" })
++    ).toEqual({
++      requestHost: "auth.acme.com",
++      hostMatch: true,
++      mode: "cookie",
++      cookieAllowed: true,
++      customDomain: "auth.acme.com",
++      domainStatus: "active",
++      transportVersion: 3,
++    });
++
++    expect(
++      computeTransportContext(activeCookieTenant, { host: "api.sentinel.dev" })
++    ).toEqual({
++      requestHost: "api.sentinel.dev",
++      hostMatch: false,
++      mode: "cookie",
++      cookieAllowed: false,
++      customDomain: "auth.acme.com",
++      domainStatus: "active",
++      transportVersion: 3,
++    });
++  });
++
++  it("transportContext middleware populates c.get('transportContext')", async () => {
++    const app = new Hono();
++    app.use("*", async (c, next) => {
++      c.set("tenantTransportMeta", {
++        customDomain: "auth.acme.com",
++        domainStatus: "active",
++        transportVersion: 2,
++        settings: { tokenTransport: "cookie" },
++      });
++      await next();
++    });
++    app.use("*", transportContext);
++    app.get("/test", (c) => c.json(c.get("transportContext")));
++
++    const res = await app.request("/test", {
++      headers: { Host: "auth.acme.com" },
++    });
++    expect(res.status).toBe(200);
++    const body = await res.json();
++    expect(body).toEqual({
++      requestHost: "auth.acme.com",
++      hostMatch: true,
++      mode: "cookie",
++      cookieAllowed: true,
++      customDomain: "auth.acme.com",
++      domainStatus: "active",
++      transportVersion: 2,
++    });
++  });
++});
+diff --git a/api/src/types/hono.d.ts b/api/src/types/hono.d.ts
+index 7f46947..0572c5b 100644
+--- a/api/src/types/hono.d.ts
++++ b/api/src/types/hono.d.ts
+@@ -1,14 +1,18 @@
+-import 'hono'
++import "hono";
++import type { TenantSettingsJson } from "../db/schema/tenants";
++import type {
++  TenantTransportFields,
++  TransportContextValue,
++} from "../lib/transport";
+ 
+-declare module 'hono'{
+-    interface ContextVariableMap{
+-        tenantId: string;
+-        tenantName: string;
+-        tenantSettings:{
+-            riskThreshold: number;
+-            failOpen: boolean;
+-        };
+-        requestId: string;
+-        userId: string;
+-    }
++declare module "hono" {
++  interface ContextVariableMap {
++    tenantId: string;
++    tenantName: string;
++    tenantSettings: TenantSettingsJson;
++    tenantTransportMeta: TenantTransportFields;
++    transportContext: TransportContextValue;
++    requestId: string;
++    userId: string;
++  }
+ }
+\ No newline at end of file
+diff --git a/api/src/validators/settings.validator.ts b/api/src/validators/settings.validator.ts
+index 9eb87f1..22844dc 100644
+--- a/api/src/validators/settings.validator.ts
++++ b/api/src/validators/settings.validator.ts
+@@ -44,6 +44,7 @@ export const updateSettingsSchema = z
+       .optional(),
+     failOpen: z.boolean().optional(),
+     allowedOrigins: z.array(allowedOriginSchema).optional(),
++    tokenTransport: z.enum(["body", "cookie"]).optional(),
+   })
+   .refine(
+     (data) => Object.keys(data).length > 0,

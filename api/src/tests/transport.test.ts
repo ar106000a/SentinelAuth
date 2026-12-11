@@ -56,7 +56,7 @@ describe("effectiveMode & cookieCapable truth table", () => {
     ).toBe("cookie");
   });
 
-  it("stays body when DEV_SKIP_DOMAIN_CHECKS=true but customDomain is null", () => {
+  it("stays body when DEV_SKIP_DOMAIN_CHECKS=true but customDomain is null or empty", () => {
     expect(
       effectiveMode(
         {
@@ -67,6 +67,29 @@ describe("effectiveMode & cookieCapable truth table", () => {
         true
       )
     ).toBe("body");
+
+    expect(
+      effectiveMode(
+        {
+          customDomain: "",
+          domainStatus: "none",
+          settings: { tokenTransport: "cookie" },
+        },
+        true
+      )
+    ).toBe("body");
+
+    expect(
+      computeTransportContext(
+        {
+          customDomain: "",
+          domainStatus: "active",
+          transportVersion: 1,
+          settings: { tokenTransport: "cookie" },
+        },
+        {}
+      ).hostMatch
+    ).toBe(false);
   });
 });
 
