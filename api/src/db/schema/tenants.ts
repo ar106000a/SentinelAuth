@@ -1,5 +1,14 @@
-import { boolean } from "drizzle-orm/pg-core";
-import { pgTable, uuid, text, timestamp, jsonb } from "drizzle-orm/pg-core";
+import { boolean, integer, pgTable, uuid, text, timestamp, jsonb } from "drizzle-orm/pg-core";
+
+export type DomainStatus = "none" | "pending" | "verified" | "active" | "degraded";
+export type TokenTransportChoice = "body" | "cookie";
+
+export interface TenantSettingsJson {
+  riskThreshold: number;
+  failOpen: boolean;
+  allowedOrigins?: string[];
+  tokenTransport?: TokenTransportChoice;
+}
 
 export const tenants = pgTable("tenants", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -9,17 +18,19 @@ export const tenants = pgTable("tenants", {
   publicKey: text("public_key").notNull(),
   secretKeyHash: text("secret_key_hash").notNull().unique(),
   settings: jsonb("settings")
-    .$type<{
-      riskThreshold: number;
-      failOpen: boolean;
-      allowedOrigins?: string[];
-    }>()
+    .$type<TenantSettingsJson>()
     .notNull()
-    .default({ riskThreshold: 0.7, failOpen: true }),
+    .default({ riskThreshold: 0.7, failOpen: true, tokenTransport: "body" }),
   isVerified: boolean("is_verified").notNull().default(false),
   privateKeyEncrypted: text("private_key_encrypted")
     .notNull()
     .default("sample"),
+  customDomain: text("custom_domain").unique(),
+  domainStatus: text("domain_status").$type<DomainStatus>().notNull().default("none"),
+  domainVerificationToken: text("domain_verification_token"),
+  domainVerifiedAt: timestamp("domain_verified_at"),
+  domainCheckedAt: timestamp("domain_checked_at"),
+  transportVersion: integer("transport_version").notNull().default(1),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });

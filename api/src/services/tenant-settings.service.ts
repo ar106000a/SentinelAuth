@@ -1,12 +1,14 @@
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { adminDb } from "../db/index";
-import { tenants } from "../db/schema";
+import { tenants, type TokenTransportChoice } from "../db/schema";
 import { NotFoundError, ValidationError } from "../utils/error";
+import { shouldBumpTransportVersion } from "../lib/transport";
 
 export interface TenantSettings {
   riskThreshold: number;
   failOpen: boolean;
   allowedOrigins?: string[];
+  tokenTransport?: TokenTransportChoice;
 }
 
 export async function getTenantSettings(
@@ -29,26 +31,61 @@ export async function updateTenantSettings(
   tenantId: string,
   updates: Partial<TenantSettings>
 ): Promise<TenantSettings> {
-  //fetching tenant
-  const current = await getTenantSettings(tenantId);
+  return adminDb.transaction(async (tx) => {
+    const [tenant] = await tx
+      .select({
+        settings: tenants.settings,
+        customDomain: tenants.customDomain,
+        domainStatus: tenants.domainStatus,
+      })
+      .from(tenants)
+      .where(eq(tenants.id, tenantId))
+      .limit(1);
 
-  const merged: TenantSettings = {
-    riskThreshold: updates.riskThreshold ?? current.riskThreshold,
-    failOpen: updates.failOpen ?? current.failOpen,
-    allowedOrigins: updates.allowedOrigins ?? current.allowedOrigins ?? [],
-  };
+    if (!tenant) {
+      throw new NotFoundError("Tenant");
+    }
 
-  if (merged.riskThreshold < 0 || merged.riskThreshold > 1) {
-    throw new ValidationError("Risk Threshold must be between 0.0 and 1.0.");
-  }
-  const [updated] = await adminDb
-    .update(tenants)
-    .set({
-      settings: merged,
-      updatedAt: new Date(),
-    })
-    .where(eq(tenants.id, tenantId))
-    .returning({ settings: tenants.settings });
+    const current = tenant.settings as TenantSettings;
+    const nextChoice: TokenTransportChoice =
+      updates.tokenTransport ?? current.tokenTransport ?? "body";
 
-  return updated.settings as TenantSettings;
+    const merged: TenantSettings = {
+      riskThreshold: updates.riskThreshold ?? current.riskThreshold,
+      failOpen: updates.failOpen ?? current.failOpen,
+      allowedOrigins: updates.allowedOrigins ?? current.allowedOrigins ?? [],
+      tokenTransport: nextChoice,
+    };
+
+    if (merged.riskThreshold < 0 || merged.riskThreshold > 1) {
+      throw new ValidationError("Risk Threshold must be between 0.0 and 1.0.");
+    }
+
+    const bumpVersion = shouldBumpTransportVersion(
+      {
+        tokenTransport: current.tokenTransport,
+        customDomain: tenant.customDomain,
+        domainStatus: tenant.domainStatus,
+      },
+      {
+        tokenTransport: nextChoice,
+        customDomain: tenant.customDomain,
+        domainStatus: tenant.domainStatus,
+      }
+    );
+
+    const [updated] = await tx
+      .update(tenants)
+      .set({
+        settings: merged,
+        ...(bumpVersion
+          ? { transportVersion: sql`${tenants.transportVersion} + 1` }
+          : {}),
+        updatedAt: new Date(),
+      })
+      .where(eq(tenants.id, tenantId))
+      .returning({ settings: tenants.settings });
+
+    return updated.settings as TenantSettings;
+  });
 }

@@ -44,6 +44,7 @@ export const updateSettingsSchema = z
       .optional(),
     failOpen: z.boolean().optional(),
     allowedOrigins: z.array(allowedOriginSchema).optional(),
+    tokenTransport: z.enum(["body", "cookie"]).optional(),
   })
   .refine(
     (data) => Object.keys(data).length > 0,

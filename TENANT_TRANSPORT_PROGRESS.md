@@ -1,0 +1,84 @@
+# Per-Tenant Token Transport — Implementation Log & Agent Handoff
+
+Branch: `feat/tenant-transport` (branched from `feature/p0-6-refresh-token-transport` at `d989ba7`).
+
+---
+
+## Phase 0 — Read-Only Audit Report
+
+### 1. `allowedOrigins` and its Guard
+- **Schema**: [api/src/db/schema/tenants.ts](api/src/db/schema/tenants.ts) stores `settings` (JSONB) typed as `{ riskThreshold: number; failOpen: boolean; allowedOrigins?: string[] }` (default `{ riskThreshold: 0.7, failOpen: true }`).
+- **Validator**: [api/src/validators/settings.validator.ts](api/src/validators/settings.validator.ts) defines `allowedOriginSchema` (rejects `*`, requires `http:` or `https:`, rejects non-empty `pathname`, normalizes to `url.origin`) and `updateSettingsSchema` (`riskThreshold`, `failOpen`, `allowedOrigins`).
+  - *Note*: Current `allowedOriginSchema` does not yet enforce HTTPS-only except `localhost` / `127.0.0.1` (Section 7.7) — will be tightened in Phase 3/4.
+- **Service**: [api/src/services/tenant-settings.service.ts](api/src/services/tenant-settings.service.ts) reads/updates `tenants.settings`, preserving `allowedOrigins` (default `[]`).
+- **Guard**: [api/src/middleware/tenant-origin.ts](api/src/middleware/tenant-origin.ts) (`tenantOriginGuard`) runs on `/api/*` right after `tenantContext`:
+  - Currently a no-op when `env.REQ_BODY_TOKENS` is `false`.
+  - Allows requests without an `Origin` header.
+  - Checks `allowedOrigins.includes(origin)` (no empty-list production block yet), throws `ForbiddenError` on mismatch, and sets uncredentialed CORS headers (`Access-Control-Allow-Origin`, `Allow-Methods`, `Allow-Headers`, `Expose-Headers`).
+
+### 2. Refresh and Cookie Code
+- **Global toggle**: [api/src/config/env.ts](api/src/config/env.ts) has `REQ_BODY_TOKENS` (boolean, default `false`), `REFRESH_SUCCESSOR_ENC_KEY` (required only when `REQ_BODY_TOKENS=true`), `REFRESH_IDLE_TTL`, `REFRESH_ABSOLUTE_TTL`, `REFRESH_GRACE_SECONDS`.
+- **Routes**: [api/src/routes/auth.ts](api/src/routes/auth.ts):
+  - `setRefreshCookie` / `deleteRefreshCookie` set `sentinel_refresh` (`httpOnly: true`, `secure: env.NODE_ENV === "production"`, `sameSite: "Strict"`, `maxAge: 24 * 60 * 60`, `path: "/"`, no `Domain` attribute).
+  - `/login`, `/mfa/verify`, `/refresh`, `/logout` all branch on `env.REQ_BODY_TOKENS`.
+- **Services**:
+  - [api/src/services/refresh-issuance.service.ts](api/src/services/refresh-issuance.service.ts): `issueInitialRefreshToken` branches on `env.REQ_BODY_TOKENS` (cookie mode skips `refresh_token_history` and session `refreshIdleExpiresAt`/`refreshAbsoluteExpiresAt`; body mode writes both). `rotateRefreshToken` implements family rotation, `FOR UPDATE` locking, grace-window replay with `successorCiphertext`, and reuse detection.
+  - [api/src/services/auth.service.ts](api/src/services/auth.service.ts): `refreshAccessToken` and `logoutUser` branch on `env.REQ_BODY_TOKENS`.
+  - [api/src/services/refresh-cleanup.service.ts](api/src/services/refresh-cleanup.service.ts): skips cleanup when `!env.REQ_BODY_TOKENS`.
+  - [api/src/middleware/user-auth.ts](api/src/middleware/user-auth.ts): branches on `env.REQ_BODY_TOKENS` (cookie mode checks `sessions.tokenHash` equality; body mode checks session existence + `!isRevoked` + `!expired`). Must be unified to the P0-6 session check in Phase 2 so cookie-mode rotation works across tabs.
+
+### 3. Settings Validator, Audit Logs, and Dashboard UI
+- **Dashboard API**: [api/src/routes/dashboard.ts](api/src/routes/dashboard.ts) exposes `GET/PUT /dashboard/settings` and `GET /dashboard/audit-logs`.
+- **Audit log validator**: [api/src/validators/audit-log.validator.ts](api/src/validators/audit-log.validator.ts) defines `VALID_EVENT_TYPES` enum; `transport_changed` is not yet present.
+- **Dashboard UI**:
+  - [dashboard/lib/api.ts](dashboard/lib/api.ts): typed client (`apiFetch` with `credentials: "include"`).
+  - [dashboard/components/app/SettingsForm.tsx](dashboard/components/app/SettingsForm.tsx): only edits `riskThreshold` and `failOpen` (no Token Transport card, no Domain section, no Allowed Origins editor yet).
+  - [dashboard/components/auth/VerifyEmailFlow.tsx](dashboard/components/auth/VerifyEmailFlow.tsx): after email verification, shows API keys with `"Continue to sign in"` -> `/login`.
+  - [dashboard/components/auth/LoginForm.tsx](dashboard/components/auth/LoginForm.tsx): redirects to `/app` after login. Per user decision, first login will redirect to `/onboarding/domain`.
+
+### 4. Current CORS Code
+- [api/src/index.ts](api/src/index.ts):
+  - When `REQ_BODY_TOKENS=false`: applies `cookieCors` globally (`origin: ["http://localhost:3001", "http://localhost:3002", "http://localhost:3003"]`, `credentials: true`).
+  - When `REQ_BODY_TOKENS=true`: handles `/api/*` `OPTIONS` preflight with `Access-Control-Allow-Origin: origin ?? "*"` (no `Vary: Origin`, `Max-Age: 86400`), and applies `dashboardCors` to `/dashboard/*` and `/tenants/*`.
+  - *Note*: Preserving `X-Request-ID` in `Allow-Headers` and `Access-Control-Expose-Headers` (`X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Reset, X-Request-ID`) in Phase 3 per user instruction.
+
+### 5. SDK & React Package
+- [sdk/src/index.ts](sdk/src/index.ts), [sdk/src/client.ts](sdk/src/client.ts), [sdk/src/session-manager.ts](sdk/src/session-manager.ts): currently use a static `tokenTransport?: "cookie" | "storage"` config option (default `"cookie"`).
+- [packages/react/src/SentinelAuthProvider.tsx](packages/react/src/SentinelAuthProvider.tsx) & [packages/react/src/useSentinelAuth.ts](packages/react/src/useSentinelAuth.ts): forward and expose `tokenTransport`.
+
+### 6. Conflicts / Notes Found
+- **Resolved via user clarification**:
+  1. `VerifyEmailFlow` -> `/login` -> `/onboarding/domain` on first login (since `/dashboard/domain` requires `dashboardAuth`).
+  2. `tldts` approved as new API dependency.
+  3. Existing `X-Request-ID` and `Access-Control-Expose-Headers` preserved on `/api/*` CORS with a comment note.
+- **Technical note for Phase 2**: [api/src/middleware/user-auth.ts](api/src/middleware/user-auth.ts) still has a `REQ_BODY_TOKENS` branch that checks `sessions.tokenHash` equality in cookie mode; under D1 (unified P0-6 rotation), `userAuth` must always use the session-row validity check (`!isRevoked && now <= expiresAt`).
+- **No blocking conflicts** with the spec. Ready for **Phase 1** upon approval.
+
+---
+
+## Phase 1 — Schema, Env, `effectiveMode`, `transportContext`, Version Bumping
+
+### Approach & Changes
+1. **Env ([api/src/config/env.ts](file:///Users/ali/Vacs/SentinelAuth/api/src/config/env.ts))**:
+   - Added `EDGE_CNAME_TARGET` (required when `NODE_ENV=production`), `EDGE_SHARED_SECRET` (optional), `DEV_SKIP_DOMAIN_CHECKS` (boolean, default `false`, refused when `NODE_ENV=production`), and `DEV_HOST_PORT` (optional positive integer).
+   - *Temporary note*: `REQ_BODY_TOKENS` is kept until Phase 2/3 removes all remaining callers in `auth.ts`, `auth.service.ts`, `refresh-issuance.service.ts`, `user-auth.ts`, `tenant-origin.ts`, and `index.ts` so `typecheck` and existing code stay green after each phase.
+2. **Database Schema & Migration**:
+   - Updated [api/src/db/schema/tenants.ts](file:///Users/ali/Vacs/SentinelAuth/api/src/db/schema/tenants.ts) with `customDomain` (unique, nullable), `domainStatus` (not null, default `'none'`), `domainVerificationToken`, `domainVerifiedAt`, `domainCheckedAt`, `transportVersion` (integer, not null, default `1`), and `settings.tokenTransport` (`'body' | 'cookie'`, default `'body'`).
+   - Generated Drizzle migration [api/src/db/migrations/0009_tenant_transport.sql](file:///Users/ali/Vacs/SentinelAuth/api/src/db/migrations/0009_tenant_transport.sql) (and updated `meta/_journal.json` / `meta/0009_snapshot.json`).
+3. **Pure Transport Helpers ([api/src/lib/transport.ts](file:///Users/ali/Vacs/SentinelAuth/api/src/lib/transport.ts))**:
+   - Implemented `cookieCapable`, `canUseCookieTransport` (returns `true` as single future entitlement hook), `effectiveMode`, `shouldBumpTransportVersion`, `extractRequestHost` (timing-safe `X-Edge-Secret` comparison via `crypto.timingSafeEqual`), and `computeTransportContext`.
+4. **Middleware & Context**:
+   - Updated [api/src/types/hono.d.ts](file:///Users/ali/Vacs/SentinelAuth/api/src/types/hono.d.ts) with `tenantTransportMeta` and `transportContext`.
+   - Updated [api/src/middleware/tenant-context.ts](file:///Users/ali/Vacs/SentinelAuth/api/src/middleware/tenant-context.ts) to select and attach `customDomain`, `domainStatus`, `transportVersion`, and `settings`.
+   - Created [api/src/middleware/transport-context.ts](file:///Users/ali/Vacs/SentinelAuth/api/src/middleware/transport-context.ts) and wired it right after `tenantContext` in [api/src/index.ts](file:///Users/ali/Vacs/SentinelAuth/api/src/index.ts).
+5. **Settings & Version Bumping**:
+   - Added `tokenTransport: z.enum(["body", "cookie"]).optional()` to [api/src/validators/settings.validator.ts](file:///Users/ali/Vacs/SentinelAuth/api/src/validators/settings.validator.ts).
+   - Updated [api/src/services/tenant-settings.service.ts](file:///Users/ali/Vacs/SentinelAuth/api/src/services/tenant-settings.service.ts) to run `updateTenantSettings` in `adminDb.transaction(...)`, normalize `tokenTransport` (default `'body'`), and atomically increment `transportVersion` when `shouldBumpTransportVersion` is true.
+   - *Note*: The `409 DOMAIN_NOT_ACTIVE` guard and `transport_changed` audit log event are scheduled for Phase 4 alongside the domain endpoints.
+6. **Tests ([api/src/tests/transport.test.ts](file:///Users/ali/Vacs/SentinelAuth/api/src/tests/transport.test.ts))**:
+   - Added 27 unit tests covering the `effectiveMode`/`cookieCapable` truth table, `shouldBumpTransportVersion` transitions, `extractRequestHost` with/without `EDGE_SHARED_SECRET`, `computeTransportContext`, and `transportContext` middleware.
+
+### Verification
+- `tsc --noEmit -p api/tsconfig.json`: passed (0 errors).
+- `eslint` on all touched API files: passed (0 errors; 1 pre-existing `no-console` warning in `api/src/index.ts`).
+- `vitest run --root api src/tests/transport.test.ts`: 27/27 passed.

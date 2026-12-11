@@ -76,6 +76,29 @@ const envSchema = z.object({
   REFRESH_ABSOLUTE_TTL: z.string().default("30d"),
   // Grace window in seconds for lost-response idempotency replay.
   REFRESH_GRACE_SECONDS: z.coerce.number().default(10),
+
+  // ── Per-tenant token transport ────────────────────────────────────────────
+  EDGE_CNAME_TARGET: z.string().optional(),
+  EDGE_SHARED_SECRET: z.string().optional(),
+  DEV_SKIP_DOMAIN_CHECKS: z
+    .string()
+    .default("false")
+    .transform((v) => v.toLowerCase() === "true"),
+  DEV_HOST_PORT: z
+    .string()
+    .optional()
+    .transform((v, ctx) => {
+      if (v === undefined || v.trim() === "") return undefined;
+      const n = Number(v);
+      if (!Number.isInteger(n) || n <= 0) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "DEV_HOST_PORT must be a positive integer",
+        });
+        return z.NEVER;
+      }
+      return n;
+    }),
 });
 
 const parsed = envSchema.safeParse(process.env); //we dont use parse() here because if there is an error, it screams out loud unless we wrap a try catch block around it...safeParse() returns a plain object indicating inside whether the validation succeeded or not
@@ -115,6 +138,20 @@ if (data.REQ_BODY_TOKENS === true && !data.REFRESH_SUCCESSOR_ENC_KEY) {
   // In tests provide a deterministic 32-byte key so body-mode tests work without .env.
   data.REFRESH_SUCCESSOR_ENC_KEY = "a".repeat(64);
 }
+
+if (data.NODE_ENV === "production" && !data.EDGE_CNAME_TARGET) {
+  console.error("Invalid environment variables:");
+  console.error("  EDGE_CNAME_TARGET: required when NODE_ENV=production");
+  process.exit(1);
+}
+
+if (data.NODE_ENV === "production" && data.DEV_SKIP_DOMAIN_CHECKS === true) {
+  console.error("Invalid environment variables:");
+  console.error(
+    "  DEV_SKIP_DOMAIN_CHECKS: must not be enabled when NODE_ENV=production"
+  );
+  process.exit(1);
+}
 /**
  * Validated environment variables parsed and normalized for the application.
  */
@@ -148,4 +185,9 @@ export const env = data as {
   REFRESH_IDLE_TTL: string;
   REFRESH_ABSOLUTE_TTL: string;
   REFRESH_GRACE_SECONDS: number;
+  // Per-tenant token transport
+  EDGE_CNAME_TARGET?: string;
+  EDGE_SHARED_SECRET?: string;
+  DEV_SKIP_DOMAIN_CHECKS: boolean;
+  DEV_HOST_PORT?: number;
 };

@@ -20,6 +20,7 @@ import healthRoutes from "./routes/health";
 import tenantRoutes from "./routes/tenants";
 import dashboardRoutes from "./routes/dashboard";
 import { tenantContext } from "./middleware/tenant-context";
+import { transportContext } from "./middleware/transport-context";
 import { tenantOriginGuard } from "./middleware/tenant-origin";
 import authRoutes from "./routes/auth";
 import { assertRlsEnabled } from "./db/assert-rls";
@@ -155,6 +156,7 @@ app.use("/health/*", preAuthRateLimit(MAINT_RATE_LIMIT));
 // tenantContext verifies the Bearer API key and populates c.get("tenantId").
 // It only applies to /api/* — /tenants/* and /dashboard/* use their own auth.
 app.use("/api/*", tenantContext);
+app.use("/api/*", transportContext);
 app.use("/api/*", tenantOriginGuard);
 
 // ─── Layer 2: Tenant rate-limiting (post-auth) ────────────────────────────────
