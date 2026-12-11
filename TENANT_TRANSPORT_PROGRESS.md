@@ -90,3 +90,36 @@ Branch: `feat/tenant-transport` (branched from `feature/p0-6-refresh-token-trans
 - **Env hardening**: Enforced a 32-character minimum on `EDGE_SHARED_SECRET` (when set/non-empty) in [api/src/config/env.ts](file:///Users/ali/Vacs/SentinelAuth/api/src/config/env.ts) and documented that `DEV_HOST_PORT` is only appended to `hostUrl` when `DEV_SKIP_DOMAIN_CHECKS=true`.
 - **DB-backed regression tests**: Added [api/src/tests/settings-transport.test.ts](file:///Users/ali/Vacs/SentinelAuth/api/src/tests/settings-transport.test.ts) (4 DB tests: `409 DOMAIN_NOT_ACTIVE`, `transport_version` increment on switch, preserving `allowedOrigins`/`tokenTransport` on unrelated updates + degraded cookie tenant update, and concurrent `FOR UPDATE` serialization) plus empty-string domain unit tests in [api/src/tests/transport.test.ts](file:///Users/ali/Vacs/SentinelAuth/api/src/tests/transport.test.ts).
 - **Re-verification**: `tsc --noEmit -p api/tsconfig.json` (0 errors), `eslint` (0 errors), `vitest` (31/31 passed across `transport.test.ts` and `settings-transport.test.ts`).
+
+---
+
+## Phase 2 — Unified P0-6 Refresh, Delivery Matrix, Confirm, Cookie-Clear, Logout
+
+### Approach & Changes
+1. **Shared Wire Types ([packages/types/src/index.ts](file:///Users/ali/Vacs/SentinelAuth/packages/types/src/index.ts))**:
+   - Added `TransportMode`, `TransportCarrier`, `TransportMigration`, `TransportConfirmFailureReason`, `TransportWire`, `TransportConfirmResponse`, `CookieClearResponse`, and optional `transport?: TransportWire` on `LoginSuccessResponse`, `LoginMfaResponse`, `MfaVerifyResponse`, `RefreshResponse`. Rebuilt `@sentinelauth/types`.
+2. **Host URL & Matrix Helpers ([api/src/lib/transport.ts](file:///Users/ali/Vacs/SentinelAuth/api/src/lib/transport.ts))**:
+   - Installed `tldts` in `@sentinelauth/api`.
+   - Implemented `isSameSiteOrigin` (using `tldts`'s `getDomain`, with exact hostname fallback for single-label hosts like `localhost`), `buildHostUrl` (`https` unless `DEV_SKIP_DOMAIN_CHECKS`, `DEV_HOST_PORT` appended only when `DEV_SKIP_DOMAIN_CHECKS=true`, null unless `domainStatus === 'active'` and same-site `Origin`), `buildTransportWire`, and `resolveRefreshMatrix` (all 6 rows of Section 7.2).
+3. **Unified P0-6 Refresh & Auth Services**:
+   - [api/src/config/env.ts](file:///Users/ali/Vacs/SentinelAuth/api/src/config/env.ts): `REFRESH_SUCCESSOR_ENC_KEY` is now required in all non-test environments (test fallback `"a".repeat(64)`). `REQ_BODY_TOKENS` remains only for `index.ts` and `tenant-origin.ts` until Phase 3 removes them.
+   - [api/src/services/refresh-issuance.service.ts](file:///Users/ali/Vacs/SentinelAuth/api/src/services/refresh-issuance.service.ts): Removed `REQ_BODY_TOKENS` branching; `issueInitialRefreshToken` always initializes session family expiries and `refresh_token_history`; `rotateRefreshToken` rejects unknown/legacy/expired/revoked tokens with `401 REFRESH_TOKEN_INVALID` and returns `cookieMaxAgeSeconds` (remaining idle lifetime capped by absolute lifetime); added read-only `verifyTransportConfirmToken`.
+   - [api/src/services/refresh-cleanup.service.ts](file:///Users/ali/Vacs/SentinelAuth/api/src/services/refresh-cleanup.service.ts): Cleanup now runs unconditionally.
+   - [api/src/middleware/user-auth.ts](file:///Users/ali/Vacs/SentinelAuth/api/src/middleware/user-auth.ts): Unified to session existence + `!isRevoked` + `now <= expiresAt` so multi-tab cookie rotation does not invalidate other tabs' access tokens.
+   - [api/src/services/auth.service.ts](file:///Users/ali/Vacs/SentinelAuth/api/src/services/auth.service.ts) & [api/src/services/mfa.service.ts](file:///Users/ali/Vacs/SentinelAuth/api/src/services/mfa.service.ts): Unified `refreshAccessToken` and `logoutUser`, added `confirmRefreshToken`, and propagated `cookieMaxAgeSeconds`.
+4. **Auth Routes ([api/src/routes/auth.ts](file:///Users/ali/Vacs/SentinelAuth/api/src/routes/auth.ts)) & Errors ([api/src/utils/error.ts](file:///Users/ali/Vacs/SentinelAuth/api/src/utils/error.ts))**:
+   - Extended `ForbiddenError` with optional `code`.
+   - Updated `POST /api/auth/login` (including `mfaRequired`) and `POST /api/auth/mfa/verify` to deliver via `cookieAllowed ? 'cookie' : 'body'` and include `transport`.
+   - Updated `POST /api/auth/refresh` with body-first precedence, `401 REFRESH_TOKEN_MISSING`, cookie-carrier `Origin` allowlist check (`403 ORIGIN_NOT_ALLOWED`), and the 7.2 matrix (`403 HOST_MISMATCH` before rotation).
+   - Added `POST /api/auth/transport-confirm` (read-only, HTTP 200 with `migration: 'successful' | 'failed'` and `reason`).
+   - Added `POST /api/auth/cookie-clear` (`409 TRANSPORT_IS_COOKIE`, `{ cleared: false }`, or `{ cleared: true }` with `Max-Age=0` cookie).
+   - Updated `POST /api/auth/logout` to accept either carrier, revoke the family, and clear the cookie when cookie was sent or `hostMatch` is true.
+5. **Tests**:
+   - Updated [api/src/tests/auth-body.test.ts](file:///Users/ali/Vacs/SentinelAuth/api/src/tests/auth-body.test.ts) (`REFRESH_TOKEN_MISSING`).
+   - Rewrote [api/src/tests/auth-cookie.test.ts](file:///Users/ali/Vacs/SentinelAuth/api/src/tests/auth-cookie.test.ts) to use an active custom domain + `Host` + `Origin` headers without weakening cookie-attribute assertions.
+   - Added [api/src/tests/tenant-transport-auth.test.ts](file:///Users/ali/Vacs/SentinelAuth/api/src/tests/tenant-transport-auth.test.ts) covering all 6 matrix rows, `HOST_MISMATCH` non-rotation, D3, D8, grace-window dual-carrier replay, `transport-confirm` (read-only + all failure reasons), `cookie-clear` (all 3 cases), settings-switch non-revocation, and legacy token rejection.
+
+### Verification
+- `tsc -p packages/types/tsconfig.json && tsc --noEmit -p api/tsconfig.json`: passed (0 errors).
+- `eslint` on all Phase 2 files: passed (0 errors).
+- `vitest run --root api src/tests/transport.test.ts src/tests/settings-transport.test.ts src/tests/auth-body.test.ts src/tests/auth-cookie.test.ts src/tests/tenant-transport-auth.test.ts`: **70/70 passed**.

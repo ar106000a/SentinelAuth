@@ -201,6 +201,7 @@ export interface MfaVerifyInput {
 export interface MfaVerifyOutput {
   accessToken: string;
   refreshToken: string;
+  cookieMaxAgeSeconds: number;
   userId: string;
 }
 
@@ -221,6 +222,7 @@ export async function verifyMfaChallenge(
 
   let accessToken!: string;
   let refreshToken!: string;
+  let cookieMaxAgeSeconds!: number;
   let userId!: string;
 
   await withTenant(tenantId, async (client: PoolClient) => {
@@ -360,12 +362,14 @@ export async function verifyMfaChallenge(
       })
       .returning({ id: sessions.id });
 
-    refreshToken = await issueInitialRefreshToken({
+    const issued = await issueInitialRefreshToken({
       client,
       tenantId,
       userId: user.id,
       sessionId: session.id,
     });
+    refreshToken = issued.refreshToken;
+    cookieMaxAgeSeconds = issued.cookieMaxAgeSeconds;
 
     await tenantDb
       .update(users)
@@ -389,7 +393,7 @@ export async function verifyMfaChallenge(
     userId = user.id;
   });
 
-  return { accessToken, refreshToken, userId };
+  return { accessToken, refreshToken, cookieMaxAgeSeconds, userId };
 }
 // Helper — duplicated from auth.service.ts for now
 function parseExpiryMs(expiry: string): number {

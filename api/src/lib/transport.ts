@@ -1,5 +1,11 @@
 import crypto from "crypto";
+import { getDomain } from "tldts";
 import { env } from "../config/env";
+import type {
+  TransportCarrier,
+  TransportMigration,
+  TransportWire,
+} from "@sentinelauth/types";
 import type {
   DomainStatus,
   TenantSettingsJson,
@@ -176,4 +182,110 @@ export function computeTransportContext(
     domainStatus: tenant.domainStatus,
     transportVersion: tenant.transportVersion,
   };
+}
+
+/**
+ * Compares the registrable domain of an Origin header against the tenant's
+ * customDomain using `tldts` (D8).
+ */
+export function isSameSiteOrigin(
+  originHeader: string,
+  customDomain: string
+): boolean {
+  let originHost: string;
+  try {
+    originHost = new URL(originHeader).hostname.toLowerCase();
+  } catch {
+    return false;
+  }
+
+  const originRegistrable = getDomain(originHost);
+  const domainRegistrable = getDomain(customDomain.toLowerCase());
+
+  if (originRegistrable && domainRegistrable) {
+    return originRegistrable === domainRegistrable;
+  }
+  return originHost === customDomain.toLowerCase();
+}
+
+/**
+ * Builds `hostUrl` per D8 & Section 6:
+ * - Only emitted when `domainStatus === 'active'` and `customDomain` is non-empty.
+ * - If `Origin` header is present, it must be same-site with `customDomain`.
+ * - Scheme is `https`, except `http` when `DEV_SKIP_DOMAIN_CHECKS` is on (and not production).
+ * - `DEV_HOST_PORT` is appended ONLY when `DEV_SKIP_DOMAIN_CHECKS` is on.
+ */
+export function buildHostUrl(
+  ctx: Pick<TransportContextValue, "customDomain" | "domainStatus">,
+  originHeader?: string,
+  options?: {
+    devSkipDomainChecks?: boolean;
+    devHostPort?: number;
+  }
+): string | null {
+  if (ctx.domainStatus !== "active" || !ctx.customDomain) {
+    return null;
+  }
+  if (originHeader && !isSameSiteOrigin(originHeader, ctx.customDomain)) {
+    return null;
+  }
+
+  const devSkip =
+    options?.devSkipDomainChecks ??
+    (env.DEV_SKIP_DOMAIN_CHECKS && env.NODE_ENV !== "production");
+  const scheme = devSkip ? "http" : "https";
+  const port = devSkip ? (options?.devHostPort ?? env.DEV_HOST_PORT) : undefined;
+  return port ? `${scheme}://${ctx.customDomain}:${port}` : `${scheme}://${ctx.customDomain}`;
+}
+
+export function buildTransportWire(
+  ctx: TransportContextValue,
+  params: {
+    carrier: TransportCarrier;
+    migration: TransportMigration;
+    originHeader?: string;
+  }
+): TransportWire {
+  return {
+    mode: ctx.mode,
+    carrier: params.carrier,
+    hostUrl: buildHostUrl(ctx, params.originHeader),
+    version: ctx.transportVersion,
+    migration: params.migration,
+  };
+}
+
+export type RefreshMatrixResult =
+  | { reject: "HOST_MISMATCH" }
+  | {
+      reject?: undefined;
+      responseCarrier: TransportCarrier;
+      migration: "none" | "pending";
+    };
+
+/**
+ * Section 7.2 refresh carrier & migration matrix.
+ */
+export function resolveRefreshMatrix(
+  inputCarrier: "body" | "cookie",
+  mode: TokenTransportChoice,
+  hostMatch: boolean
+): RefreshMatrixResult {
+  if (inputCarrier === "cookie" && mode === "cookie" && !hostMatch) {
+    return { reject: "HOST_MISMATCH" };
+  }
+  if (inputCarrier === "body" && mode === "body") {
+    return { responseCarrier: "body", migration: "none" };
+  }
+  if (inputCarrier === "body" && mode === "cookie" && hostMatch) {
+    return { responseCarrier: "both", migration: "pending" };
+  }
+  if (inputCarrier === "body" && mode === "cookie" && !hostMatch) {
+    return { responseCarrier: "body", migration: "none" };
+  }
+  if (inputCarrier === "cookie" && mode === "cookie" && hostMatch) {
+    return { responseCarrier: "cookie", migration: "none" };
+  }
+  // inputCarrier === "cookie" && mode === "body" (hostMatch any)
+  return { responseCarrier: "both", migration: "pending" };
 }

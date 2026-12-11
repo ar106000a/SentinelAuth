@@ -48,68 +48,35 @@ export async function userAuth(c: Context, next: Next) {
     throw new AuthenticationError("Token tenant mismatch");
   }
 
-  const tokenHash = hashToken(authHeader);
-
   await withTenant(tenantId, async (client: PoolClient) => {
     const tenantDb = drizzle(client, { schema });
 
-    if (env.REQ_BODY_TOKENS) {
-      // ── Body mode ───────────────────────────────────────────────────────────
-      // Do NOT require hash equality — that would invalidate tokens held by
-      // other tabs every time any tab refreshes.
-      // Instead: verify the session exists and is not revoked.
-      const [session] = await tenantDb
-        .select({
-          id: schema.sessions.id,
-          isRevoked: schema.sessions.isRevoked,
-          expiresAt: schema.sessions.expiresAt,
-        })
-        .from(schema.sessions)
-        .where(
-          and(
-            eq(schema.sessions.id, payload.sessionId as string),
-            eq(schema.sessions.userId, payload.sub),
-            eq(schema.sessions.tenantId, tenantId)
-          )
+    // Unified P0-6 session check: do NOT require access-token hash equality
+    // so multi-tab refresh rotation does not invalidate other tabs' access tokens.
+    const [session] = await tenantDb
+      .select({
+        id: schema.sessions.id,
+        isRevoked: schema.sessions.isRevoked,
+        expiresAt: schema.sessions.expiresAt,
+      })
+      .from(schema.sessions)
+      .where(
+        and(
+          eq(schema.sessions.id, payload.sessionId as string),
+          eq(schema.sessions.userId, payload.sub),
+          eq(schema.sessions.tenantId, tenantId)
         )
-        .limit(1);
+      )
+      .limit(1);
 
-      if (!session) {
-        throw new AuthenticationError("Session Not Found");
-      }
-      if (session.isRevoked) {
-        throw new AuthenticationError("Session has been revoked");
-      }
-      if (new Date() > session.expiresAt) {
-        throw new AuthenticationError("Session has expired");
-      }
-    } else {
-      // ── Cookie mode ─────────────────────────────────────────────────────────
-      // Original hash-equality check unchanged.
-      const [session] = await tenantDb
-        .select({
-          id: schema.sessions.id,
-          isRevoked: schema.sessions.isRevoked,
-          expiresAt: schema.sessions.expiresAt,
-        })
-        .from(schema.sessions)
-        .where(
-          and(
-            eq(schema.sessions.tokenHash, tokenHash),
-            eq(schema.sessions.userId, payload.sub)
-          )
-        )
-        .limit(1);
-
-      if (!session) {
-        throw new AuthenticationError("Session Not Found");
-      }
-      if (session.isRevoked) {
-        throw new AuthenticationError("Session has been revoked");
-      }
-      if (new Date() > session.expiresAt) {
-        throw new AuthenticationError("Session has expired");
-      }
+    if (!session) {
+      throw new AuthenticationError("Session Not Found");
+    }
+    if (session.isRevoked) {
+      throw new AuthenticationError("Session has been revoked");
+    }
+    if (new Date() > session.expiresAt) {
+      throw new AuthenticationError("Session has expired");
     }
 
     c.set("userId", payload.sub);

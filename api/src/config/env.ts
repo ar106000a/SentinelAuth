@@ -140,16 +140,16 @@ if (!data.MASTER_ENCRYPTION_KEY) {
   data.MASTER_ENCRYPTION_KEY = "0".repeat(64);
 }
 
-// Enforce REFRESH_SUCCESSOR_ENC_KEY when body-token mode is enabled.
-if (data.REQ_BODY_TOKENS === true && !data.REFRESH_SUCCESSOR_ENC_KEY) {
+// Enforce REFRESH_SUCCESSOR_ENC_KEY in non-test environments (used by unified P0-6 refresh rotation).
+if (!data.REFRESH_SUCCESSOR_ENC_KEY) {
   if (data.NODE_ENV !== "test") {
     console.error("Invalid environment variables:");
     console.error(
-      "  REFRESH_SUCCESSOR_ENC_KEY: required when REQ_BODY_TOKENS=true"
+      "  REFRESH_SUCCESSOR_ENC_KEY: required in non-test environments"
     );
     process.exit(1);
   }
-  // In tests provide a deterministic 32-byte key so body-mode tests work without .env.
+  // In tests provide a deterministic 32-byte key so refresh tests work without .env.
   data.REFRESH_SUCCESSOR_ENC_KEY = "a".repeat(64);
 }
 

@@ -196,7 +196,7 @@ describe("Body-mode refresh-token transport (REQ_BODY_TOKENS=true)", () => {
 
       expect(res.status).toBe(401);
       const body = (await res.json()) as { error: { code: string } };
-      expect(body.error.code).toBe("MISSING_BODY_TOKEN");
+      expect(body.error.code).toBe("REFRESH_TOKEN_MISSING");
     });
   });
 

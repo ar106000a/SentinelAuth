@@ -1,6 +1,7 @@
 import { Context, Hono } from "hono";
 import {
   AuthenticationError,
+  ConflictError,
   ForbiddenError,
   ValidationError,
 } from "../utils/error";
@@ -18,6 +19,7 @@ import {
   verifyUserEmail,
 } from "../services/user.service";
 import {
+  confirmRefreshToken,
   logFailedLogin,
   loginUser,
   logoutUser,
@@ -47,31 +49,83 @@ import {
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { env } from "../config/env";
 import { clientIp } from "../lib/client-ip";
-import { z } from "zod";
 import { verifyRefreshToken } from "../utils/jwt";
 
+import {
+  buildHostUrl,
+  buildTransportWire,
+  resolveRefreshMatrix,
+} from "../lib/transport";
+
 /**
- * Cookie attributes helper.
- * Per P0-6 requirement #48: One helper owns cookie attributes; no Domain attribute.
+ * Cookie attributes helper (Section 7.6).
+ * One helper owns cookie attributes; no Domain attribute (host-only).
  */
-function setRefreshCookie(c: Context, token: string): void {
+function isSecureCookie(hostUrl: string | null): boolean {
+  return env.NODE_ENV === "production" || Boolean(hostUrl?.startsWith("https://"));
+}
+
+function setRefreshCookie(
+  c: Context,
+  token: string,
+  maxAgeSeconds: number,
+  hostUrl: string | null
+): void {
   setCookie(c, "sentinel_refresh", token, {
     httpOnly: true,
-    secure: env.NODE_ENV === "production",
+    secure: isSecureCookie(hostUrl),
     sameSite: "Strict",
-    maxAge: 24 * 60 * 60,
+    maxAge: maxAgeSeconds,
     path: "/",
   });
 }
 
-function deleteRefreshCookie(c: Context): void {
+function deleteRefreshCookie(c: Context, hostUrl: string | null): void {
   deleteCookie(c, "sentinel_refresh", {
     httpOnly: true,
-    secure: env.NODE_ENV === "production",
+    secure: isSecureCookie(hostUrl),
     sameSite: "Strict",
     path: "/",
     maxAge: 0,
   });
+}
+
+function assertCookieOriginAllowed(c: Context): void {
+  const origin = c.req.header("Origin");
+  if (!origin) {
+    throw new ForbiddenError(
+      "Origin header is required when using cookie transport",
+      "ORIGIN_NOT_ALLOWED"
+    );
+  }
+  const allowedOrigins = c.get("tenantSettings")?.allowedOrigins ?? [];
+  if (allowedOrigins.length === 0) {
+    if (env.NODE_ENV === "production") {
+      throw new ForbiddenError(
+        `Origin ${origin} is not allowed for this tenant`,
+        "ORIGIN_NOT_ALLOWED"
+      );
+    }
+    return;
+  }
+  if (!allowedOrigins.includes(origin)) {
+    throw new ForbiddenError(
+      `Origin ${origin} is not allowed for this tenant`,
+      "ORIGIN_NOT_ALLOWED"
+    );
+  }
+}
+
+async function readOptionalRefreshBodyToken(c: Context): Promise<string | undefined> {
+  try {
+    const body = (await c.req.json()) as { refreshToken?: unknown } | null;
+    if (body && typeof body.refreshToken === "string" && body.refreshToken.length > 0) {
+      return body.refreshToken;
+    }
+  } catch {
+    // Empty or non-JSON body is valid for cookie-carrier requests.
+  }
+  return undefined;
 }
 
 const auth = new Hono();
@@ -134,7 +188,7 @@ auth.post("/login", credentialStuffingGuard, async (c) => {
     );
   }
   try {
-    const { refreshToken, ...result } = await loginUser({
+    const { refreshToken, cookieMaxAgeSeconds, ...result } = await loginUser({
       tenantId,
       email: parsed.data.email,
       password: parsed.data.password,
@@ -147,17 +201,36 @@ auth.post("/login", credentialStuffingGuard, async (c) => {
       await recordSuccessfulLogin(ip);
     }
 
-    if (env.REQ_BODY_TOKENS) {
-      // Body mode: return refresh token in JSON, no cookie.
-      const responseData = refreshToken ? { ...result, refreshToken } : result;
-      return successResponse(c, responseData, 200);
-    } else {
-      // Cookie mode: set HttpOnly cookie, strip from body.
-      if (refreshToken) {
-        setRefreshCookie(c, refreshToken);
-      }
-      return successResponse(c, result, 200);
+    const tCtx = c.get("transportContext");
+    const originHeader = c.req.header("Origin");
+
+    if (result.mfaRequired || !refreshToken) {
+      const transport = buildTransportWire(tCtx, {
+        carrier: "body",
+        migration: "none",
+        originHeader,
+      });
+      return successResponse(c, { ...result, transport }, 200);
     }
+
+    const carrier = tCtx.cookieAllowed ? "cookie" : "body";
+    const transport = buildTransportWire(tCtx, {
+      carrier,
+      migration: "none",
+      originHeader,
+    });
+
+    if (carrier === "cookie") {
+      setRefreshCookie(
+        c,
+        refreshToken,
+        cookieMaxAgeSeconds ?? 24 * 60 * 60,
+        transport.hostUrl
+      );
+      return successResponse(c, { ...result, transport }, 200);
+    }
+
+    return successResponse(c, { ...result, refreshToken, transport }, 200);
   } catch (error) {
     //log failed attempt before re-throwing
     if (
@@ -175,23 +248,35 @@ auth.post("/login", credentialStuffingGuard, async (c) => {
 
 auth.post("/logout", async (c) => {
   const tenantId = c.get("tenantId");
+  const tCtx = c.get("transportContext");
+  const originHeader = c.req.header("Origin");
 
-  if (env.REQ_BODY_TOKENS) {
-    let body: { refreshToken?: unknown } | null;
+  const bodyToken = await readOptionalRefreshBodyToken(c);
+  const cookieToken = getCookie(c, "sentinel_refresh");
+  const refreshToken = bodyToken ?? cookieToken;
+  const shouldClearCookie = Boolean(cookieToken) || tCtx.hostMatch;
+
+  if (refreshToken) {
+    let payload: ReturnType<typeof verifyRefreshToken>;
     try {
-      body = (await c.req.json()) as { refreshToken?: unknown };
+      payload = verifyRefreshToken(refreshToken);
     } catch {
-      body = null;
+      throw new AuthenticationError(
+        "Invalid or expired refresh token",
+        "REFRESH_TOKEN_INVALID"
+      );
     }
-
-    if (body && typeof body.refreshToken === "string") {
-      const payload = verifyRefreshToken(body.refreshToken);
-      if (payload.tenantId !== tenantId) {
-        throw new AuthenticationError("Token tenant mismatch");
-      }
-      await logoutUser(tenantId, payload.sub, "", body.refreshToken);
-      return successResponse(c, { message: "Logged out successfully!" }, 200);
+    if (payload.tenantId !== tenantId) {
+      throw new AuthenticationError(
+        "Token tenant mismatch",
+        "REFRESH_TOKEN_INVALID"
+      );
     }
+    await logoutUser(tenantId, payload.sub, "", refreshToken);
+    if (shouldClearCookie) {
+      deleteRefreshCookie(c, buildHostUrl(tCtx, originHeader));
+    }
+    return successResponse(c, { message: "Logged out successfully!" }, 200);
   }
 
   // Fallback: validate user with userAuth
@@ -203,8 +288,8 @@ auth.post("/logout", async (c) => {
     throw new ValidationError("Token absent with request");
   }
 
-  if (!env.REQ_BODY_TOKENS) {
-    deleteRefreshCookie(c);
+  if (shouldClearCookie) {
+    deleteRefreshCookie(c, buildHostUrl(tCtx, originHeader));
   }
 
   await logoutUser(tenantId, userId!, token);
@@ -213,49 +298,156 @@ auth.post("/logout", async (c) => {
 
 auth.post("/refresh", async (c) => {
   const tenantId = c.get("tenantId");
+  const tCtx = c.get("transportContext");
+  const originHeader = c.req.header("Origin");
 
-  let refreshToken: string | undefined;
+  const bodyToken = await readOptionalRefreshBodyToken(c);
+  const cookieToken = getCookie(c, "sentinel_refresh");
 
-  if (env.REQ_BODY_TOKENS) {
-    // Body mode: read refresh token from JSON body.
-    let body: unknown;
-    try {
-      body = await c.req.json();
-    } catch {
-      throw new AuthenticationError(
-        "MISSING_BODY_TOKEN: Request body must be valid JSON with refreshToken in body-token mode",
-        "MISSING_BODY_TOKEN"
-      );
-    }
-    const parsed = z.object({ refreshToken: z.string() }).safeParse(body);
-    if (!parsed.success) {
-      throw new AuthenticationError(
-        "MISSING_BODY_TOKEN: refreshToken is required in body when REQ_BODY_TOKENS=true",
-        "MISSING_BODY_TOKEN"
-      );
-    }
-    refreshToken = parsed.data.refreshToken;
-  } else {
-    // Cookie mode: read from HttpOnly cookie.
-    const cookie = getCookie(c, "sentinel_refresh");
-    if (!cookie || typeof cookie !== "string") {
-      throw new AuthenticationError("refreshToken is required");
-    }
-    refreshToken = cookie;
+  const inputCarrier = bodyToken ? "body" : cookieToken ? "cookie" : null;
+  const refreshToken = bodyToken ?? cookieToken;
+
+  if (!inputCarrier || !refreshToken) {
+    throw new AuthenticationError(
+      "Refresh token is missing",
+      "REFRESH_TOKEN_MISSING"
+    );
+  }
+
+  if (inputCarrier === "cookie") {
+    assertCookieOriginAllowed(c);
+  }
+
+  const matrix = resolveRefreshMatrix(inputCarrier, tCtx.mode, tCtx.hostMatch);
+  if (matrix.reject === "HOST_MISMATCH") {
+    throw new ForbiddenError(
+      "Refresh cookie must be sent to the tenant's custom domain",
+      "HOST_MISMATCH"
+    );
   }
 
   const result = await refreshAccessToken(tenantId, refreshToken);
+  const transport = buildTransportWire(tCtx, {
+    carrier: matrix.responseCarrier,
+    migration: matrix.migration,
+    originHeader,
+  });
 
-  if (env.REQ_BODY_TOKENS) {
-    // Body mode: return both tokens in JSON.
-    return successResponse(c, result, 200);
-  } else {
-    // Cookie mode: rotate the cookie, strip refresh from body.
-    if (result.refreshToken) {
-      setRefreshCookie(c, result.refreshToken);
-    }
-    return successResponse(c, { accessToken: result.accessToken }, 200);
+  if (matrix.responseCarrier === "cookie" || matrix.responseCarrier === "both") {
+    setRefreshCookie(
+      c,
+      result.refreshToken,
+      result.cookieMaxAgeSeconds,
+      transport.hostUrl
+    );
   }
+
+  const responseData: {
+    accessToken: string;
+    refreshToken?: string;
+    transport: typeof transport;
+  } = {
+    accessToken: result.accessToken,
+    transport,
+  };
+
+  if (matrix.responseCarrier === "body" || matrix.responseCarrier === "both") {
+    responseData.refreshToken = result.refreshToken;
+  }
+
+  return successResponse(c, responseData, 200);
+});
+
+auth.post("/transport-confirm", async (c) => {
+  const tenantId = c.get("tenantId");
+  const tCtx = c.get("transportContext");
+  const originHeader = c.req.header("Origin");
+
+  const bodyToken = await readOptionalRefreshBodyToken(c);
+  const cookieToken = getCookie(c, "sentinel_refresh");
+  const source = bodyToken ? "body" : cookieToken ? "cookie" : null;
+  const token = bodyToken ?? cookieToken;
+
+  if (source === "cookie") {
+    assertCookieOriginAllowed(c);
+  }
+
+  if (!source || !token) {
+    return successResponse(
+      c,
+      {
+        transport: buildTransportWire(tCtx, {
+          carrier: "body",
+          migration: "failed",
+          originHeader,
+        }),
+        reason: "no_token" as const,
+      },
+      200
+    );
+  }
+
+  const check = await confirmRefreshToken(tenantId, token);
+  if (!check.ok) {
+    return successResponse(
+      c,
+      {
+        transport: buildTransportWire(tCtx, {
+          carrier: source,
+          migration: "failed",
+          originHeader,
+        }),
+        reason: check.reason,
+      },
+      200
+    );
+  }
+
+  if (source === "cookie" && !tCtx.cookieAllowed) {
+    return successResponse(
+      c,
+      {
+        transport: buildTransportWire(tCtx, {
+          carrier: "cookie",
+          migration: "failed",
+          originHeader,
+        }),
+        reason: "host_mismatch" as const,
+      },
+      200
+    );
+  }
+
+  return successResponse(
+    c,
+    {
+      transport: buildTransportWire(tCtx, {
+        carrier: source,
+        migration: "successful",
+        originHeader,
+      }),
+    },
+    200
+  );
+});
+
+auth.post("/cookie-clear", async (c) => {
+  const tCtx = c.get("transportContext");
+  const originHeader = c.req.header("Origin");
+
+  if (tCtx.mode === "cookie") {
+    throw new ConflictError(
+      "Cannot clear cookie while effective transport mode is cookie",
+      "TRANSPORT_IS_COOKIE"
+    );
+  }
+
+  if (!tCtx.hostMatch) {
+    return successResponse(c, { cleared: false }, 200);
+  }
+
+  deleteRefreshCookie(c, buildHostUrl(tCtx, originHeader));
+  return successResponse(c, { cleared: true }, 200);
 });
 
 auth.post("/forgot-password", async (c) => {
@@ -404,7 +596,7 @@ auth.post("/mfa/verify", async (c) => {
     );
   }
 
-  const { refreshToken, ...result } = await verifyMfaChallenge({
+  const { refreshToken, cookieMaxAgeSeconds, ...result } = await verifyMfaChallenge({
     tenantId,
     sessionChallenge: parsed.data.sessionChallenge,
     code: parsed.data.code,
@@ -412,15 +604,20 @@ auth.post("/mfa/verify", async (c) => {
     fingerprint: parsed.data.fingerprint ?? null,
   });
 
-  if (env.REQ_BODY_TOKENS) {
-    // Body mode: return refresh token in JSON response.
-    return successResponse(c, { ...result, refreshToken }, 200);
-  } else {
-    // Cookie mode: set HttpOnly cookie, strip from body.
-    if (refreshToken) {
-      setRefreshCookie(c, refreshToken);
-    }
-    return successResponse(c, result, 200);
+  const tCtx = c.get("transportContext");
+  const originHeader = c.req.header("Origin");
+  const carrier = tCtx.cookieAllowed ? "cookie" : "body";
+  const transport = buildTransportWire(tCtx, {
+    carrier,
+    migration: "none",
+    originHeader,
+  });
+
+  if (carrier === "cookie") {
+    setRefreshCookie(c, refreshToken, cookieMaxAgeSeconds, transport.hostUrl);
+    return successResponse(c, { ...result, transport }, 200);
   }
+
+  return successResponse(c, { ...result, refreshToken, transport }, 200);
 });
 export default auth;

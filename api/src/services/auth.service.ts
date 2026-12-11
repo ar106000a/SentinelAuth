@@ -32,6 +32,8 @@ import { checkAndRecordDeviceFingerprint } from "./device-fingerprint.service.js
 import {
   issueInitialRefreshToken,
   rotateRefreshToken,
+  verifyTransportConfirmToken,
+  type ConfirmTokenCheckResult,
 } from "./refresh-issuance.service";
 
 export interface LoginInput {
@@ -46,6 +48,7 @@ export interface LoginInput {
 export interface LoginOutput {
   accessToken?: string;
   refreshToken?: string;
+  cookieMaxAgeSeconds?: number;
   mfaRequired: boolean;
   sessionChallenge?: string;
   userId: string;
@@ -74,6 +77,7 @@ export async function loginUser(input: LoginInput): Promise<LoginOutput> {
   let sessionChallengeOut: string | undefined;
   let accessToken: string | undefined;
   let refreshToken: string | undefined;
+  let cookieMaxAgeSeconds: number | undefined;
   let userId: string;
 
   //checking if the tenant exists or not
@@ -302,12 +306,14 @@ export async function loginUser(input: LoginInput): Promise<LoginOutput> {
       })
       .returning({ id: schema.sessions.id });
 
-    refreshToken = await issueInitialRefreshToken({
+    const issued = await issueInitialRefreshToken({
       client,
       tenantId,
       userId: user.id,
       sessionId: session.id,
     });
+    refreshToken = issued.refreshToken;
+    cookieMaxAgeSeconds = issued.cookieMaxAgeSeconds;
 
     //Update Login Hour Profile
     const currentProfile =
@@ -346,6 +352,7 @@ export async function loginUser(input: LoginInput): Promise<LoginOutput> {
   return {
     accessToken: accessToken,
     refreshToken: refreshToken,
+    cookieMaxAgeSeconds,
     mfaRequired,
     sessionChallenge: sessionChallengeOut,
     userId: userId!,
@@ -379,8 +386,8 @@ export async function logoutUser(
   await withTenant(tenantId, async (client: PoolClient) => {
     const tenantDb = drizzle(client, { schema });
 
-    if (env.REQ_BODY_TOKENS && refreshToken) {
-      // Body mode: revoke by refresh-token family (session), which allows
+    if (refreshToken) {
+      // Revoke by refresh-token family (session), which allows
       // logout even after the access token has expired.
       const refreshHash = hashToken(refreshToken);
       const historyRows = await client.query<{ session_id: string }>(
@@ -398,7 +405,7 @@ export async function logoutUser(
       // Fall through to access-token-based revocation if refresh not found.
     }
 
-    // Cookie mode (or body mode without a refresh token): revoke by access token hash.
+    // Access-token fallback: revoke by access token hash.
     await tenantDb
       .update(schema.sessions)
       .set({ isRevoked: true })
@@ -414,15 +421,27 @@ export async function logoutUser(
 export interface RefreshOutput {
   accessToken: string;
   refreshToken: string;
+  cookieMaxAgeSeconds: number;
 }
 
 export async function refreshAccessToken(
   tenantId: string,
   refreshToken: string
 ): Promise<RefreshOutput> {
-  const payload = verifyRefreshToken(refreshToken);
+  let payload: ReturnType<typeof verifyRefreshToken>;
+  try {
+    payload = verifyRefreshToken(refreshToken);
+  } catch {
+    throw new AuthenticationError(
+      "Invalid or expired refresh token",
+      "REFRESH_TOKEN_INVALID"
+    );
+  }
   if (payload.tenantId !== tenantId) {
-    throw new AuthenticationError("Token tenant mismatch");
+    throw new AuthenticationError(
+      "Token tenant mismatch",
+      "REFRESH_TOKEN_INVALID"
+    );
   }
 
   const [tenant] = await adminDb
@@ -435,135 +454,84 @@ export async function refreshAccessToken(
     throw new AuthenticationError("Tenant configuration error");
   }
 
-  let accessToken: string;
-  let newRefreshToken: string;
+  let accessToken!: string;
+  let newRefreshToken!: string;
+  let cookieMaxAgeSeconds!: number;
 
   await withTenant(tenantId, async (client: PoolClient) => {
-    if (env.REQ_BODY_TOKENS) {
-      // ── Body mode: full rotation with history table ───────────────────────
-      const rotated = await rotateRefreshToken({
-        client,
-        tenantId,
-        refreshToken,
-      });
+    const rotated = await rotateRefreshToken({
+      client,
+      tenantId,
+      refreshToken,
+    });
 
-      // Verify the user still exists.
-      const tenantDb = drizzle(client, { schema });
-      const [user] = await tenantDb
-        .select()
-        .from(schema.users)
-        .where(
-          and(
-            eq(schema.users.id, rotated.accessTokenSub),
-            eq(schema.users.tenantId, tenantId)
-          )
+    const tenantDb = drizzle(client, { schema });
+    const [user] = await tenantDb
+      .select()
+      .from(schema.users)
+      .where(
+        and(
+          eq(schema.users.id, rotated.accessTokenSub),
+          eq(schema.users.tenantId, tenantId)
         )
-        .limit(1);
+      )
+      .limit(1);
 
-      if (!user) {
-        throw new AuthenticationError("User not found");
-      }
-
-      newRefreshToken = rotated.newRefreshToken;
-
-      // In body mode, access-token validation does NOT use hash equality
-      // (that would invalidate other tabs). We mint a fresh access token;
-      // userAuth only checks session existence + revocation status.
-      accessToken = signJwt(
-        {
-          sub: user.id,
-          tenantId: user.tenantId,
-          email: user.email,
-          isVerified: user.isVerified,
-          sessionId: rotated.sessionId,
-        },
-        tenant.privateKeyEncrypted
-      );
-
-      // Update the access-token hash + expiry on the session for cookie-mode
-      // compatibility (body mode userAuth no longer checks the hash, but we
-      // keep the field accurate for metrics/debugging).
-      const newTokenHash = hashToken(accessToken);
-      const newExpiresAt = new Date(
-        Date.now() + parseExpiry(env.JWT_ACCESS_EXPIRY)
-      );
-      await client.query(
-        `UPDATE sessions SET token_hash = $1, expires_at = $2 WHERE id = $3 AND tenant_id = $4`,
-        [newTokenHash, newExpiresAt, rotated.sessionId, tenantId]
-      );
-    } else {
-      // ── Cookie mode: existing behavior unchanged ──────────────────────────
-      const tenantDb = drizzle(client, { schema });
-
-      const [session] = await tenantDb
-        .select()
-        .from(schema.sessions)
-        .where(
-          and(
-            eq(schema.sessions.tenantId, tenantId),
-            eq(schema.sessions.userId, payload.sub),
-            eq(schema.sessions.id, payload.sessionId)
-          )
-        )
-        .limit(1);
-
-      if (!session || session.isRevoked) {
-        throw new AuthenticationError("Session is invalid or has been revoked");
-      }
-
-      const [user] = await tenantDb
-        .select()
-        .from(schema.users)
-        .where(
-          and(
-            eq(schema.users.id, payload.sub),
-            eq(schema.users.tenantId, tenantId)
-          )
-        )
-        .limit(1);
-
-      if (!user) {
-        throw new AuthenticationError("User not found");
-      }
-
-      newRefreshToken = signRefreshToken({
-        sub: user.id,
-        tenantId,
-        sessionId: session.id,
-      });
-
-      accessToken = signJwt(
-        {
-          sub: user.id,
-          tenantId: user.tenantId,
-          email: user.email,
-          isVerified: user.isVerified,
-          sessionId: session.id,
-        },
-        tenant.privateKeyEncrypted
-      );
-
-      const newTokenHash = hashToken(accessToken);
-      const newExpiresAt = new Date(
-        Date.now() + parseExpiry(env.JWT_ACCESS_EXPIRY)
-      );
-
-      await tenantDb
-        .update(schema.sessions)
-        .set({
-          tokenHash: newTokenHash,
-          expiresAt: newExpiresAt,
-        })
-        .where(
-          and(
-            eq(schema.sessions.id, session.id),
-            eq(schema.sessions.tenantId, tenantId)
-          )
-        );
+    if (!user) {
+      throw new AuthenticationError("User not found", "REFRESH_TOKEN_INVALID");
     }
+
+    newRefreshToken = rotated.newRefreshToken;
+    cookieMaxAgeSeconds = rotated.cookieMaxAgeSeconds;
+
+    accessToken = signJwt(
+      {
+        sub: user.id,
+        tenantId: user.tenantId,
+        email: user.email,
+        isVerified: user.isVerified,
+        sessionId: rotated.sessionId,
+      },
+      tenant.privateKeyEncrypted
+    );
+
+    const newTokenHash = hashToken(accessToken);
+    const newExpiresAt = new Date(
+      Date.now() + parseExpiry(env.JWT_ACCESS_EXPIRY)
+    );
+    await client.query(
+      `UPDATE sessions SET token_hash = $1, expires_at = $2 WHERE id = $3 AND tenant_id = $4`,
+      [newTokenHash, newExpiresAt, rotated.sessionId, tenantId]
+    );
   });
 
-  return { accessToken: accessToken!, refreshToken: newRefreshToken! };
+  return {
+    accessToken,
+    refreshToken: newRefreshToken,
+    cookieMaxAgeSeconds,
+  };
+}
+
+/**
+ * Read-only verification for POST /api/auth/transport-confirm (Section 7.3).
+ */
+export async function confirmRefreshToken(
+  tenantId: string,
+  refreshToken: string
+): Promise<ConfirmTokenCheckResult> {
+  let payload: ReturnType<typeof verifyRefreshToken>;
+  try {
+    payload = verifyRefreshToken(refreshToken);
+  } catch {
+    return { ok: false, reason: "invalid_token" };
+  }
+  if (payload.tenantId !== tenantId) {
+    return { ok: false, reason: "invalid_token" };
+  }
+
+  return withTenant(tenantId, async (client: PoolClient) =>
+    verifyTransportConfirmToken({ client, tenantId, refreshToken })
+  );
 }
 
 export interface LogFailedLoginOptions {
