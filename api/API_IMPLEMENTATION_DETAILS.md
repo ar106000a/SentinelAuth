@@ -527,6 +527,25 @@ Requests flow through middleware in the following order:
 - **PUT Body**: `{ riskThreshold?: number (0.0 - 1.0), failOpen?: boolean }`
 - **Flow**: Merges and validates settings object, updates `tenants.settings` JSONB column.
 
+#### Custom Domain & Verification Routes
+- `GET /dashboard/domain` returns the configured domain, domain status,
+  verification instructions, effective transport mode, and transport version.
+- `POST /dashboard/domain` sets or updates a pending custom domain. Re-posting
+  the same domain is idempotent.
+- `POST /dashboard/domain/verify` verifies CNAME, TXT, and HTTPS health probe
+  checks, never downgrading an already-active domain.
+- `DELETE /dashboard/domain` removes a body-mode domain and is blocked while
+  the tenant transport mode is cookie.
+- Verification performs a CNAME/TXT check and an HTTPS probe. The probe uses
+  `https.request` with a custom connect-time `dns.lookup` callback. Every
+  resolved IPv4/IPv6 address is checked against `net.BlockList`; private,
+  loopback, link-local, CGNAT, benchmarking (`198.18.0.0/15`), unspecified,
+  unique-local, and IPv4-mapped private addresses are rejected. This prevents
+  DNS rebinding between a separate pre-check and the connection lookup.
+- Probe responses are capped at 4096 bytes, requests timeout after 5 seconds,
+  redirects are not followed, and successful bodies must contain
+  `{ "service": "sentinelauth" }`.
+
 #### `POST /dashboard/keys/rotate`
 - **Middleware**: `dashboardAuth`
 - **Flow**: Generates new RSA 2048-bit keypair and new 32-byte API Secret Key -> Encrypts private key -> Updates tenant credentials in DB -> Revokes ALL active user sessions in `sessions` table (`isRevoked = true`) -> Logs `key_rotated` to `risk_logs` -> Returns new `publicKey` and `secretKey`.

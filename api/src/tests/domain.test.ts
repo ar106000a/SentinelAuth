@@ -5,7 +5,13 @@ import app from "../index.js";
 import { adminDb } from "../db/index.js";
 import { env } from "../config/env.js";
 import { riskLogs, tenants } from "../db/schema/index.js";
-import { verifyCustomDomain } from "../services/domain.service.js";
+import {
+  defaultDomainVerifyDeps,
+  executeSecureProbe,
+  isDisallowedProbeAddress,
+  safeProbeLookup,
+  verifyCustomDomain,
+} from "../services/domain.service.js";
 import { cleanupTenants } from "./utils/seed.js";
 
 const TENANT_A_EMAIL = "domain-a@sentineltest.com";
@@ -63,6 +69,40 @@ afterAll(async () => {
 });
 
 describe("Phase 4 — Domain endpoints, settings, /health, and transport_changed audit", () => {
+  it("blocks benchmark and private probe address ranges, including IPv6", () => {
+    expect(isDisallowedProbeAddress("198.18.0.1", 4)).toBe(true);
+    expect(isDisallowedProbeAddress("198.19.255.255", 4)).toBe(true);
+    expect(isDisallowedProbeAddress("93.184.216.34", 4)).toBe(false);
+    expect(isDisallowedProbeAddress("127.0.0.1", 4)).toBe(true);
+    expect(isDisallowedProbeAddress("::", 6)).toBe(true);
+    expect(isDisallowedProbeAddress("::1", 6)).toBe(true);
+    expect(isDisallowedProbeAddress("fc00::1", 6)).toBe(true);
+    expect(isDisallowedProbeAddress("fe80::1", 6)).toBe(true);
+    expect(isDisallowedProbeAddress("2606:4700:4700::1111", 6)).toBe(false);
+  });
+
+  it("blocks private addresses in the connect-time HTTPS lookup", async () => {
+    await new Promise<void>((resolve, reject) => {
+      safeProbeLookup("localhost", {}, (err) => {
+        try {
+          expect(err).toBeInstanceOf(Error);
+          expect((err as Error).message).toContain("private or disallowed IP");
+          resolve();
+        } catch (error) {
+          reject(error);
+        }
+      });
+    });
+
+    await expect(
+      executeSecureProbe(
+        "https://example.com/health",
+        (hostname, options, callback) =>
+          callback(new Error(`Blocked address: ${hostname}`), [], 0)
+      )
+    ).rejects.toThrow("Blocked address");
+  });
+
   it("GET /health includes service: 'sentinelauth'", async () => {
     const res = await app.fetch(new Request("http://localhost/health"));
     const body = (await res.json()) as { service: string; status: string };
@@ -144,8 +184,8 @@ describe("Phase 4 — Domain endpoints, settings, /health, and transport_changed
     vi.spyOn(dns, "lookup").mockResolvedValue([
       { address: "93.184.216.34", family: 4 },
     ] as never);
-    const fetchSpy = vi
-      .spyOn(globalThis, "fetch")
+    const probeSpy = vi
+      .spyOn(defaultDomainVerifyDeps, "fetchProbe")
       .mockRejectedValue(new Error("Unreachable in mock"));
     const cnameFail = await app.fetch(
       new Request("http://localhost/dashboard/domain/verify", {
@@ -177,9 +217,10 @@ describe("Phase 4 — Domain endpoints, settings, /health, and transport_changed
 
     // 3. CNAME + TXT pass, probe fails -> verified
     vi.spyOn(dns, "resolveTxt").mockResolvedValue([[expectedTxt]]);
-    fetchSpy.mockResolvedValueOnce(
-      new Response(JSON.stringify({ status: "ok" }), { status: 200 })
-    );
+    probeSpy.mockResolvedValueOnce({
+      status: 200,
+      json: async () => ({ status: "ok" }),
+    });
     const probeFail = await app.fetch(
       new Request("http://localhost/dashboard/domain/verify", {
         method: "POST",
@@ -193,11 +234,10 @@ describe("Phase 4 — Domain endpoints, settings, /health, and transport_changed
     expect(probeFailBody.data.checks.find((c) => c.name === "probe")?.ok).toBe(false);
 
     // 4. All three pass -> active
-    fetchSpy.mockResolvedValueOnce(
-      new Response(JSON.stringify({ service: "sentinelauth", status: "ok" }), {
-        status: 200,
-      })
-    );
+    probeSpy.mockResolvedValueOnce({
+      status: 200,
+      json: async () => ({ service: "sentinelauth", status: "ok" }),
+    });
     const activeRes = await app.fetch(
       new Request("http://localhost/dashboard/domain/verify", {
         method: "POST",
@@ -211,7 +251,7 @@ describe("Phase 4 — Domain endpoints, settings, /health, and transport_changed
     expect(activeBody.data.checks.every((c) => c.ok)).toBe(true);
 
     // 5. Never downgrades an already-active domain
-    fetchSpy.mockRejectedValueOnce(new Error("TLS timeout"));
+    probeSpy.mockRejectedValueOnce(new Error("TLS timeout"));
     const reverifyRes = await app.fetch(
       new Request("http://localhost/dashboard/domain/verify", {
         method: "POST",

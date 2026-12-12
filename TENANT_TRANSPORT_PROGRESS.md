@@ -202,9 +202,11 @@ Branch: `feat/tenant-transport` (branched from `feature/p0-6-refresh-token-trans
 ### Phase 4 Review Fixes & Notes
 - **Verify race guard**: `verifyCustomDomain` in [api/src/services/domain.service.ts](file:///Users/ali/Vacs/SentinelAuth/api/src/services/domain.service.ts) now selects `domainVerificationToken` under `FOR UPDATE` and throws `409 DOMAIN_CHANGED` if `customDomain` or `domainVerificationToken` changed while DNS/HTTP checks were running.
 - **`setCustomDomain` hardening**: Re-posting the same hostname is idempotent (returns current state without resetting `active` or bumping version); changing to a different domain while `tokenTransport === "cookie"` returns `409 DOMAIN_IN_USE`; concurrent unique-constraint `23505` errors are mapped to `409 DOMAIN_IN_USE`.
+- **DNS rebinding-safe probe**: The HTTPS health probe now performs address validation inside the HTTP client's connect-time DNS lookup instead of relying only on a separate pre-fetch lookup. `defaultDomainVerifyDeps.fetchProbe` uses `https.request(..., { lookup: safeProbeLookup })`; the lookup callback rejects the entire DNS answer if any resolved address is private or disallowed. This closes the public-precheck/private-connect rebinding window. The optional pre-check remains a fast, separate guard.
+- **Expanded probe BlockList**: Added `198.18.0.0/15` to the probe blocklist. The blocklist now covers loopback, private RFC1918, link-local, CGNAT, benchmarking, unspecified, unique-local, and link-local IPv6 ranges, plus IPv4-mapped IPv6 private addresses.
 - **Probe hardening & rate limit**:
-  - `verifyCustomDomain` resolves the hostname (`dns.lookup(..., { all: true })`) and blocks loopback, private, link-local (`169.254.0.0/16`), CGNAT, and unique-local IPv4/IPv6 addresses (including IPv4-mapped `::ffff:`) via `net.BlockList` before connecting.
-  - `fetchProbe` caps response body reads at 4 KB (`4096` bytes) before `JSON.parse`.
+  - `verifyCustomDomain` resolves the hostname (`dns.lookup(..., { all: true })`) and blocks loopback, private, link-local (`169.254.0.0/16`), CGNAT, benchmarking (`198.18.0.0/15`), unspecified, unique-local, and link-local IPv6 addresses (including IPv4-mapped `::ffff:`) via `net.BlockList` before connecting.
+  - `safeProbeLookup` validates every address inside the actual `https.request` lookup and `fetchProbe` caps response body reads at 4 KB (`4096` bytes) before `JSON.parse`.
   - Added `tenantRateLimit(DOMAIN_VERIFY_RATE_LIMIT)` (`10` burst, `0.2/s` refill) on `POST /dashboard/domain/verify` in [api/src/routes/dashboard.ts](file:///Users/ali/Vacs/SentinelAuth/api/src/routes/dashboard.ts).
 - **Null JSON body**: `POST /dashboard/domain` safely reads `body?.domain` so a JSON `null` body returns `400 DOMAIN_INVALID` instead of `500`.
 - **Dashboard fixes**:
@@ -277,7 +279,7 @@ Branch: `feat/tenant-transport` (branched from `feature/p0-6-refresh-token-trans
 - SDK full suite: **17 test files, 176 tests passed**.
 - React full suite: **7 test files, 39 tests passed**.
 - API full suite, serial mode (`--no-file-parallelism --maxWorkers=1`):
-  **36 test files, 346 tests passed**.
+  **36 test files, 348 tests passed** after the DNS rebinding regression fix.
 - The root `pnpm test` Turbo run passed SDK and React but its parallel API run
   failed in two unrelated fixtures: an MFA risk-threshold sanity assertion and
   a duplicate tenant seed (`tenants_admin_email_unique`). Running the same full

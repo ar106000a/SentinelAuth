@@ -1,5 +1,7 @@
 import crypto from "crypto";
 import dns from "dns/promises";
+import dnsCallback from "dns";
+import https from "https";
 import net from "net";
 import { eq, sql } from "drizzle-orm";
 import { parse as parseTld } from "tldts";
@@ -34,13 +36,19 @@ PROBE_BLOCK_LIST.addSubnet("192.168.0.0", 16, "ipv4");
 PROBE_BLOCK_LIST.addSubnet("169.254.0.0", 16, "ipv4");
 PROBE_BLOCK_LIST.addSubnet("0.0.0.0", 8, "ipv4");
 PROBE_BLOCK_LIST.addSubnet("100.64.0.0", 10, "ipv4");
+PROBE_BLOCK_LIST.addSubnet("198.18.0.0", 15, "ipv4");
 PROBE_BLOCK_LIST.addAddress("::1", "ipv6");
 PROBE_BLOCK_LIST.addAddress("::", "ipv6");
 PROBE_BLOCK_LIST.addSubnet("fe80::", 10, "ipv6");
 PROBE_BLOCK_LIST.addSubnet("fc00::", 7, "ipv6");
 
-export function isDisallowedProbeAddress(address: string, family: number): boolean {
-  const type = family === 6 ? "ipv6" : "ipv4";
+export function isDisallowedProbeAddress(
+  address: string,
+  family?: number | string
+): boolean {
+  const detected = net.isIP(address);
+  const type: "ipv4" | "ipv6" =
+    family === 6 || family === "ipv6" || detected === 6 ? "ipv6" : "ipv4";
   if (PROBE_BLOCK_LIST.check(address, type)) return true;
   if (type === "ipv6" && address.toLowerCase().startsWith("::ffff:")) {
     const mapped = address.slice(7);
@@ -51,31 +59,112 @@ export function isDisallowedProbeAddress(address: string, family: number): boole
   return false;
 }
 
-async function readJsonCapped(res: Response, maxBytes: number): Promise<unknown> {
-  if (!res.body) {
-    const text = await res.text();
-    if (Buffer.byteLength(text, "utf8") > maxBytes) {
-      throw new Error("Probe response exceeded maximum allowed size");
+export function safeProbeLookup(
+  hostname: string,
+  options: dnsCallback.LookupOptions,
+  callback: (
+    err: NodeJS.ErrnoException | null,
+    address: string | dnsCallback.LookupAddress[],
+    family?: number
+  ) => void
+): void {
+  dnsCallback.lookup(hostname, { ...options, all: true }, (err, addrs) => {
+    if (err) return callback(err, [], 0);
+    if (!addrs || (Array.isArray(addrs) && addrs.length === 0)) {
+      return callback(
+        new Error(`No DNS records found for ${hostname}`),
+        [],
+        0
+      );
     }
-    return JSON.parse(text);
-  }
-  const reader = res.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    if (value) {
-      total += value.byteLength;
-      if (total > maxBytes) {
-        await reader.cancel();
-        throw new Error("Probe response exceeded maximum allowed size");
+    const list = Array.isArray(addrs) ? addrs : [addrs];
+    if (list.some((a) => isDisallowedProbeAddress(a.address, a.family))) {
+      return callback(
+        new Error(
+          `Blocked address: domain ${hostname} resolved to private or disallowed IP`
+        ),
+        [],
+        0
+      );
+    }
+    if (options.all) {
+      return callback(null, list);
+    }
+    return callback(null, list[0].address, list[0].family);
+  });
+}
+
+export function executeSecureProbe(
+  urlStr: string,
+  customLookup: typeof safeProbeLookup = safeProbeLookup
+): Promise<{ status: number; json: () => Promise<unknown> }> {
+  return new Promise((resolve, reject) => {
+    let parsedUrl: URL;
+    try {
+      parsedUrl = new URL(urlStr);
+    } catch (e) {
+      return reject(e);
+    }
+
+    const req = https.request(
+      parsedUrl,
+      {
+        method: "GET",
+        lookup: customLookup,
+        timeout: 5000,
+        headers: {
+          Host: parsedUrl.host,
+          Accept: "application/json",
+          "User-Agent": "SentinelAuth-Probe/1.0",
+        },
+      },
+      (res) => {
+        const status = res.statusCode ?? 0;
+        let total = 0;
+        const chunks: Buffer[] = [];
+        let exceeded = false;
+
+        res.on("data", (chunk: Buffer) => {
+          if (exceeded) return;
+          total += chunk.length;
+          if (total > MAX_PROBE_BYTES) {
+            exceeded = true;
+            req.destroy(
+              new Error("Probe response exceeded maximum allowed size")
+            );
+            return;
+          }
+          chunks.push(chunk);
+        });
+
+        res.on("end", () => {
+          if (exceeded) return;
+          const bodyBuf = Buffer.concat(chunks);
+          resolve({
+            status,
+            json: async () => {
+              const text = bodyBuf.toString("utf8");
+              return JSON.parse(text);
+            },
+          });
+        });
+
+        res.on("error", (err) => {
+          reject(err);
+        });
       }
-      chunks.push(value);
-    }
-  }
-  const combined = Buffer.concat(chunks.map((c) => Buffer.from(c)));
-  return JSON.parse(combined.toString("utf8"));
+    );
+
+    req.on("timeout", () => {
+      req.destroy(new Error("Probe request timed out"));
+    });
+
+    req.on("error", (err) => {
+      reject(err);
+    });
+
+    req.end();
+  });
 }
 
 export interface DomainVerifyDeps {
@@ -89,17 +178,7 @@ export const defaultDomainVerifyDeps: DomainVerifyDeps = {
   resolveCname: (hostname) => dns.resolveCname(hostname),
   resolveTxt: (hostname) => dns.resolveTxt(hostname),
   lookup: (hostname) => dns.lookup(hostname, { all: true }),
-  fetchProbe: async (url) => {
-    const res = await fetch(url, {
-      method: "GET",
-      redirect: "manual",
-      signal: AbortSignal.timeout(5000),
-    });
-    return {
-      status: res.status,
-      json: () => readJsonCapped(res, MAX_PROBE_BYTES),
-    };
-  },
+  fetchProbe: (url) => executeSecureProbe(url),
 };
 
 const HOSTNAME_REGEX =
@@ -429,8 +508,17 @@ export async function verifyCustomDomain(
           probeMessage = `Health endpoint at https://${domain}/health returned status ${res.status}.`;
         }
       }
-    } catch {
-      probeMessage = `Could not reach https://${domain}/health over HTTPS.`;
+    } catch (err: unknown) {
+      const msg = (err as Error)?.message ?? "";
+      if (
+        msg.includes("Blocked address") ||
+        msg.includes("disallowed IP") ||
+        msg.includes("private")
+      ) {
+        probeMessage = `Domain ${domain} resolved to a disallowed or private IP address.`;
+      } else {
+        probeMessage = `Could not reach https://${domain}/health over HTTPS.`;
+      }
     }
 
     checks = [
