@@ -3,12 +3,11 @@ import { AuthenticationError } from "../utils/error";
 import { adminDb } from "../db";
 import { tenants } from "../db/schema";
 import { and, eq } from "drizzle-orm";
-import { hashToken, verifyJwt } from "../utils/jwt";
+import { verifyJwt } from "../utils/jwt";
 import { withTenant } from "../db/with-tenant";
 import { PoolClient } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import * as schema from "../db/schema/index.js";
-import { env } from "../config/env";
 
 export async function userAuth(c: Context, next: Next) {
   const tenantId = c.get("tenantId");
@@ -41,6 +40,11 @@ export async function userAuth(c: Context, next: Next) {
   if (!payload || typeof payload.sub !== "string" || !payload.sub) {
     throw new AuthenticationError(
       "Malformed token payload: missing user identity"
+    );
+  }
+  if (typeof payload.sessionId !== "string" || !payload.sessionId) {
+    throw new AuthenticationError(
+      "Malformed token payload: missing session identity"
     );
   }
   //checking payload signature validation

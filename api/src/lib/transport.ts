@@ -199,8 +199,10 @@ export function isSameSiteOrigin(
     return false;
   }
 
-  const originRegistrable = getDomain(originHost);
-  const domainRegistrable = getDomain(customDomain.toLowerCase());
+  const originRegistrable = getDomain(originHost, { allowPrivateDomains: true });
+  const domainRegistrable = getDomain(customDomain.toLowerCase(), {
+    allowPrivateDomains: true,
+  });
 
   if (originRegistrable && domainRegistrable) {
     return originRegistrable === domainRegistrable;
@@ -286,6 +288,10 @@ export function resolveRefreshMatrix(
   if (inputCarrier === "cookie" && mode === "cookie" && hostMatch) {
     return { responseCarrier: "cookie", migration: "none" };
   }
-  // inputCarrier === "cookie" && mode === "body" (hostMatch any)
+  // Row 6 off tenant host (D3): never emit Set-Cookie off the custom host.
+  if (inputCarrier === "cookie" && mode === "body" && !hostMatch) {
+    return { responseCarrier: "body", migration: "none" };
+  }
+  // inputCarrier === "cookie" && mode === "body" && hostMatch === true
   return { responseCarrier: "both", migration: "pending" };
 }

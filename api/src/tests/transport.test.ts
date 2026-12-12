@@ -6,6 +6,8 @@ import {
   shouldBumpTransportVersion,
   extractRequestHost,
   computeTransportContext,
+  isSameSiteOrigin,
+  resolveRefreshMatrix,
 } from "../lib/transport";
 import { transportContext } from "../middleware/transport-context";
 import type { DomainStatus, TokenTransportChoice } from "../db/schema/tenants";
@@ -299,6 +301,29 @@ describe("extractRequestHost & computeTransportContext", () => {
       customDomain: "auth.acme.com",
       domainStatus: "active",
       transportVersion: 2,
+    });
+  });
+});
+
+describe("isSameSiteOrigin & resolveRefreshMatrix", () => {
+  it("matches .test subdomains (app.sentinel.test vs auth.sentinel.test) and standard domains", () => {
+    expect(isSameSiteOrigin("https://app.sentinel.test", "auth.sentinel.test")).toBe(true);
+    expect(isSameSiteOrigin("http://app.sentinel.test:3002", "auth.sentinel.test")).toBe(true);
+    expect(isSameSiteOrigin("https://app.acme.com", "auth.acme.com")).toBe(true);
+  });
+
+  it("treats distinct private-suffix subdomains (a.vercel.app vs b.vercel.app) as cross-site", () => {
+    expect(isSameSiteOrigin("https://a.vercel.app", "b.vercel.app")).toBe(false);
+  });
+
+  it("Row 6: cookie input in body mode delivers body-only off tenant host, both on tenant host", () => {
+    expect(resolveRefreshMatrix("cookie", "body", false)).toEqual({
+      responseCarrier: "body",
+      migration: "none",
+    });
+    expect(resolveRefreshMatrix("cookie", "body", true)).toEqual({
+      responseCarrier: "both",
+      migration: "pending",
     });
   });
 });

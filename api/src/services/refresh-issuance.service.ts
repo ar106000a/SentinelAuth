@@ -48,9 +48,11 @@ export function computeRefreshCookieMaxAge(
   absoluteExpiresAt: Date,
   nowMs: number = Date.now()
 ): number {
+  const jwtCapMs = nowMs + parseTtlMs(env.JWT_REFRESH_EXPIRY);
   const effectiveEndMs = Math.min(
     idleExpiresAt.getTime(),
-    absoluteExpiresAt.getTime()
+    absoluteExpiresAt.getTime(),
+    jwtCapMs
   );
   return Math.max(1, Math.floor((effectiveEndMs - nowMs) / 1000));
 }

@@ -574,4 +574,56 @@ describe("Phase 2 — Per-tenant transport matrix, confirm, cookie-clear, logout
       error: { code: "REFRESH_TOKEN_INVALID" },
     });
   });
+
+  it("D3 Row 6 off-host: cookie input in body mode on platform host returns body-only with no Set-Cookie", async () => {
+    await setTenantTransportState({ tokenTransport: "cookie" });
+    const loginRes = await app.fetch(
+      new Request("http://localhost/api/auth/login", {
+        method: "POST",
+        headers: apiHeaders({ Host: CUSTOM_DOMAIN, Origin: SAME_SITE_ORIGIN }),
+        body: JSON.stringify({ email: USER_EMAIL, password: USER_PASSWORD }),
+      })
+    );
+    const cookiePair = extractCookiePair(loginRes.headers.get("set-cookie"));
+
+    await setTenantTransportState({ tokenTransport: "body" });
+
+    const refreshRes = await app.fetch(
+      new Request("http://localhost/api/auth/refresh", {
+        method: "POST",
+        headers: apiHeaders({
+          Host: PLATFORM_HOST,
+          Origin: SAME_SITE_ORIGIN,
+          Cookie: cookiePair,
+        }),
+      })
+    );
+    expect(refreshRes.status).toBe(200);
+    expect(refreshRes.headers.get("set-cookie")).toBeNull();
+    const json = (await refreshRes.json()) as {
+      data: { refreshToken?: string; transport: { carrier: string; migration: string } };
+    };
+    expect(json.data.refreshToken).toBeTruthy();
+    expect(json.data.transport.carrier).toBe("body");
+    expect(json.data.transport.migration).toBe("none");
+  });
+
+  it("Idempotent logout: invalid/expired refresh cookie still clears cookie and returns 200", async () => {
+    await setTenantTransportState({ tokenTransport: "cookie" });
+
+    const res = await app.fetch(
+      new Request("http://localhost/api/auth/logout", {
+        method: "POST",
+        headers: apiHeaders({
+          Host: CUSTOM_DOMAIN,
+          Origin: SAME_SITE_ORIGIN,
+          Cookie: "sentinel_refresh=expired.or.invalid.jwt",
+        }),
+      })
+    );
+    expect(res.status).toBe(200);
+    const cleared = res.headers.get("set-cookie") ?? "";
+    expect(cleared).toContain("sentinel_refresh=;");
+    expect(cleared.toLowerCase()).toContain("max-age=0");
+  });
 });

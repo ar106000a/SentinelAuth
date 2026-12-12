@@ -90,6 +90,7 @@ function deleteRefreshCookie(c: Context, hostUrl: string | null): void {
   });
 }
 
+// TODO(Phase 3): Replace with shared Origin/CORS helper in tenantOriginGuard.
 function assertCookieOriginAllowed(c: Context): void {
   const origin = c.req.header("Origin");
   if (!origin) {
@@ -221,10 +222,13 @@ auth.post("/login", credentialStuffingGuard, async (c) => {
     });
 
     if (carrier === "cookie") {
+      if (cookieMaxAgeSeconds === undefined) {
+        throw new Error("cookieMaxAgeSeconds missing when refreshToken was issued");
+      }
       setRefreshCookie(
         c,
         refreshToken,
-        cookieMaxAgeSeconds ?? 24 * 60 * 60,
+        cookieMaxAgeSeconds,
         transport.hostUrl
       );
       return successResponse(c, { ...result, transport }, 200);
@@ -256,27 +260,31 @@ auth.post("/logout", async (c) => {
   const refreshToken = bodyToken ?? cookieToken;
   const shouldClearCookie = Boolean(cookieToken) || tCtx.hostMatch;
 
+  // Always clear any existing refresh cookie on the tenant's host (or when a
+  // cookie was sent), even if the presented token is expired or invalid.
+  if (shouldClearCookie) {
+    deleteRefreshCookie(c, buildHostUrl(tCtx, originHeader));
+  }
+
   if (refreshToken) {
-    let payload: ReturnType<typeof verifyRefreshToken>;
+    let payload: ReturnType<typeof verifyRefreshToken> | null;
     try {
       payload = verifyRefreshToken(refreshToken);
     } catch {
-      throw new AuthenticationError(
-        "Invalid or expired refresh token",
-        "REFRESH_TOKEN_INVALID"
-      );
+      payload = null;
     }
-    if (payload.tenantId !== tenantId) {
-      throw new AuthenticationError(
-        "Token tenant mismatch",
-        "REFRESH_TOKEN_INVALID"
-      );
+
+    if (payload && payload.tenantId === tenantId) {
+      await logoutUser(tenantId, payload.sub, "", refreshToken);
+      return successResponse(c, { message: "Logged out successfully!" }, 200);
     }
-    await logoutUser(tenantId, payload.sub, "", refreshToken);
-    if (shouldClearCookie) {
-      deleteRefreshCookie(c, buildHostUrl(tCtx, originHeader));
+
+    // Expired/invalid refresh token: if no access token is present, logout is
+    // idempotent (cookie already cleared above). If X-User-Token is present,
+    // fall through so it can still revoke the session.
+    if (!c.req.header("X-User-Token")) {
+      return successResponse(c, { message: "Logged out successfully!" }, 200);
     }
-    return successResponse(c, { message: "Logged out successfully!" }, 200);
   }
 
   // Fallback: validate user with userAuth
@@ -286,10 +294,6 @@ auth.post("/logout", async (c) => {
   const token = c.req.header("X-User-Token");
   if (!token) {
     throw new ValidationError("Token absent with request");
-  }
-
-  if (shouldClearCookie) {
-    deleteRefreshCookie(c, buildHostUrl(tCtx, originHeader));
   }
 
   await logoutUser(tenantId, userId!, token);

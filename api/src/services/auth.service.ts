@@ -14,7 +14,6 @@ import { sha256, verifyPassword } from "../utils/crypto";
 import {
   hashToken,
   signJwt,
-  signRefreshToken,
   verifyRefreshToken,
 } from "../utils/jwt";
 import { env } from "../config/env";
