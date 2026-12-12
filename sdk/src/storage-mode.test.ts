@@ -1,7 +1,12 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { SentinelAuth } from "./index.js";
 import { HttpClient } from "./client.js";
-import { SessionManager, InMemoryStorage, computeStorageKey } from "./session-manager.js";
+import {
+  SessionManager,
+  InMemoryStorage,
+  computeMetaKey,
+  computeStorageKey,
+} from "./session-manager.js";
 
 const originalFetch = global.fetch;
 
@@ -183,6 +188,128 @@ describe("SDK Storage Mode (tokenTransport: 'storage')", () => {
       expect(expiredHandler).toHaveBeenCalledTimes(1);
       expect(signedOutHandler).toHaveBeenCalledTimes(1);
     });
+
+    it("preserves the session on network and 5xx refresh failures", async () => {
+      const storageKey = computeStorageKey("https://api.example.com", "test-key");
+      const mockStorage = createTestStorage();
+      const sdk = new SentinelAuth({
+        apiUrl: "https://api.example.com",
+        apiKey: "test-key",
+        storage: mockStorage,
+      });
+      await sdk.ready;
+      mockStorage.raw.set(storageKey, "rt-still-valid");
+      sdk.setAccessToken("at-still-valid");
+
+      const expiredHandler = vi.fn();
+      const signedOutHandler = vi.fn();
+      sdk.addEventListener("session-expired", expiredHandler);
+      sdk.addEventListener("signed-out", signedOutHandler);
+
+      (global.fetch as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
+        new TypeError("Failed to fetch")
+      );
+      await expect(sdk.refresh()).rejects.toThrow("Failed to fetch");
+
+      mockFetchJson(
+        { success: false, error: { message: "Server unavailable" } },
+        503
+      );
+      await expect(sdk.refresh()).rejects.toMatchObject({ statusCode: 503 });
+
+      expect(mockStorage.raw.get(storageKey)).toBe("rt-still-valid");
+      expect(sdk.getAccessToken()).toBe("at-still-valid");
+      expect(expiredHandler).not.toHaveBeenCalled();
+      expect(signedOutHandler).not.toHaveBeenCalled();
+      sdk.dispose();
+    });
+
+    it.each([401, 403])("clears the session on refresh status %i", async (status) => {
+      const storageKey = computeStorageKey("https://api.example.com", "test-key");
+      const mockStorage = createTestStorage();
+      const sdk = new SentinelAuth({
+        apiUrl: "https://api.example.com",
+        apiKey: "test-key",
+        storage: mockStorage,
+      });
+      await sdk.ready;
+      mockStorage.raw.set(storageKey, "rt-invalid");
+      sdk.setAccessToken("at-invalid");
+
+      const expiredHandler = vi.fn();
+      const signedOutHandler = vi.fn();
+      sdk.addEventListener("session-expired", expiredHandler);
+      sdk.addEventListener("signed-out", signedOutHandler);
+      mockFetchJson(
+        { success: false, error: { message: "Invalid refresh token" } },
+        status
+      );
+
+      await expect(sdk.refresh()).rejects.toMatchObject({ statusCode: status });
+      expect(mockStorage.raw.has(storageKey)).toBe(false);
+      expect(sdk.getAccessToken()).toBeNull();
+      expect(expiredHandler).toHaveBeenCalledTimes(1);
+      expect(signedOutHandler).toHaveBeenCalledTimes(1);
+      sdk.dispose();
+    });
+
+    it("retains cookie-mode state on transient refresh failures and expires it on 401", async () => {
+      const hostUrl = "https://auth.example.com";
+      const metaKey = computeMetaKey("https://api.example.com", "test-key");
+      const mockStorage = createTestStorage({
+        [metaKey]: JSON.stringify({
+          marker: "cookie",
+          hostUrl,
+          version: 1,
+          preferHost: true,
+          failedAt: null,
+          failedVersion: null,
+        }),
+      });
+      const sdk = new SentinelAuth({
+        apiUrl: "https://api.example.com",
+        apiKey: "test-key",
+        storage: mockStorage,
+      });
+
+      mockFetchJson({
+        success: true,
+        data: {
+          accessToken: "at-cookie",
+          transport: {
+            mode: "cookie",
+            carrier: "cookie",
+            hostUrl,
+            version: 1,
+            migration: "none",
+          },
+        },
+      });
+      await sdk.ready;
+
+      const expiredHandler = vi.fn();
+      const signedOutHandler = vi.fn();
+      sdk.addEventListener("session-expired", expiredHandler);
+      sdk.addEventListener("signed-out", signedOutHandler);
+      mockFetchJson(
+        { success: false, error: { message: "Server unavailable" } },
+        503
+      );
+      await expect(sdk.refresh()).rejects.toMatchObject({ statusCode: 503 });
+      expect(sdk.getAccessToken()).toBe("at-cookie");
+      expect(expiredHandler).not.toHaveBeenCalled();
+      expect(signedOutHandler).not.toHaveBeenCalled();
+
+      mockFetchJson(
+        { success: false, error: { message: "Cookie expired" } },
+        401
+      );
+      await expect(sdk.refresh()).rejects.toMatchObject({ statusCode: 401 });
+      expect(sdk.getAccessToken()).toBeNull();
+      expect(expiredHandler).toHaveBeenCalledTimes(1);
+      expect(signedOutHandler).toHaveBeenCalledTimes(1);
+      sdk.dispose();
+    });
   });
 
   describe("4. Login & MFA contracts in storage mode", () => {
@@ -349,6 +476,7 @@ describe("SDK Storage Mode (tokenTransport: 'storage')", () => {
         storage: mockStorage,
       });
       await sdk.ready;
+      (sdk as any).sessionManager.accessToken = null;
 
       // Logout endpoint mock
       mockFetchJson({
@@ -366,10 +494,13 @@ describe("SDK Storage Mode (tokenTransport: 'storage')", () => {
       expect(signedOutHandler).toHaveBeenCalledTimes(1);
 
       const logoutCall = (global.fetch as ReturnType<typeof vi.fn>).mock.calls[1];
-      expect(logoutCall[0]).toContain("/api/auth/logout");
+      expect(logoutCall[0]).toBe("https://api.example.com/api/auth/logout");
+      expect(logoutCall[1].credentials).toBe("omit");
+      expect(logoutCall[1].headers["X-User-Token"]).toBeUndefined();
       expect(JSON.parse(logoutCall[1].body)).toEqual({
         refreshToken: "rt-active-logout",
       });
+      sdk.dispose();
     });
   });
 
@@ -450,8 +581,65 @@ describe("SDK Storage Mode (tokenTransport: 'storage')", () => {
       expect(sm1.getAccessToken()).toBe("fresh-access-tab1");
       // sm2 received the broadcast and applied the new access token
       expect(sm2.getAccessToken()).toBe("fresh-access-tab1");
+      expect(sharedStore.raw.get(storageKey)).toBe("rotated-refresh-tab1");
 
       delete (global as any).BroadcastChannel;
+    });
+
+    it("does not restore a refresh token from a late REFRESH_SUCCESS message", async () => {
+      const originalDescriptor = Object.getOwnPropertyDescriptor(
+        globalThis,
+        "BroadcastChannel"
+      );
+      class MockBroadcastChannel {
+        onmessage: ((event: MessageEvent) => void) | null = null;
+        close() {
+          this.onmessage = null;
+        }
+      }
+      Object.defineProperty(globalThis, "BroadcastChannel", {
+        value: MockBroadcastChannel,
+        configurable: true,
+        writable: true,
+      });
+
+      try {
+        const storageKey = computeStorageKey(
+          "https://api.example.com",
+          "test-api-key"
+        );
+        const sharedStorage = createTestStorage();
+        const sdk = new SentinelAuth({
+          apiUrl: "https://api.example.com",
+          apiKey: "test-api-key",
+          storage: sharedStorage,
+        });
+        await sdk.ready;
+
+        sharedStorage.raw.delete(storageKey);
+        const channel = (sdk as any).sessionManager.broadcastChannel as MockBroadcastChannel;
+        channel.onmessage?.({
+          data: {
+            type: "REFRESH_SUCCESS",
+            accessToken: "fresh-access",
+            refreshToken: "stale-refresh",
+          },
+        } as MessageEvent);
+
+        expect(sdk.getAccessToken()).toBe("fresh-access");
+        expect(sharedStorage.raw.has(storageKey)).toBe(false);
+        sdk.dispose();
+      } finally {
+        if (originalDescriptor) {
+          Object.defineProperty(
+            globalThis,
+            "BroadcastChannel",
+            originalDescriptor
+          );
+        } else {
+          delete (globalThis as { BroadcastChannel?: unknown }).BroadcastChannel;
+        }
+      }
     });
   });
 });

@@ -240,3 +240,51 @@ Branch: `feat/tenant-transport` (branched from `feature/p0-6-refresh-token-trans
 ### Verification
 - `@sentinelauth/sdk`: `tsup` build succeeded, `tsc --noEmit` (0 errors), `eslint` (0 errors), `vitest run` (**17/17 test files passed, 165/165 tests passed**).
 - `@sentinelauth/react`: `tsup` build succeeded, `tsc --noEmit` (0 errors), `eslint` (0 errors), `vitest run` (**7/7 test files passed, 39/39 tests passed**).
+
+## Phase 5 fixes — 2026-12-12
+
+- Added the missing `cookie / cookie / body` reconcile row: the cookie marker
+  becomes authoritative and any obsolete body refresh token is removed.
+  The root `tenant_transport.md` mentioned in the task was not present in this
+  checkout, so the row is recorded in this progress file and the SDK reference
+  table instead.
+- Kept the existing host URL while the cookie marker remains active, including
+  failed reverse confirmation. A later refresh can retry confirmation and
+  clear the cookie from the retained host.
+- Refresh now clears session state only for HTTP 401/403. Network and 5xx
+  failures are rethrown without clearing the body token, access token, or
+  emitting session-expired/signed-out events.
+- Login persists its returned refresh token and metadata, then schedules
+  forward migration in the background under the cross-tab lock.
+- `REFRESH_SUCCESS` broadcasts only the in-memory access token; receiving tabs
+  no longer write refresh tokens back to shared storage.
+- Logout uses the active request target, sends a body refresh token when
+  available, and clears local state even if storage lookup or the request
+  fails. It can submit body-mode logout without an access token.
+- Added focused tests for reconcile rows 1–7, unknown combinations,
+  reverse-confirm retry/host retention, transient and terminal refresh errors,
+  non-blocking login migration, stale broadcast messages, and logout target,
+  payload, and cleanup.
+- Documented the removed React `tokenTransport` prop/hook field as a breaking
+  change in `CHANGELOG.md`, the root README, the React README, and
+  `sdk/SDK_IMPLEMENTATION_DETAILS.md`.
+- Added the local manual browser acceptance procedure at
+  `sdk/manual-tests/tenant-transport-browser.md`. It covers `DEV_SKIP_DOMAIN_CHECKS`,
+  `DEV_HOST_PORT`, hosts-file setup, same-site cookie transport, genuinely
+  cross-site body transport, migration failures, and browser-specific results.
+
+### Fix verification
+- SDK full suite: **17 test files, 176 tests passed**.
+- React full suite: **7 test files, 39 tests passed**.
+- API full suite, serial mode (`--no-file-parallelism --maxWorkers=1`):
+  **36 test files, 346 tests passed**.
+- The root `pnpm test` Turbo run passed SDK and React but its parallel API run
+  failed in two unrelated fixtures: an MFA risk-threshold sanity assertion and
+  a duplicate tenant seed (`tenants_admin_email_unique`). Running the same full
+  API suite serially passed, avoiding shared-database fixture collisions.
+- SDK and React typechecks passed. Changed SDK files lint with **0 errors** and
+  33 warnings, primarily test `any` casts. Prettier's whole-file check remains
+  non-clean for modified existing files; no broad formatting rewrite was
+  applied. The newly added changelog and browser procedure pass Prettier.
+- Real-browser acceptance has **not** been run as part of this code change;
+  follow the manual procedure above in Chrome, Firefox, and Safari.

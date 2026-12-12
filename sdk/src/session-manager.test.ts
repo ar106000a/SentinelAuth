@@ -127,10 +127,10 @@ describe("SessionManager", () => {
     expect(sm.getAccessToken()).toBe("fresh-token");
   });
 
-  it("clears the token and calls onSessionExpired when refresh fails", async () => {
+  it("preserves the token and does not expire the session on a transient refresh error", async () => {
     const mockPost = vi
       .fn()
-      .mockRejectedValue(new Error("Invalid or expired refresh token"));
+      .mockRejectedValue(new Error("Network unavailable"));
     const sm = new SessionManager(createMockHttp(mockPost), {
       apiUrl: API_URL,
       apiKey: API_KEY,
@@ -143,8 +143,8 @@ describe("SessionManager", () => {
 
     await expect(sm.refreshIfNeeded()).rejects.toThrow();
 
-    expect(sm.getAccessToken()).toBeNull();
-    expect(onSessionExpired).toHaveBeenCalledTimes(1);
+    expect(sm.getAccessToken()).toBe("stale-token");
+    expect(onSessionExpired).not.toHaveBeenCalled();
   });
 
   it("calls POST /api/auth/refresh with empty body when marker is cookie", async () => {

@@ -43,6 +43,13 @@ Built from the ground up as a real product — not a proof of concept — with t
 | 🔄 **Dual Refresh Token Transport**     | Supports both HttpOnly cookies for first-party domains and body/storage transport with family rotation, grace-window recovery, and cross-tab Web Locks synchronization for cross-origin SPAs.         |
 | 🛡️ **Compromised Password Prevention**   | Have I Been Pwned integration via k-anonymity — checked at registration and every password change, without ever transmitting the real password or full hash.                                          |
 
+Refresh-token transport is selected by tenant settings and reconciled by the
+SDK; applications should not set a client-side `tokenTransport` option. The
+React provider's former `tokenTransport` prop and `useSentinelAuth()` property
+were removed in this breaking change. See the [React integration guide](./packages/react/README.md)
+and [SDK implementation details](./sdk/SDK_IMPLEMENTATION_DETAILS.md) for the
+current API and migration guidance.
+
 ---
 
 ## 🏗️ Architecture

@@ -165,19 +165,12 @@ export class SentinelAuth extends EventTarget {
 
   async logout(accessToken?: string): Promise<{ message: string }> {
     const token = accessToken ?? this.sessionManager.getAccessToken();
-    if (!token) {
-      throw new SentinelAuthError(
-        "Sentinel: No Access token found to logout",
-        "AUTHENTICATION_ERROR",
-        401
-      );
-    }
-    const storedRefresh = await this.sessionManager.getRefreshToken();
     try {
+      const storedRefresh = await this.sessionManager.getRefreshToken();
       const result = await this.http.post<{ message: string }>(
         "/api/auth/logout",
         storedRefresh ? { refreshToken: storedRefresh } : {},
-        { "X-User-Token": token }
+        token ? { "X-User-Token": token } : {}
       );
       return result;
     } finally {

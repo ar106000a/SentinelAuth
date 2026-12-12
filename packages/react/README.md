@@ -89,26 +89,36 @@ function CustomLoginForm() {
 }
 \`\`\`
 
-## Token Transport: Cookie vs Storage
+## Tenant-selected token transport
 
-SentinelAuth supports two token transport options via the `tokenTransport` prop on `<SentinelAuthProvider>`:
+The tenant's server-side settings select cookie or body transport. Do not pass a
+`tokenTransport` prop to `<SentinelAuthProvider>`; the provider forwards only
+`apiUrl`, `apiKey`, and optional storage:
 
 \`\`\`tsx
-<SentinelAuthProvider
-  apiUrl="https://auth.company.com"
-  apiKey="your-tenant-key"
-  tokenTransport="storage" // 'cookie' (default) or 'storage'
->
+<SentinelAuthProvider apiUrl="https://api.company.com" apiKey="your-tenant-key">
   <App />
 </SentinelAuthProvider>
 \`\`\`
 
-### Security Considerations & Tradeoffs
-- **Cookie Mode (`tokenTransport="cookie"`, Default)**:
-  Refresh tokens are stored in `HttpOnly`, `SameSite=Strict` cookies. Javascript running in the page cannot access the refresh token, providing strong defense against XSS token theft. Recommended for all applications hosted on the same domain or custom subdomains.
-- **Storage Mode (`tokenTransport="storage"`)**:
-  Refresh tokens are managed in browser storage (`localStorage` by default). This solves third-party cookie blocking in cross-domain Single Page Applications (e.g. Safari ITP, Chrome Privacy Sandbox).
-  > **XSS Tradeoff**: Persisting refresh tokens in client storage makes them readable by any script executing in your origin. If your application has an XSS vulnerability, an attacker can extract the stored refresh token. Use cookie transport whenever feasible.
+Use `getTransportState()` from `useSentinelAuth()` to inspect the effective
+transport. This replaces the removed `tokenTransport` property.
 
-### Deploy-Time Session Re-Login Notice
-When switching your backend deployment between cookie mode and body/storage mode (`REQ_BODY_TOKENS`), existing active sessions cannot be interchanged. Sessions issued under cookie mode will return `TRANSPORT_MISMATCH` on refresh in storage mode, requiring users to log in again once after deployment.
+### Security considerations
+- **Cookie transport:** refresh tokens are held in `HttpOnly` cookies and are
+  not readable by JavaScript. It is preferred when the tenant has a configured
+  custom auth domain that can be used as a first-party/same-site host.
+- **Body transport:** refresh tokens are persisted in browser storage
+  (`localStorage` by default) and sent in request bodies. Any script executing
+  in the host app can read a persisted refresh token. Use a strict CSP, minimize
+  third-party scripts, and keep token lifetimes short.
+
+### Breaking change and session re-login
+
+`tokenTransport` was removed from `SentinelAuthProvider` props and from the
+`useSentinelAuth()` return value. TypeScript consumers must remove the prop and
+replace reads of `tokenTransport` with `getTransportState()`. Transport is now
+configured in tenant settings, not selected independently by each client.
+
+Switching a tenant's transport invalidates sessions issued using the previous
+mode. Users must sign in again after the change.

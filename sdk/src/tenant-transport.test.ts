@@ -66,6 +66,170 @@ describe("Phase 5 — SDK transport state, reconcile, forward & reverse migratio
     expect(validateHostUrl("not-a-url", "https:")).toBeNull();
   });
 
+  it("reconciles body/body/body and cookie/cookie/cookie rows", async () => {
+    const storage = createSpyStorage();
+    const sdk = new SentinelAuth({ apiUrl: API_URL, apiKey: API_KEY, storage });
+    await sdk.ready;
+    const sessionManager = (sdk as any).sessionManager;
+
+    await sessionManager.reconcile({
+      transport: {
+        mode: "body",
+        carrier: "body",
+        hostUrl: null,
+        version: 1,
+        migration: "none",
+      },
+      refreshToken: "rt-body",
+    });
+    expect(storage.store.get(storageKey)).toBe("rt-body");
+    expect(sdk.getTransportState().marker).toBe("body");
+
+    sessionManager.meta = {
+      marker: "cookie",
+      hostUrl: HOST_URL,
+      version: 1,
+      preferHost: true,
+      failedAt: null,
+      failedVersion: null,
+    };
+    storage.store.set(storageKey, "rt-stale-body");
+    await sessionManager.reconcile({
+      transport: {
+        mode: "cookie",
+        carrier: "cookie",
+        hostUrl: HOST_URL,
+        version: 2,
+        migration: "none",
+      },
+    });
+
+    expect(storage.store.has(storageKey)).toBe(false);
+    expect(sdk.getTransportState().marker).toBe("cookie");
+    sdk.dispose();
+  });
+
+  it("handles cookie/cookie/body by switching to cookie marker and removing body token", async () => {
+    const storage = createSpyStorage();
+    const sdk = new SentinelAuth({ apiUrl: API_URL, apiKey: API_KEY, storage });
+    await sdk.ready;
+
+    (sdk as any).sessionManager.meta = {
+      marker: "body",
+      hostUrl: null,
+      version: 1,
+      preferHost: false,
+      failedAt: null,
+      failedVersion: null,
+    };
+    storage.store.set(storageKey, "rt-stale-body");
+
+    await (sdk as any).sessionManager.reconcile({
+      transport: {
+        mode: "cookie",
+        carrier: "cookie",
+        hostUrl: HOST_URL,
+        version: 2,
+        migration: "successful",
+      },
+    });
+
+    expect(storage.store.has(storageKey)).toBe(false);
+    expect(sdk.getTransportState()).toMatchObject({
+      marker: "cookie",
+      hostUrl: HOST_URL,
+      preferHost: true,
+    });
+    sdk.dispose();
+  });
+
+  it("handles cookie/both/body through reconcile and confirms before switching marker", async () => {
+    const storage = createSpyStorage();
+    const fetchMock = global.fetch as ReturnType<typeof vi.fn>;
+    fetchMock.mockResolvedValue(
+      jsonResponse({
+        transport: {
+          mode: "cookie",
+          carrier: "cookie",
+          hostUrl: HOST_URL,
+          version: 2,
+          migration: "successful",
+        },
+      })
+    );
+
+    const sdk = new SentinelAuth({ apiUrl: API_URL, apiKey: API_KEY, storage });
+    await sdk.ready;
+    (sdk as any).sessionManager.meta = {
+      marker: "body",
+      hostUrl: HOST_URL,
+      version: 2,
+      preferHost: true,
+      failedAt: null,
+      failedVersion: null,
+    };
+
+    await (sdk as any).sessionManager.reconcile({
+      transport: {
+        mode: "cookie",
+        carrier: "both",
+        hostUrl: HOST_URL,
+        version: 2,
+        migration: "pending",
+      },
+      refreshToken: "rt-both",
+    });
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      `${HOST_URL}/api/auth/transport-confirm`,
+      expect.objectContaining({ credentials: "include" })
+    );
+    expect(storage.store.has(storageKey)).toBe(false);
+    expect(sdk.getTransportState().marker).toBe("cookie");
+    sdk.dispose();
+  });
+
+  it("handles body/body/cookie by storing the token and clearing the old host cookie", async () => {
+    const storage = createSpyStorage();
+    const fetchMock = global.fetch as ReturnType<typeof vi.fn>;
+    fetchMock.mockResolvedValue(jsonResponse({ cleared: true }));
+
+    const sdk = new SentinelAuth({ apiUrl: API_URL, apiKey: API_KEY, storage });
+    await sdk.ready;
+    (sdk as any).sessionManager.meta = {
+      marker: "cookie",
+      hostUrl: HOST_URL,
+      version: 2,
+      preferHost: true,
+      failedAt: null,
+      failedVersion: null,
+    };
+
+    await (sdk as any).sessionManager.reconcile({
+      transport: {
+        mode: "body",
+        carrier: "body",
+        hostUrl: null,
+        version: 3,
+        migration: "none",
+      },
+      refreshToken: "rt-body",
+    });
+
+    await vi.waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        `${HOST_URL}/api/auth/cookie-clear`,
+        expect.objectContaining({ credentials: "include" })
+      )
+    );
+    expect(storage.store.get(storageKey)).toBe("rt-body");
+    expect(sdk.getTransportState()).toMatchObject({
+      marker: "body",
+      hostUrl: null,
+    });
+    sdk.dispose();
+  });
+
   it("strips refreshToken and transport from all public return values (login, verifyMfa, refresh)", async () => {
     const storage = createSpyStorage();
     const fetchMock = global.fetch as ReturnType<typeof vi.fn>;
@@ -196,6 +360,9 @@ describe("Phase 5 — SDK transport state, reconcile, forward & reverse migratio
     );
 
     await sdk.login("u@acme.com", "Pass!123");
+    await vi.waitFor(() =>
+      expect(sdk.getTransportState().marker).toBe("cookie")
+    );
 
     // Assert persist-before-confirm ordering
     const persistIdx = callOrder.indexOf("storage:set:rt-migrated");
@@ -210,6 +377,82 @@ describe("Phase 5 — SDK transport state, reconcile, forward & reverse migratio
     expect(sdk.getTransportState().hostUrl).toBe(HOST_URL);
     expect(storage.store.get(storageKey)).toBeUndefined();
     expect(events.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("login resolves while forward migration continues under the cross-tab lock", async () => {
+    const storage = createSpyStorage();
+    const fetchMock = global.fetch as ReturnType<typeof vi.fn>;
+    let resolveRefresh!: (response: Response) => void;
+    const pendingRefresh = new Promise<Response>((resolve) => {
+      resolveRefresh = resolve;
+    });
+
+    fetchMock.mockImplementation((url: string) => {
+      if (url === `${API_URL}/api/auth/login`) {
+        return Promise.resolve(
+          jsonResponse({
+            accessToken: "at-login",
+            refreshToken: "rt-login",
+            mfaRequired: false,
+            userId: "u-1",
+            transport: {
+              mode: "cookie",
+              carrier: "body",
+              hostUrl: HOST_URL,
+              version: 2,
+              migration: "none",
+            },
+          })
+        );
+      }
+      if (url === `${HOST_URL}/api/auth/refresh`) return pendingRefresh;
+      if (url === `${HOST_URL}/api/auth/transport-confirm`) {
+        return Promise.resolve(
+          jsonResponse({
+            transport: {
+              mode: "cookie",
+              carrier: "cookie",
+              hostUrl: HOST_URL,
+              version: 2,
+              migration: "successful",
+            },
+          })
+        );
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+
+    const sdk = new SentinelAuth({ apiUrl: API_URL, apiKey: API_KEY, storage });
+    await sdk.ready;
+
+    const login = await sdk.login("u@acme.com", "Pass!123");
+    expect(login.mfaRequired).toBe(false);
+    expect(storage.store.get(storageKey)).toBe("rt-login");
+    await vi.waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        `${HOST_URL}/api/auth/refresh`,
+        expect.objectContaining({ credentials: "include" })
+      )
+    );
+
+    resolveRefresh(
+      jsonResponse({
+        accessToken: "at-migrated",
+        refreshToken: "rt-migrated",
+        transport: {
+          mode: "cookie",
+          carrier: "both",
+          hostUrl: HOST_URL,
+          version: 2,
+          migration: "pending",
+        },
+      })
+    );
+    await vi.waitFor(() =>
+      expect(sdk.getTransportState().marker).toBe("cookie")
+    );
+    expect(storage.store.has(storageKey)).toBe(false);
+    sdk.dispose();
   });
 
   it("forward migration failure at confirm keeps body marker, keeps token, and sets 6h cooldown", async () => {
@@ -264,6 +507,7 @@ describe("Phase 5 — SDK transport state, reconcile, forward & reverse migratio
 
     // Should NOT throw to app
     await sdk.login("u@acme.com", "Pass!123");
+    await vi.waitFor(() => expect(warnSpy).toHaveBeenCalled());
 
     expect(sdk.getTransportState().marker).toBe("body");
     expect(storage.store.get(storageKey)).toBe("rt-both");
@@ -289,6 +533,7 @@ describe("Phase 5 — SDK transport state, reconcile, forward & reverse migratio
     await sdk.refresh();
     // Only 1 extra fetch (refresh on apiUrl), no migration fetch on hostUrl
     expect(fetchMock).toHaveBeenCalledTimes(4);
+    sdk.dispose();
   });
 
   it("reverse migration: cookie -> body persists token before confirm, switches to apiUrl, and fires cookie-clear", async () => {
@@ -362,7 +607,7 @@ describe("Phase 5 — SDK transport state, reconcile, forward & reverse migratio
     expect(storage.store.get(storageKey)).toBe("rt-rev");
   });
 
-  it("reverse migration failure at confirm keeps marker cookie", async () => {
+  it("reverse migration failure preserves the host and retries cookie-clear later", async () => {
     const initialMeta: TransportMeta = {
       marker: "cookie",
       hostUrl: HOST_URL,
@@ -376,37 +621,64 @@ describe("Phase 5 — SDK transport state, reconcile, forward & reverse migratio
     });
     const fetchMock = global.fetch as ReturnType<typeof vi.fn>;
 
-    fetchMock
-      .mockResolvedValueOnce(
-        jsonResponse({
-          accessToken: "at-rev",
-          refreshToken: "rt-rev",
-          transport: {
-            mode: "body",
-            carrier: "both",
-            hostUrl: null,
-            version: 3,
-            migration: "pending",
-          },
-        })
-      )
-      .mockResolvedValueOnce(
-        jsonResponse({
-          transport: {
-            mode: "body",
-            carrier: "body",
-            hostUrl: null,
-            version: 3,
-            migration: "failed",
-          },
-          reason: "not_current",
-        })
-      );
+    fetchMock.mockImplementation((url: string) => {
+      if (url === `${HOST_URL}/api/auth/refresh`) {
+        return Promise.resolve(
+          jsonResponse({
+            accessToken: "at-rev",
+            refreshToken: "rt-rev",
+            transport: {
+              mode: "body",
+              carrier: "both",
+              hostUrl: null,
+              version: 3,
+              migration: "pending",
+            },
+          })
+        );
+      }
+      if (url === `${API_URL}/api/auth/transport-confirm`) {
+        const successful = fetchMock.mock.calls.filter(
+          (call) => call[0] === `${API_URL}/api/auth/transport-confirm`
+        ).length > 1;
+        return Promise.resolve(
+          jsonResponse({
+            transport: {
+              mode: "body",
+              carrier: "body",
+              hostUrl: null,
+              version: 3,
+              migration: successful ? "successful" : "failed",
+            },
+            reason: "not_current",
+          })
+        );
+      }
+      if (url === `${HOST_URL}/api/auth/cookie-clear`) {
+        return Promise.resolve(jsonResponse({ cleared: true }));
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
 
     const sdk = new SentinelAuth({ apiUrl: API_URL, apiKey: API_KEY, storage });
     await sdk.ready;
 
     expect(sdk.getTransportState().marker).toBe("cookie");
+    expect(sdk.getTransportState().hostUrl).toBe(HOST_URL);
+    expect(storage.store.get(storageKey)).toBe("rt-rev");
+
+    await sdk.refresh();
+    await vi.waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        `${HOST_URL}/api/auth/cookie-clear`,
+        expect.objectContaining({ credentials: "include" })
+      )
+    );
+    expect(sdk.getTransportState()).toMatchObject({
+      marker: "body",
+      hostUrl: null,
+    });
+    sdk.dispose();
   });
 
   it("preferHost login uses custom host with include, and falls back to apiUrl on TypeError", async () => {
@@ -452,6 +724,60 @@ describe("Phase 5 — SDK transport state, reconcile, forward & reverse migratio
     expect(fetchMock.mock.calls[1][0]).toBe(`${API_URL}/api/auth/login`);
     expect(fetchMock.mock.calls[1][1].credentials).toBe("omit");
     expect(sdk.getTransportState().preferHost).toBe(false);
+    sdk.dispose();
+  });
+
+  it("logout uses the current cookie host and credentials, then clears local state on failure", async () => {
+    const initialMeta: TransportMeta = {
+      marker: "cookie",
+      hostUrl: HOST_URL,
+      version: 2,
+      preferHost: true,
+      failedAt: null,
+      failedVersion: null,
+    };
+    const storage = createSpyStorage({
+      [metaKey]: JSON.stringify(initialMeta),
+    });
+    const fetchMock = global.fetch as ReturnType<typeof vi.fn>;
+    fetchMock.mockImplementation((url: string) => {
+      if (url === `${HOST_URL}/api/auth/refresh`) {
+        return Promise.resolve(
+          jsonResponse({
+            accessToken: "at-cookie",
+            transport: {
+              mode: "cookie",
+              carrier: "cookie",
+              hostUrl: HOST_URL,
+              version: 2,
+              migration: "none",
+            },
+          })
+        );
+      }
+      if (url === `${HOST_URL}/api/auth/logout`) {
+        return Promise.reject(new TypeError("Network unavailable"));
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+
+    const sdk = new SentinelAuth({ apiUrl: API_URL, apiKey: API_KEY, storage });
+    await sdk.ready;
+    const signedOut = vi.fn();
+    sdk.addEventListener("signed-out", signedOut);
+
+    await expect(sdk.logout()).rejects.toThrow("Network unavailable");
+
+    const logoutCall = fetchMock.mock.calls.find(
+      (call) => call[0] === `${HOST_URL}/api/auth/logout`
+    );
+    expect(logoutCall).toBeDefined();
+    expect(logoutCall![1].credentials).toBe("include");
+    expect(JSON.parse(logoutCall![1].body)).toEqual({});
+    expect(storage.store.has(storageKey)).toBe(false);
+    expect(sdk.getAccessToken()).toBeNull();
+    expect(signedOut).toHaveBeenCalledTimes(1);
+    sdk.dispose();
   });
 
   it("two tabs run only one migration under Web Locks", async () => {
@@ -530,6 +856,13 @@ describe("Phase 5 — SDK transport state, reconcile, forward & reverse migratio
         }),
       ]);
 
+      await vi.waitFor(() =>
+        expect(
+          fetchMock.mock.calls.filter(
+            (call) => call[0] === `${HOST_URL}/api/auth/transport-confirm`
+          )
+        ).toHaveLength(1)
+      );
       const confirmCalls = fetchMock.mock.calls.filter(
         (c) => c[0] === `${HOST_URL}/api/auth/transport-confirm`
       );

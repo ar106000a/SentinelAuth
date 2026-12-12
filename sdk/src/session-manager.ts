@@ -237,6 +237,7 @@ export class SessionManager {
   private accessToken: string | null = null;
   private refreshGeneration = 0;
   private refreshPromise: Promise<string> | null = null;
+  private forwardMigrationPromise: Promise<void> | null = null;
   private storage: StorageAdapter;
   private apiUrl: string;
   private storageKey: string;
@@ -300,11 +301,6 @@ export class SessionManager {
           ) {
             this.accessToken = event.data.accessToken;
             this.refreshGeneration++;
-            if (event.data.refreshToken) {
-              void Promise.resolve(
-                this.storage.setItem(this.storageKey, event.data.refreshToken)
-              );
-            }
           } else if (event.data?.type === "META_UPDATED" && event.data.meta) {
             this.meta = event.data.meta as TransportMeta;
             this.onTransportChanged(this.getTransportState());
@@ -513,6 +509,22 @@ export class SessionManager {
     const validHost = validateHostUrl(this.meta.hostUrl);
     const useCookie = this.meta.marker === "cookie" && validHost !== null;
 
+    let storedToken: string | null = null;
+    if (!useCookie) {
+      storedToken = await this.storage.getItem(this.storageKey);
+      if (!storedToken) {
+        if (!opts.throwIfNoToken) return "";
+        await this.clearSession();
+        this.onSessionExpired();
+        this.onSignedOut();
+        throw new SentinelAuthError(
+          "No refresh token found in storage",
+          "AUTHENTICATION_ERROR",
+          401
+        );
+      }
+    }
+
     let result: RefreshResponse;
     try {
       if (useCookie) {
@@ -522,28 +534,21 @@ export class SessionManager {
           {}
         );
       } else {
-        const storedToken = await this.storage.getItem(this.storageKey);
-        if (!storedToken) {
-          if (!opts.throwIfNoToken) return "";
-          await this.clearSession();
-          this.onSessionExpired();
-          this.onSignedOut();
-          throw new SentinelAuthError(
-            "No refresh token found in storage",
-            "AUTHENTICATION_ERROR",
-            401
-          );
-        }
         result = await this.httpClient.postWithTarget<RefreshResponse>(
           { baseUrl: this.apiUrl, credentials: "omit" },
           "/api/auth/refresh",
-          { refreshToken: storedToken }
+          { refreshToken: storedToken! }
         );
       }
     } catch (err) {
-      await this.clearSession();
-      this.onSessionExpired();
-      this.onSignedOut();
+      if (
+        err instanceof SentinelAuthError &&
+        (err.statusCode === 401 || err.statusCode === 403)
+      ) {
+        await this.clearSession();
+        this.onSessionExpired();
+        this.onSignedOut();
+      }
       throw err;
     }
 
@@ -564,8 +569,6 @@ export class SessionManager {
         this.broadcastChannel.postMessage({
           type: "REFRESH_SUCCESS",
           accessToken: this.accessToken,
-          refreshToken:
-            this.meta.marker === "body" ? result.refreshToken : undefined,
         });
       } catch {
         /* ignore */
@@ -576,8 +579,8 @@ export class SessionManager {
   }
 
   /**
-   * Public reconcile entry point for login / verifyMfa (acquires cross-tab lock
-   * if forward migration is triggered).
+   * Public reconcile entry point for login / verifyMfa. Forward migration is
+   * scheduled after session state is persisted and runs under the cross-tab lock.
    */
   async reconcile(params: {
     transport?: TransportWire;
@@ -601,11 +604,7 @@ export class SessionManager {
         await this.storage.setItem(this.storageKey, params.refreshToken);
       }
       if (nextMeta.hostUrl && !this.isCooldownActive(nextMeta)) {
-        await this.withCrossTabLock(async () => {
-          this.meta = await this.readMetaFromStorage();
-          if (this.meta.marker === "cookie") return; // another tab already migrated
-          await this.runForwardMigrationLocked();
-        });
+        this.scheduleForwardMigration();
       }
       return;
     }
@@ -647,11 +646,14 @@ export class SessionManager {
   ): Promise<TransportMeta> {
     this.lastTransport = transport;
     const validHost = validateHostUrl(transport.hostUrl);
+    const hostUrl =
+      this.meta.marker === "cookie" ? this.meta.hostUrl : validHost;
     const nextMeta: TransportMeta = {
       ...this.meta,
       version: transport.version,
-      hostUrl: validHost,
-      preferHost: transport.mode === "cookie" && validHost !== null,
+      hostUrl,
+      preferHost:
+        transport.mode === "cookie" && validateHostUrl(hostUrl) !== null,
     };
     await this.writeMetaToStorage(nextMeta);
     return nextMeta;
@@ -687,6 +689,13 @@ export class SessionManager {
       return;
     }
 
+    // Recovery row: cookie / cookie / body -> the host cookie is authoritative.
+    if (mode === "cookie" && carrier === "cookie" && marker === "body") {
+      await this.storage.removeItem(this.storageKey);
+      await this.writeMetaToStorage({ ...this.meta, marker: "cookie" });
+      return;
+    }
+
     // Row 4: cookie / both / body -> forward migration step 3 (persist then confirm)
     if (mode === "cookie" && carrier === "both" && marker === "body") {
       if (params.refreshToken) {
@@ -712,7 +721,11 @@ export class SessionManager {
       if (params.refreshToken) {
         await this.storage.setItem(this.storageKey, params.refreshToken);
       }
-      await this.writeMetaToStorage({ ...this.meta, marker: "body" });
+      await this.writeMetaToStorage({
+        ...this.meta,
+        marker: "body",
+        hostUrl: null,
+      });
       this.fireAndForgetCookieClear(oldHostUrl);
       return;
     }
@@ -733,6 +746,25 @@ export class SessionManager {
         `SentinelAuth: unexpected transport combination mode=${mode} carrier=${carrier} marker=${marker}`
       );
     }
+  }
+
+  private scheduleForwardMigration(): void {
+    if (this.forwardMigrationPromise) return;
+
+    this.forwardMigrationPromise = this.withCrossTabLock(async () => {
+      this.meta = await this.readMetaFromStorage();
+      if (this.meta.marker === "cookie") return;
+      await this.runForwardMigrationLocked();
+    })
+      .catch((error: unknown) => {
+        console.warn(
+          "SentinelAuth: could not start forward transport migration.",
+          error
+        );
+      })
+      .finally(() => {
+        this.forwardMigrationPromise = null;
+      });
   }
 
   /**
