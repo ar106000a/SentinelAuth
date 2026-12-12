@@ -14,8 +14,8 @@
 ### Fixed
 
 - Closed a custom-domain DNS rebinding gap by validating resolved addresses
-  inside the HTTPS probe's connect-time lookup. Added `198.18.0.0/15` to the
-  probe BlockList.
+  inside the HTTPS probe's connect-time lookup, adding `198.18.0.0/15` to the
+  probe BlockList, and enforcing a five-second total probe deadline.
 - Reconciled the cookie/cookie/body transport state and retained the previous
   cookie host until reverse migration confirmation succeeds.
 - Preserved refresh-token state on network and 5xx failures; only 401/403

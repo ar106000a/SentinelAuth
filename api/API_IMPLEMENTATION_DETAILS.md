@@ -542,8 +542,10 @@ Requests flow through middleware in the following order:
   loopback, link-local, CGNAT, benchmarking (`198.18.0.0/15`), unspecified,
   unique-local, and IPv4-mapped private addresses are rejected. This prevents
   DNS rebinding between a separate pre-check and the connection lookup.
-- Probe responses are capped at 4096 bytes, requests timeout after 5 seconds,
-  redirects are not followed, and successful bodies must contain
+- Probe responses are capped at 4096 bytes. A five-second `AbortSignal.timeout`
+  enforces a total wall-clock request deadline (the socket idle timeout is
+  retained as an additional guard), and `agent: false` disables pooled
+  connections. Redirects are not followed, and successful bodies must contain
   `{ "service": "sentinelauth" }`.
 
 #### `POST /dashboard/keys/rotate`

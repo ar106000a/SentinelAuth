@@ -27,6 +27,18 @@ export interface DomainInstructions {
 }
 
 const MAX_PROBE_BYTES = 4096;
+const PROBE_TIMEOUT_MS = 5000;
+
+export class ProbeBlockedAddressError extends Error {
+  readonly code = "PROBE_BLOCKED_ADDRESS";
+
+  constructor(hostname: string) {
+    super(
+      `Domain ${hostname} resolved to a private or disallowed IP address`
+    );
+    this.name = "ProbeBlockedAddressError";
+  }
+}
 
 const PROBE_BLOCK_LIST = new net.BlockList();
 PROBE_BLOCK_LIST.addSubnet("127.0.0.0", 8, "ipv4");
@@ -50,13 +62,64 @@ export function isDisallowedProbeAddress(
   const type: "ipv4" | "ipv6" =
     family === 6 || family === "ipv6" || detected === 6 ? "ipv6" : "ipv4";
   if (PROBE_BLOCK_LIST.check(address, type)) return true;
-  if (type === "ipv6" && address.toLowerCase().startsWith("::ffff:")) {
-    const mapped = address.slice(7);
-    if (net.isIPv4(mapped) && PROBE_BLOCK_LIST.check(mapped, "ipv4")) {
-      return true;
-    }
+  if (type !== "ipv6") return false;
+
+  const mappedIpv4 = extractMappedIpv4(address);
+  if (mappedIpv4 && PROBE_BLOCK_LIST.check(mappedIpv4, "ipv4")) {
+    return true;
   }
   return false;
+}
+
+function extractMappedIpv4(address: string): string | null {
+  if (!net.isIPv6(address)) return null;
+
+  const halves = address.toLowerCase().split("::");
+  if (halves.length > 2) return null;
+
+  const parseGroups = (part: string): number[] => {
+    if (!part) return [];
+    const groups = part.split(":");
+    const last = groups.at(-1);
+    if (last && last.includes(".")) {
+      if (!net.isIPv4(last)) return [];
+      const octets = last.split(".").map(Number);
+      groups.splice(
+        -1,
+        1,
+        ((octets[0] << 8) | octets[1]).toString(16),
+        ((octets[2] << 8) | octets[3]).toString(16)
+      );
+    }
+    return groups.map((group) => Number.parseInt(group, 16));
+  };
+
+  const left = parseGroups(halves[0]);
+  const right = parseGroups(halves[1] ?? "");
+  const missingGroups = 8 - left.length - right.length;
+  if (missingGroups < 0 || (halves.length === 1 && missingGroups !== 0)) {
+    return null;
+  }
+  const groups = [
+    ...left,
+    ...Array.from({ length: missingGroups }, () => 0),
+    ...right,
+  ];
+
+  if (
+    groups.length !== 8 ||
+    groups.slice(0, 5).some((group) => group !== 0) ||
+    groups[5] !== 0xffff
+  ) {
+    return null;
+  }
+
+  return [
+    groups[6] >> 8,
+    groups[6] & 0xff,
+    groups[7] >> 8,
+    groups[7] & 0xff,
+  ].join(".");
 }
 
 export function safeProbeLookup(
@@ -79,13 +142,7 @@ export function safeProbeLookup(
     }
     const list = Array.isArray(addrs) ? addrs : [addrs];
     if (list.some((a) => isDisallowedProbeAddress(a.address, a.family))) {
-      return callback(
-        new Error(
-          `Blocked address: domain ${hostname} resolved to private or disallowed IP`
-        ),
-        [],
-        0
-      );
+      return callback(new ProbeBlockedAddressError(hostname), [], 0);
     }
     if (options.all) {
       return callback(null, list);
@@ -111,7 +168,9 @@ export function executeSecureProbe(
       {
         method: "GET",
         lookup: customLookup,
-        timeout: 5000,
+        timeout: PROBE_TIMEOUT_MS,
+        signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
+        agent: false,
         headers: {
           Host: parsedUrl.host,
           Accept: "application/json",
@@ -509,12 +568,7 @@ export async function verifyCustomDomain(
         }
       }
     } catch (err: unknown) {
-      const msg = (err as Error)?.message ?? "";
-      if (
-        msg.includes("Blocked address") ||
-        msg.includes("disallowed IP") ||
-        msg.includes("private")
-      ) {
+      if (err instanceof ProbeBlockedAddressError) {
         probeMessage = `Domain ${domain} resolved to a disallowed or private IP address.`;
       } else {
         probeMessage = `Could not reach https://${domain}/health over HTTPS.`;

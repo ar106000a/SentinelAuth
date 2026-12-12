@@ -1,6 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
+import dnsCallback from "dns";
 import dns from "dns/promises";
+import https from "https";
+import { EventEmitter } from "node:events";
 import app from "../index.js";
 import { adminDb } from "../db/index.js";
 import { env } from "../config/env.js";
@@ -9,7 +12,6 @@ import {
   defaultDomainVerifyDeps,
   executeSecureProbe,
   isDisallowedProbeAddress,
-  safeProbeLookup,
   verifyCustomDomain,
 } from "../services/domain.service.js";
 import { cleanupTenants } from "./utils/seed.js";
@@ -78,29 +80,78 @@ describe("Phase 4 — Domain endpoints, settings, /health, and transport_changed
     expect(isDisallowedProbeAddress("::1", 6)).toBe(true);
     expect(isDisallowedProbeAddress("fc00::1", 6)).toBe(true);
     expect(isDisallowedProbeAddress("fe80::1", 6)).toBe(true);
+    expect(isDisallowedProbeAddress("::ffff:127.0.0.1", 6)).toBe(true);
+    expect(isDisallowedProbeAddress("::ffff:7f00:1", 6)).toBe(true);
     expect(isDisallowedProbeAddress("2606:4700:4700::1111", 6)).toBe(false);
   });
 
-  it("blocks private addresses in the connect-time HTTPS lookup", async () => {
-    await new Promise<void>((resolve, reject) => {
-      safeProbeLookup("localhost", {}, (err) => {
-        try {
-          expect(err).toBeInstanceOf(Error);
-          expect((err as Error).message).toContain("private or disallowed IP");
-          resolve();
-        } catch (error) {
-          reject(error);
-        }
-      });
-    });
+  it.each([
+    {
+      name: "private DNS answer",
+      answers: [{ address: "127.0.0.1", family: 4 }],
+      url: "https://rebind.example.com/health",
+    },
+    {
+      name: "mixed public and private DNS answers",
+      answers: [
+        { address: "93.184.216.34", family: 4 },
+        { address: "169.254.169.254", family: 4 },
+      ],
+      url: "https://mixed.example.com/health",
+    },
+  ])("blocks at connect time with $name", async ({ answers, url }) => {
+    const lookupSpy = vi
+      .spyOn(dnsCallback, "lookup")
+      .mockImplementation(
+        ((_hostname: string, _options: unknown, callback: unknown) => {
+          (callback as (err: null, addresses: typeof answers) => void)(
+            null,
+            answers
+          );
+        }) as never
+      );
 
-    await expect(
-      executeSecureProbe(
-        "https://example.com/health",
-        (hostname, options, callback) =>
-          callback(new Error(`Blocked address: ${hostname}`), [], 0)
-      )
-    ).rejects.toThrow("Blocked address");
+    try {
+      await expect(executeSecureProbe(url)).rejects.toMatchObject({
+        code: "PROBE_BLOCKED_ADDRESS",
+      });
+      expect(lookupSpy).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({ all: true }),
+        expect.any(Function)
+      );
+    } finally {
+      lookupSpy.mockRestore();
+    }
+  });
+
+  it("passes a total deadline and disables pooled sockets for the HTTPS probe", async () => {
+    const request = Object.assign(new EventEmitter(), { end: vi.fn() });
+    const abortSignal = new AbortController().signal;
+    const timeoutSpy = vi
+      .spyOn(AbortSignal, "timeout")
+      .mockReturnValue(abortSignal);
+    const requestSpy = vi
+      .spyOn(https, "request")
+      .mockImplementation(
+        ((_url: URL, options: https.RequestOptions) => {
+          expect(options.signal).toBe(abortSignal);
+          expect(options.agent).toBe(false);
+          return request;
+        }) as never
+      );
+
+    const probe = executeSecureProbe("https://example.com/health");
+    request.emit("error", new Error("test request termination"));
+
+    try {
+      await expect(probe).rejects.toThrow("test request termination");
+      expect(timeoutSpy).toHaveBeenCalledWith(5000);
+      expect(requestSpy).toHaveBeenCalledOnce();
+    } finally {
+      timeoutSpy.mockRestore();
+      requestSpy.mockRestore();
+    }
   });
 
   it("GET /health includes service: 'sentinelauth'", async () => {
