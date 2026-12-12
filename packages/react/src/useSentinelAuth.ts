@@ -88,6 +88,7 @@ export function useSentinelAuth() {
   );
 
   const getAccessToken = useCallback(() => sdk.getAccessToken(), [sdk]);
+  const getTransportState = useCallback(() => sdk.getTransportState(), [sdk]);
 
   return {
     register,
@@ -102,7 +103,7 @@ export function useSentinelAuth() {
     disableMfa,
     verifyMfa,
     getAccessToken,
-    tokenTransport: sdk.tokenTransport,
+    getTransportState,
     ready: sdk.ready,
     /** Escape hatch — the raw SDK instance, for anything not wrapped above
      * (e.g. addEventListener("session-expired", ...) from SENT-1147). */

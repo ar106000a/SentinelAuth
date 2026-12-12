@@ -11,6 +11,7 @@ import { clearFingerprintCache } from "./fingerprint.js";
 const originalFetch = global.fetch;
 
 beforeEach(() => {
+  if (typeof localStorage !== "undefined") localStorage.clear();
   global.fetch = vi.fn();
   clearFingerprintCache();
   vi.mocked(FingerprintJS.load).mockReset();

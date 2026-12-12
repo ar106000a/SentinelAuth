@@ -1,10 +1,16 @@
-import { RefreshResponse } from "@sentinelauth/types";
+import type {
+  RefreshResponse,
+  TransportConfirmResponse,
+  TransportWire,
+} from "@sentinelauth/types";
 import {
   HttpClient,
+  RequestTarget,
   SentinelAuthError,
   StorageAdapter,
-  TokenTransport,
 } from "./client.js";
+
+const COOLDOWN_MS = 6 * 60 * 60 * 1000;
 
 export const defaultStorageAdapter: StorageAdapter = {
   getItem: (key: string) => {
@@ -21,14 +27,18 @@ export const defaultStorageAdapter: StorageAdapter = {
       if (typeof localStorage !== "undefined") {
         localStorage.setItem(key, value);
       }
-    } catch {}
+    } catch {
+      /* ignore */
+    }
   },
   removeItem: (key: string) => {
     try {
       if (typeof localStorage !== "undefined") {
         localStorage.removeItem(key);
       }
-    } catch {}
+    } catch {
+      /* ignore */
+    }
   },
 };
 
@@ -43,8 +53,8 @@ function sha256Hex16(input: string): string {
 
   const mathPow = Math.pow;
   const maxWord = mathPow(2, 32);
-  let i = 0,
-    j = 0;
+  let i: number;
+  let j: number;
   let result = "";
 
   const words: number[] = [];
@@ -135,6 +145,72 @@ export function computeStorageKey(apiUrl: string, apiKey: string): string {
   return `sentinel_rt_${sha256Hex16(`${apiUrl}:${apiKey}`)}`;
 }
 
+export function computeMetaKey(apiUrl: string, apiKey: string): string {
+  return `sentinel_meta_${sha256Hex16(`${apiUrl}:${apiKey}`)}`;
+}
+
+/**
+ * Validates `hostUrl` per Section 8.7:
+ * - Must parse as a URL
+ * - Scheme must be https: (http: allowed ONLY if the page itself is http:)
+ * - No path, query, fragment, or credentials
+ */
+export function validateHostUrl(
+  raw: string | null | undefined,
+  pageProtocol: string | undefined = typeof window !== "undefined"
+    ? window.location?.protocol
+    : undefined
+): string | null {
+  if (typeof raw !== "string" || !raw) return null;
+  try {
+    const url = new URL(raw);
+    if (url.protocol === "https:") {
+      // always allowed
+    } else if (url.protocol === "http:" && pageProtocol === "http:") {
+      // http only if the page itself is http
+    } else {
+      return null;
+    }
+    if (url.username || url.password || url.search || url.hash) {
+      return null;
+    }
+    if (url.pathname !== "/" && url.pathname !== "") {
+      return null;
+    }
+    return url.origin;
+  } catch {
+    return null;
+  }
+}
+
+export interface TransportMeta {
+  marker: "body" | "cookie";
+  hostUrl: string | null;
+  version: number;
+  preferHost: boolean;
+  failedAt: number | null;
+  failedVersion: number | null;
+}
+
+export interface TransportState {
+  marker: "body" | "cookie";
+  hostUrl: string | null;
+  version: number;
+  preferHost: boolean;
+  lastTransport: TransportWire | null;
+}
+
+function defaultMeta(): TransportMeta {
+  return {
+    marker: "body",
+    hostUrl: null,
+    version: 0,
+    preferHost: false,
+    failedAt: null,
+    failedVersion: null,
+  };
+}
+
 export class InMemoryStorage implements StorageAdapter {
   private store = new Map<string, string>();
   getItem(key: string): string | null {
@@ -151,24 +227,31 @@ export class InMemoryStorage implements StorageAdapter {
 export interface SessionManagerOptions {
   apiUrl: string;
   apiKey: string;
-  tokenTransport?: TokenTransport;
   storage?: StorageAdapter;
   onSessionExpired: () => void;
   onSignedOut?: () => void;
+  onTransportChanged?: (state: TransportState) => void;
 }
 
 export class SessionManager {
   private accessToken: string | null = null;
-  private lastRefreshAt = 0;
+  private refreshGeneration = 0;
   private refreshPromise: Promise<string> | null = null;
   private storage: StorageAdapter;
-  private tokenTransport: TokenTransport;
+  private apiUrl: string;
   private storageKey: string;
+  private metaKey: string;
   private lockKey: string;
   private channelName: string;
   private broadcastChannel: BroadcastChannel | null = null;
+  private storageListener: ((e: StorageEvent) => void) | null = null;
+  private meta: TransportMeta = defaultMeta();
+  private lastTransport: TransportWire | null = null;
+  private warnedUnknownCombo = false;
+  private warnedMigrationFail = false;
   private onSessionExpired: () => void;
   private onSignedOut: () => void;
+  private onTransportChanged: (state: TransportState) => void;
 
   readonly ready: Promise<void>;
 
@@ -177,32 +260,32 @@ export class SessionManager {
     options: SessionManagerOptions | (() => void)
   ) {
     if (typeof options === "function") {
-      // Legacy signature compatibility
       this.onSessionExpired = options;
       this.onSignedOut = () => {};
-      this.tokenTransport = "cookie";
+      this.onTransportChanged = () => {};
+      this.apiUrl = "";
       this.storage = defaultStorageAdapter;
       this.storageKey = "sentinel_rt_default";
+      this.metaKey = "sentinel_meta_default";
       this.lockKey = "sentinel_lock_default";
       this.channelName = "sentinel_channel_default";
       this.ready = Promise.resolve();
     } else {
       this.onSessionExpired = options.onSessionExpired;
       this.onSignedOut = options.onSignedOut ?? (() => {});
-      this.tokenTransport = options.tokenTransport ?? "cookie";
+      this.onTransportChanged = options.onTransportChanged ?? (() => {});
+      this.apiUrl = options.apiUrl.replace(/\/$/, "");
       this.storage = options.storage ?? defaultStorageAdapter;
 
       const hash = sha256Hex16(`${options.apiUrl}:${options.apiKey}`);
       this.storageKey = `sentinel_rt_${hash}`;
+      this.metaKey = `sentinel_meta_${hash}`;
       this.lockKey = `sentinel_lock_${hash}`;
       this.channelName = `sentinel_channel_${hash}`;
 
-      if (this.tokenTransport === "storage") {
-        this.initBroadcastChannel();
-        this.ready = this.initSilentRestore();
-      } else {
-        this.ready = Promise.resolve();
-      }
+      this.initBroadcastChannel();
+      this.initStorageListener();
+      this.ready = this.initStartupRestore();
     }
   }
 
@@ -216,15 +299,18 @@ export class SessionManager {
             typeof event.data.accessToken === "string"
           ) {
             this.accessToken = event.data.accessToken;
-            this.lastRefreshAt = Date.now();
+            this.refreshGeneration++;
             if (event.data.refreshToken) {
               void Promise.resolve(
                 this.storage.setItem(this.storageKey, event.data.refreshToken)
               );
             }
+          } else if (event.data?.type === "META_UPDATED" && event.data.meta) {
+            this.meta = event.data.meta as TransportMeta;
+            this.onTransportChanged(this.getTransportState());
           } else if (event.data?.type === "SIGNED_OUT") {
             this.accessToken = null;
-            this.lastRefreshAt = 0;
+            this.refreshGeneration++;
             void Promise.resolve(this.storage.removeItem(this.storageKey));
             this.onSignedOut();
           }
@@ -235,20 +321,91 @@ export class SessionManager {
     }
   }
 
-  /**
-   * Silent restore from persisted refresh token on startup (storage mode only).
-   * Does not throw; catches errors and emits session-expired / signed-out.
-   */
-  private async initSilentRestore(): Promise<void> {
+  private initStorageListener() {
+    if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+      this.storageListener = (event: StorageEvent) => {
+        if (event.key === this.metaKey || event.key === null) {
+          void this.readMetaFromStorage().then((loaded) => {
+            this.meta = loaded;
+            this.onTransportChanged(this.getTransportState());
+          });
+        }
+      };
+      window.addEventListener("storage", this.storageListener);
+    }
+  }
+
+  private async readMetaFromStorage(): Promise<TransportMeta> {
     try {
-      const storedToken = await this.storage.getItem(this.storageKey);
-      if (!storedToken) {
-        return;
-      }
-      await this.doRefreshStorage(storedToken);
+      const raw = await this.storage.getItem(this.metaKey);
+      if (!raw) return defaultMeta();
+      const parsed = JSON.parse(raw) as Partial<TransportMeta>;
+      return {
+        marker: parsed.marker === "cookie" ? "cookie" : "body",
+        hostUrl: validateHostUrl(parsed.hostUrl ?? null),
+        version: typeof parsed.version === "number" ? parsed.version : 0,
+        preferHost: Boolean(parsed.preferHost),
+        failedAt: typeof parsed.failedAt === "number" ? parsed.failedAt : null,
+        failedVersion:
+          typeof parsed.failedVersion === "number" ? parsed.failedVersion : null,
+      };
     } catch {
-      // doRefreshStorage already cleared storage, set accessToken to null,
-      // and called onSessionExpired() / onSignedOut(). We swallow here so ready resolves.
+      return defaultMeta();
+    }
+  }
+
+  private async writeMetaToStorage(next: TransportMeta): Promise<void> {
+    const changed =
+      this.meta.marker !== next.marker ||
+      this.meta.hostUrl !== next.hostUrl ||
+      this.meta.version !== next.version ||
+      this.meta.preferHost !== next.preferHost;
+    this.meta = next;
+    await this.storage.setItem(this.metaKey, JSON.stringify(next));
+    if (changed) {
+      if (this.broadcastChannel) {
+        try {
+          this.broadcastChannel.postMessage({ type: "META_UPDATED", meta: next });
+        } catch {
+          /* ignore */
+        }
+      }
+      this.onTransportChanged(this.getTransportState());
+    }
+  }
+
+  private async withCrossTabLock<T>(fn: () => Promise<T>): Promise<T> {
+    if (
+      typeof navigator !== "undefined" &&
+      navigator.locks &&
+      typeof navigator.locks.request === "function"
+    ) {
+      return navigator.locks.request(this.lockKey, fn);
+    }
+    return fn();
+  }
+
+  /**
+   * Startup restore (Section 8.3): runs inside the cross-tab lock using the
+   * same refresh function as periodic / 401 refresh. Never throws out of `ready`.
+   */
+  private async initStartupRestore(): Promise<void> {
+    try {
+      await this.withCrossTabLock(async () => {
+        this.meta = await this.readMetaFromStorage();
+        const validHost = validateHostUrl(this.meta.hostUrl);
+        if (this.meta.marker === "cookie" && validHost) {
+          await this.performRefreshLocked({ throwIfNoToken: false });
+          return;
+        }
+        const storedToken = await this.storage.getItem(this.storageKey);
+        if (!storedToken) {
+          return;
+        }
+        await this.performRefreshLocked({ throwIfNoToken: false });
+      });
+    } catch {
+      // Swallowed so sdk.ready always resolves cleanly on startup
     }
   }
 
@@ -260,46 +417,89 @@ export class SessionManager {
     return this.accessToken;
   }
 
-  async setRefreshToken(token: string): Promise<void> {
-    if (this.tokenTransport === "storage") {
-      await this.storage.setItem(this.storageKey, token);
-    }
-  }
-
   async getRefreshToken(): Promise<string | null> {
-    if (this.tokenTransport === "storage") {
-      return this.storage.getItem(this.storageKey);
-    }
-    return null;
+    return this.storage.getItem(this.storageKey);
   }
 
+  getTransportState(): TransportState {
+    return {
+      marker: this.meta.marker,
+      hostUrl: this.meta.hostUrl,
+      version: this.meta.version,
+      preferHost: this.meta.preferHost,
+      lastTransport: this.lastTransport ? { ...this.lastTransport } : null,
+    };
+  }
+
+  /**
+   * Section 8.2: Base URL and credentials for authenticated / refresh / logout calls.
+   */
+  getRequestTarget(): RequestTarget {
+    const validHost = validateHostUrl(this.meta.hostUrl);
+    if (this.meta.marker === "cookie" && validHost) {
+      return { baseUrl: validHost, credentials: "include" };
+    }
+    return { baseUrl: this.apiUrl, credentials: "omit" };
+  }
+
+  /**
+   * Section 8.2: Base URL and credentials for login / MFA verify.
+   */
+  getLoginTarget(): RequestTarget {
+    const validHost = validateHostUrl(this.meta.hostUrl);
+    if (this.meta.preferHost && validHost) {
+      return { baseUrl: validHost, credentials: "include" };
+    }
+    return { baseUrl: this.apiUrl, credentials: "omit" };
+  }
+
+  async clearPreferHost(): Promise<void> {
+    await this.writeMetaToStorage({
+      ...this.meta,
+      preferHost: false,
+    });
+  }
+
+  /**
+   * Clears in-memory access token and stored refresh token while keeping meta (Section 8.9).
+   */
   async clearSession(): Promise<void> {
     this.accessToken = null;
     this.refreshPromise = null;
-    if (this.tokenTransport === "storage") {
+    try {
+      await this.storage.removeItem(this.storageKey);
+    } catch {
+      /* ignore */
+    }
+    if (this.broadcastChannel) {
       try {
-        await this.storage.removeItem(this.storageKey);
-      } catch {}
-      if (this.broadcastChannel) {
-        try {
-          this.broadcastChannel.postMessage({ type: "SIGNED_OUT" });
-        } catch {}
+        this.broadcastChannel.postMessage({ type: "SIGNED_OUT" });
+      } catch {
+        /* ignore */
       }
     }
   }
 
   /**
-   * Single-flight guarded refresh with cross-tab coordination.
+   * Single-flight guarded refresh with cross-tab coordination (Section 8.8).
    */
   async refreshIfNeeded(): Promise<string> {
-    // Join the initial restore if it hasn't completed yet
     await this.ready;
 
     if (this.refreshPromise) {
       return this.refreshPromise;
     }
 
-    this.refreshPromise = this.executeRefresh();
+    const genBeforeLock = this.refreshGeneration;
+    this.refreshPromise = this.withCrossTabLock(async () => {
+      // If another tab won the lock and refreshed while we waited, reuse its token.
+      if (this.accessToken && this.refreshGeneration !== genBeforeLock) {
+        return this.accessToken;
+      }
+      this.meta = await this.readMetaFromStorage();
+      return this.performRefreshLocked({ throwIfNoToken: true });
+    });
+
     try {
       return await this.refreshPromise;
     } finally {
@@ -307,26 +507,24 @@ export class SessionManager {
     }
   }
 
-  private async executeRefresh(): Promise<string> {
-    if (this.tokenTransport === "cookie") {
-      return this.doRefreshCookie();
-    }
+  private async performRefreshLocked(opts: {
+    throwIfNoToken: boolean;
+  }): Promise<string> {
+    const validHost = validateHostUrl(this.meta.hostUrl);
+    const useCookie = this.meta.marker === "cookie" && validHost !== null;
 
-    // Storage mode — check for Web Locks
-    if (
-      typeof navigator !== "undefined" &&
-      navigator.locks &&
-      typeof navigator.locks.request === "function"
-    ) {
-      return navigator.locks.request(this.lockKey, async () => {
-        // If another tab won the lock and refreshed while we waited, we already have a fresh token!
-        if (this.accessToken && Date.now() - this.lastRefreshAt < 5000) {
-          return this.accessToken;
-        }
-
-        // Under the lock, re-read shared storage
-        const currentToken = await this.storage.getItem(this.storageKey);
-        if (!currentToken) {
+    let result: RefreshResponse;
+    try {
+      if (useCookie) {
+        result = await this.httpClient.postWithTarget<RefreshResponse>(
+          { baseUrl: validHost!, credentials: "include" },
+          "/api/auth/refresh",
+          {}
+        );
+      } else {
+        const storedToken = await this.storage.getItem(this.storageKey);
+        if (!storedToken) {
+          if (!opts.throwIfNoToken) return "";
           await this.clearSession();
           this.onSessionExpired();
           this.onSignedOut();
@@ -336,95 +534,338 @@ export class SessionManager {
             401
           );
         }
-        return this.doRefreshStorage(currentToken);
-      });
-    }
-
-    // Fallback when Web Locks unavailable
-    const currentToken = await this.storage.getItem(this.storageKey);
-    if (!currentToken) {
-      await this.clearSession();
-      this.onSessionExpired();
-      this.onSignedOut();
-      throw new SentinelAuthError(
-        "No refresh token found in storage",
-        "AUTHENTICATION_ERROR",
-        401
-      );
-    }
-    return this.doRefreshStorage(currentToken);
-  }
-
-  private async doRefreshCookie(): Promise<string> {
-    try {
-      const result = await this.httpClient.post<RefreshResponse>(
-        "/api/auth/refresh",
-        {}
-      );
-      if (result.refreshToken) {
-        throw new SentinelAuthError(
-          "CONFIGURATION_MISMATCH: Server returned refreshToken in response body while SDK is in cookie mode.",
-          "CONFIGURATION_MISMATCH",
-          500
+        result = await this.httpClient.postWithTarget<RefreshResponse>(
+          { baseUrl: this.apiUrl, credentials: "omit" },
+          "/api/auth/refresh",
+          { refreshToken: storedToken }
         );
       }
-      this.accessToken = result.accessToken;
-      this.lastRefreshAt = Date.now();
-      return result.accessToken;
-    } catch (err: unknown) {
-      this.accessToken = null;
+    } catch (err) {
+      await this.clearSession();
       this.onSessionExpired();
       this.onSignedOut();
       throw err;
     }
-  }
 
-  private async doRefreshStorage(tokenToUse: string): Promise<string> {
-    try {
-      const result = await this.httpClient.post<RefreshResponse>(
-        "/api/auth/refresh",
-        { refreshToken: tokenToUse }
+    this.accessToken = result.accessToken;
+    this.refreshGeneration++;
+
+    if (result.transport) {
+      await this.reconcileLocked(
+        { transport: result.transport, refreshToken: result.refreshToken },
+        this.meta.hostUrl
       );
-
-      if (!result.refreshToken) {
-        throw new SentinelAuthError(
-          "CONFIGURATION_MISMATCH: Server did not return a refreshToken in response body while SDK is in storage mode.",
-          "CONFIGURATION_MISMATCH",
-          500
-        );
-      }
-
-      // Always store the token returned by refresh (grace retries return the same successor)
+    } else if (result.refreshToken && !useCookie) {
       await this.storage.setItem(this.storageKey, result.refreshToken);
-      this.accessToken = result.accessToken;
-      this.lastRefreshAt = Date.now();
-
-      // Broadcast to other tabs
-      if (this.broadcastChannel) {
-        try {
-          this.broadcastChannel.postMessage({
-            type: "REFRESH_SUCCESS",
-            accessToken: result.accessToken,
-            refreshToken: result.refreshToken,
-          });
-        } catch {}
-      }
-
-      return result.accessToken;
-    } catch (err: unknown) {
-      await this.clearSession();
-      this.onSessionExpired();
-      this.onSignedOut();
-      throw err;
     }
+
+    if (this.broadcastChannel) {
+      try {
+        this.broadcastChannel.postMessage({
+          type: "REFRESH_SUCCESS",
+          accessToken: this.accessToken,
+          refreshToken:
+            this.meta.marker === "body" ? result.refreshToken : undefined,
+        });
+      } catch {
+        /* ignore */
+      }
+    }
+
+    return this.accessToken;
+  }
+
+  /**
+   * Public reconcile entry point for login / verifyMfa (acquires cross-tab lock
+   * if forward migration is triggered).
+   */
+  async reconcile(params: {
+    transport?: TransportWire;
+    refreshToken?: string;
+  }): Promise<void> {
+    if (!params.transport) {
+      if (params.refreshToken) {
+        await this.storage.setItem(this.storageKey, params.refreshToken);
+      }
+      return;
+    }
+
+    const oldHostUrl = this.meta.hostUrl;
+    const nextMeta = await this.updateMetaFromTransport(params.transport);
+
+    const { mode, carrier } = params.transport;
+    const marker = nextMeta.marker;
+
+    if (mode === "cookie" && carrier === "body" && marker === "body") {
+      if (params.refreshToken) {
+        await this.storage.setItem(this.storageKey, params.refreshToken);
+      }
+      if (nextMeta.hostUrl && !this.isCooldownActive(nextMeta)) {
+        await this.withCrossTabLock(async () => {
+          this.meta = await this.readMetaFromStorage();
+          if (this.meta.marker === "cookie") return; // another tab already migrated
+          await this.runForwardMigrationLocked();
+        });
+      }
+      return;
+    }
+
+    await this.reconcileNonForwardLocked(
+      { transport: params.transport, refreshToken: params.refreshToken },
+      nextMeta,
+      oldHostUrl
+    );
+  }
+
+  private async reconcileLocked(
+    params: { transport: TransportWire; refreshToken?: string },
+    oldHostUrl: string | null
+  ): Promise<void> {
+    const nextMeta = await this.updateMetaFromTransport(params.transport);
+    const { mode, carrier } = params.transport;
+    const marker = nextMeta.marker;
+
+    if (mode === "cookie" && carrier === "body" && marker === "body") {
+      if (params.refreshToken) {
+        await this.storage.setItem(this.storageKey, params.refreshToken);
+      }
+      if (nextMeta.hostUrl && !this.isCooldownActive(nextMeta)) {
+        await this.runForwardMigrationLocked();
+      }
+      return;
+    }
+
+    await this.reconcileNonForwardLocked(
+      { transport: params.transport, refreshToken: params.refreshToken },
+      nextMeta,
+      oldHostUrl
+    );
+  }
+
+  private async updateMetaFromTransport(
+    transport: TransportWire
+  ): Promise<TransportMeta> {
+    this.lastTransport = transport;
+    const validHost = validateHostUrl(transport.hostUrl);
+    const nextMeta: TransportMeta = {
+      ...this.meta,
+      version: transport.version,
+      hostUrl: validHost,
+      preferHost: transport.mode === "cookie" && validHost !== null,
+    };
+    await this.writeMetaToStorage(nextMeta);
+    return nextMeta;
+  }
+
+  private isCooldownActive(meta: TransportMeta): boolean {
+    return (
+      meta.failedAt !== null &&
+      Date.now() - meta.failedAt < COOLDOWN_MS &&
+      meta.version === meta.failedVersion
+    );
+  }
+
+  private async reconcileNonForwardLocked(
+    params: { transport: TransportWire; refreshToken?: string },
+    meta: TransportMeta,
+    oldHostUrl: string | null
+  ): Promise<void> {
+    const { mode, carrier } = params.transport;
+    const marker = meta.marker;
+
+    // Row 1: body / body / body
+    if (mode === "body" && carrier === "body" && marker === "body") {
+      if (params.refreshToken) {
+        await this.storage.setItem(this.storageKey, params.refreshToken);
+      }
+      return;
+    }
+
+    // Row 2: cookie / cookie / cookie
+    if (mode === "cookie" && carrier === "cookie" && marker === "cookie") {
+      await this.storage.removeItem(this.storageKey);
+      return;
+    }
+
+    // Row 4: cookie / both / body -> forward migration step 3 (persist then confirm)
+    if (mode === "cookie" && carrier === "both" && marker === "body") {
+      if (params.refreshToken) {
+        await this.storage.setItem(this.storageKey, params.refreshToken);
+      }
+      if (meta.hostUrl) {
+        await this.confirmForwardMigrationLocked(meta.hostUrl);
+      }
+      return;
+    }
+
+    // Row 5: body / both / cookie -> reverse migration step 2 (persist then confirm)
+    if (mode === "body" && carrier === "both" && marker === "cookie") {
+      if (params.refreshToken) {
+        await this.storage.setItem(this.storageKey, params.refreshToken);
+      }
+      await this.runReverseMigrationConfirmLocked(oldHostUrl);
+      return;
+    }
+
+    // Row 6: body / body / cookie -> store token, set marker body, best-effort cookie-clear
+    if (mode === "body" && carrier === "body" && marker === "cookie") {
+      if (params.refreshToken) {
+        await this.storage.setItem(this.storageKey, params.refreshToken);
+      }
+      await this.writeMetaToStorage({ ...this.meta, marker: "body" });
+      this.fireAndForgetCookieClear(oldHostUrl);
+      return;
+    }
+
+    // Row 7: cookie / body / cookie -> anomaly: store token, set marker body, rely on cooldown
+    if (mode === "cookie" && carrier === "body" && marker === "cookie") {
+      if (params.refreshToken) {
+        await this.storage.setItem(this.storageKey, params.refreshToken);
+      }
+      await this.writeMetaToStorage({ ...this.meta, marker: "body" });
+      return;
+    }
+
+    // Any other combination
+    if (!this.warnedUnknownCombo) {
+      this.warnedUnknownCombo = true;
+      console.warn(
+        `SentinelAuth: unexpected transport combination mode=${mode} carrier=${carrier} marker=${marker}`
+      );
+    }
+  }
+
+  /**
+   * Section 8.5 Forward migration (body -> cookie), executed inside the cross-tab lock.
+   */
+  private async runForwardMigrationLocked(): Promise<void> {
+    const validHost = validateHostUrl(this.meta.hostUrl);
+    if (!validHost || this.isCooldownActive(this.meta)) return;
+
+    const storedToken = await this.storage.getItem(this.storageKey);
+    if (!storedToken) return;
+
+    try {
+      const refreshRes = await this.httpClient.postWithTarget<RefreshResponse>(
+        { baseUrl: validHost, credentials: "include" },
+        "/api/auth/refresh",
+        { refreshToken: storedToken }
+      );
+
+      // Step 3: Persist the new refresh token to storage IMMEDIATELY before confirm.
+      if (refreshRes.refreshToken) {
+        await this.storage.setItem(this.storageKey, refreshRes.refreshToken);
+      }
+      this.accessToken = refreshRes.accessToken;
+      this.refreshGeneration++;
+
+      await this.confirmForwardMigrationLocked(validHost);
+    } catch {
+      await this.recordForwardMigrationFailure();
+    }
+  }
+
+  private async confirmForwardMigrationLocked(validHost: string): Promise<void> {
+    try {
+      const confirmRes =
+        await this.httpClient.postWithTarget<TransportConfirmResponse>(
+          { baseUrl: validHost, credentials: "include" },
+          "/api/auth/transport-confirm",
+          {}
+        );
+
+      if (confirmRes.transport?.migration === "successful") {
+        await this.storage.removeItem(this.storageKey);
+        await this.writeMetaToStorage({
+          ...this.meta,
+          marker: "cookie",
+          hostUrl: validHost,
+          failedAt: null,
+          failedVersion: null,
+        });
+        return;
+      }
+      await this.recordForwardMigrationFailure();
+    } catch {
+      await this.recordForwardMigrationFailure();
+    }
+  }
+
+  private async recordForwardMigrationFailure(): Promise<void> {
+    await this.writeMetaToStorage({
+      ...this.meta,
+      marker: "body",
+      failedAt: Date.now(),
+      failedVersion: this.meta.version,
+    });
+    if (!this.warnedMigrationFail) {
+      this.warnedMigrationFail = true;
+      console.warn(
+        "SentinelAuth: forward migration to cookie transport failed; staying in body mode."
+      );
+    }
+  }
+
+  /**
+   * Section 8.6 Reverse migration (cookie -> body), steps 2-4.
+   * Token from step 1 is already persisted before calling this.
+   */
+  private async runReverseMigrationConfirmLocked(
+    oldHostUrl: string | null
+  ): Promise<void> {
+    const storedToken = await this.storage.getItem(this.storageKey);
+    if (!storedToken) return;
+
+    try {
+      const confirmRes =
+        await this.httpClient.postWithTarget<TransportConfirmResponse>(
+          { baseUrl: this.apiUrl, credentials: "omit" },
+          "/api/auth/transport-confirm",
+          { refreshToken: storedToken }
+        );
+
+      if (confirmRes.transport?.migration === "successful") {
+        await this.writeMetaToStorage({
+          ...this.meta,
+          marker: "body",
+          hostUrl: null,
+        });
+        this.fireAndForgetCookieClear(oldHostUrl);
+      }
+      // On anything else: keep marker 'cookie' and retry at the next refresh.
+    } catch {
+      // Keep marker 'cookie' and retry at the next refresh.
+    }
+  }
+
+  private fireAndForgetCookieClear(oldHostUrl: string | null): void {
+    const validOldHost = validateHostUrl(oldHostUrl);
+    if (!validOldHost) return;
+    void this.httpClient
+      .postWithTarget(
+        { baseUrl: validOldHost, credentials: "include" },
+        "/api/auth/cookie-clear",
+        {}
+      )
+      .catch(() => {});
   }
 
   dispose(): void {
     if (this.broadcastChannel) {
       try {
         this.broadcastChannel.close();
-      } catch {}
+      } catch {
+        /* ignore */
+      }
       this.broadcastChannel = null;
+    }
+    if (
+      this.storageListener &&
+      typeof window !== "undefined" &&
+      typeof window.removeEventListener === "function"
+    ) {
+      window.removeEventListener("storage", this.storageListener);
+      this.storageListener = null;
     }
   }
 }

@@ -1,8 +1,6 @@
 import type { SessionManager } from "./session-manager";
 import { traceFlowEvent } from "@sentinelauth/types";
 
-export type TokenTransport = "cookie" | "storage";
-
 export interface StorageAdapter {
   getItem(key: string): string | null | Promise<string | null>;
   setItem(key: string, value: string): void | Promise<void>;
@@ -12,8 +10,12 @@ export interface StorageAdapter {
 export interface SentinelAuthConfig {
   apiUrl: string;
   apiKey: string; // the tenant's secretKey — used as Bearer token
-  tokenTransport?: TokenTransport; // default 'cookie'
   storage?: StorageAdapter;
+}
+
+export interface RequestTarget {
+  baseUrl: string;
+  credentials: RequestCredentials;
 }
 
 export class SentinelAuthError extends Error {
@@ -30,13 +32,15 @@ export class SentinelAuthError extends Error {
 export class HttpClient {
   private baseUrl: string;
   private apiKey: string;
-  private tokenTransport: TokenTransport;
   private sessionManager: SessionManager | null = null;
 
   constructor(config: SentinelAuthConfig) {
     this.baseUrl = config.apiUrl.replace(/\/$/, ""); // strip trailing slash
     this.apiKey = config.apiKey;
-    this.tokenTransport = config.tokenTransport ?? "cookie";
+  }
+
+  getApiUrl(): string {
+    return this.baseUrl;
   }
 
   /** Wired up by SentinelAuth once both instances exist -- same
@@ -50,13 +54,18 @@ export class HttpClient {
     path: string,
     body: unknown,
     extraHeaders: Record<string, string>,
-    isRetry: boolean
+    isRetry: boolean,
+    targetOverride?: RequestTarget
   ): Promise<TResponse> {
     const traceId =
       extraHeaders["X-Request-ID"] ?? globalThis.crypto.randomUUID();
     const startedAt = Date.now();
-    const credentials =
-      this.tokenTransport === "storage" ? "omit" : "include";
+    const target: RequestTarget = targetOverride ??
+      this.sessionManager?.getRequestTarget?.() ?? {
+        baseUrl: this.baseUrl,
+        credentials: "omit",
+      };
+
     traceFlowEvent({
       traceId,
       workspace: "sdk",
@@ -68,9 +77,9 @@ export class HttpClient {
     });
     let res: Response;
     try {
-      res = await fetch(`${this.baseUrl}${path}`, {
+      res = await fetch(`${target.baseUrl}${path}`, {
         method,
-        credentials,
+        credentials: target.credentials,
         headers: {
           ...(method === "POST" ? { "content-type": "application/json" } : {}),
           ...extraHeaders,
@@ -124,10 +133,7 @@ export class HttpClient {
     });
 
     // Only ever attempt a refresh-and-retry for requests that carried
-    // an authenticated user's token in the first place. login/register/
-    // forgot-password calls never send X-User-Token, and must never
-    // trigger this path -- a 401 there means "wrong credentials," not
-    // "session expired."
+    // an authenticated user's token in the first place.
     const isUserAuthenticated = "X-User-Token" in extraHeaders;
     const is401 = res.status === 401;
 
@@ -139,13 +145,16 @@ export class HttpClient {
           "X-User-Token": newToken,
           "X-Request-ID": traceId,
         };
-        // Exactly one retry -- isRetry=true this time, so a 401 on the
-        // retried request itself falls straight through below rather
-        // than looping.
-        return this.request<TResponse>(method, path, body, retriedHeaders, true);
+        return this.request<TResponse>(
+          method,
+          path,
+          body,
+          retriedHeaders,
+          true,
+          targetOverride
+        );
       } catch {
-        // Refresh failed -- fall through and surface the ORIGINAL 401,
-        // not a confusing "refresh also failed" error at this call site.
+        // Refresh failed -- fall through and surface the ORIGINAL 401
       }
     }
 
@@ -163,6 +172,23 @@ export class HttpClient {
   ): Promise<TResponse> {
     return this.request<TResponse>("POST", path, body, extraHeaders, false);
   }
+
+  async postWithTarget<TResponse>(
+    target: RequestTarget,
+    path: string,
+    body: unknown,
+    extraHeaders: Record<string, string> = {}
+  ): Promise<TResponse> {
+    return this.request<TResponse>(
+      "POST",
+      path,
+      body,
+      extraHeaders,
+      false,
+      target
+    );
+  }
+
   async get<TResponse>(
     path: string,
     extraHeaders: Record<string, string> = {}

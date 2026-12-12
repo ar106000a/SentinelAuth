@@ -1,8 +1,8 @@
 import {
   HttpClient,
+  RequestTarget,
   SentinelAuthConfig,
   SentinelAuthError,
-  TokenTransport,
   StorageAdapter,
 } from "./client.js";
 import { tryGetDeviceFingerprint } from "./fingerprint.js";
@@ -16,10 +16,14 @@ import type {
   MfaVerifyResponse,
   RefreshResponse,
 } from "@sentinelauth/types";
-import { SessionManager, defaultStorageAdapter } from "./session-manager.js";
+import {
+  SessionManager,
+  defaultStorageAdapter,
+  type TransportState,
+} from "./session-manager.js";
 
 export { SentinelAuthError, defaultStorageAdapter };
-export type { SentinelAuthConfig, TokenTransport, StorageAdapter };
+export type { SentinelAuthConfig, StorageAdapter, TransportState };
 
 export { SentinelAuthLoginElement } from "./components/login-form.js";
 export { SentinelAuthOtpElement } from "./components/otp-input.js";
@@ -36,21 +40,27 @@ export { SentinelAuthMfaDisableElement } from "./components/mfa-disable.js";
 export class SentinelAuth extends EventTarget {
   private http: HttpClient;
   private sessionManager: SessionManager;
-  private explicitTransport?: TokenTransport;
-  readonly tokenTransport: TokenTransport;
+  private mfaTarget: RequestTarget | null = null;
   readonly ready: Promise<void>;
 
   constructor(config: SentinelAuthConfig) {
     super();
     if (!config.apiUrl) throw new Error("SentinelAuth: apiUrl is required");
     if (!config.apiKey) throw new Error("SentinelAuth: apiKey is required");
-    this.explicitTransport = config.tokenTransport;
-    this.tokenTransport = config.tokenTransport ?? "cookie";
+
+    if (
+      "tokenTransport" in config &&
+      (config as Record<string, unknown>).tokenTransport !== undefined
+    ) {
+      console.warn(
+        "SentinelAuth: 'tokenTransport' option is removed and ignored; transport mode is configured per-tenant on the server."
+      );
+    }
+
     this.http = new HttpClient(config);
     this.sessionManager = new SessionManager(this.http, {
       apiUrl: config.apiUrl,
       apiKey: config.apiKey,
-      tokenTransport: this.tokenTransport,
       storage: config.storage,
       onSessionExpired: () => {
         this.dispatchEvent(new CustomEvent("session-expired"));
@@ -58,17 +68,20 @@ export class SentinelAuth extends EventTarget {
       onSignedOut: () => {
         this.dispatchEvent(new CustomEvent("signed-out"));
       },
+      onTransportChanged: (state) => {
+        this.dispatchEvent(
+          new CustomEvent("transport-changed", { detail: state })
+        );
+      },
     });
     this.ready = this.sessionManager.ready;
     this.http.attachSessionManager(this.sessionManager);
   }
 
-  /**
-   * Centralized token arming. Called once after login/MFA-verify
-   * succeeds to transparently arm every component and the 401
-   * interceptor -- login()/verifyMfa() already call this internally,
-   * so most tenants never need to call it themselves.
-   */
+  getTransportState(): TransportState {
+    return this.sessionManager.getTransportState();
+  }
+
   setAccessToken(accessToken: string): void {
     this.sessionManager.setAccessToken(accessToken);
   }
@@ -103,34 +116,51 @@ export class SentinelAuth extends EventTarget {
 
   async login(email: string, password: string): Promise<LoginResponse> {
     const fingerprint = await tryGetDeviceFingerprint();
-    const result = await this.http.post<LoginResponse>("/api/auth/login", {
-      email,
-      password,
-      fingerprint,
+    const apiTarget: RequestTarget = {
+      baseUrl: this.http.getApiUrl(),
+      credentials: "omit",
+    };
+    let target = this.sessionManager.getLoginTarget();
+    let result: LoginResponse;
+
+    try {
+      result = await this.http.postWithTarget<LoginResponse>(
+        target,
+        "/api/auth/login",
+        { email, password, fingerprint }
+      );
+    } catch (err) {
+      if (target.baseUrl !== apiTarget.baseUrl && err instanceof TypeError) {
+        await this.sessionManager.clearPreferHost();
+        target = apiTarget;
+        result = await this.http.postWithTarget<LoginResponse>(
+          target,
+          "/api/auth/login",
+          { email, password, fingerprint }
+        );
+      } else {
+        throw err;
+      }
+    }
+
+    if (result.mfaRequired) {
+      this.mfaTarget = target;
+      const publicMfa = { ...result };
+      delete publicMfa.transport;
+      return publicMfa as LoginResponse;
+    }
+
+    this.mfaTarget = null;
+    this.sessionManager.setAccessToken(result.accessToken);
+    await this.sessionManager.reconcile({
+      transport: result.transport,
+      refreshToken: result.refreshToken,
     });
 
-    if (!result.mfaRequired) {
-      if (this.tokenTransport === "storage") {
-        if (!result.refreshToken) {
-          throw new SentinelAuthError(
-            "CONFIGURATION_MISMATCH: SDK is in storage mode but server returned no refreshToken in login response.",
-            "CONFIGURATION_MISMATCH",
-            500
-          );
-        }
-        await this.sessionManager.setRefreshToken(result.refreshToken);
-      } else if (this.explicitTransport === "cookie" && result.refreshToken) {
-        throw new SentinelAuthError(
-          "CONFIGURATION_MISMATCH: SDK is in cookie mode but server returned refreshToken in login response body.",
-          "CONFIGURATION_MISMATCH",
-          500
-        );
-      }
-      this.sessionManager.setAccessToken(result.accessToken);
-      const { refreshToken: _, ...publicResult } = result;
-      return publicResult as LoginResponse;
-    }
-    return result;
+    const publicResult = { ...result };
+    delete publicResult.refreshToken;
+    delete publicResult.transport;
+    return publicResult as LoginResponse;
   }
 
   async logout(accessToken?: string): Promise<{ message: string }> {
@@ -219,13 +249,17 @@ export class SentinelAuth extends EventTarget {
     );
   }
 
-  // ── MFA login challenge completion (no access token yet — challenge itself is the credential) ──
+  // ── MFA login challenge completion ──────────────────────────────────────────
 
   async verifyMfa(
     sessionChallenge: string,
     code: string
   ): Promise<MfaVerifyResponse> {
-    const result = await this.http.post<MfaVerifyResponse>(
+    const target = this.mfaTarget ?? this.sessionManager.getLoginTarget();
+    this.mfaTarget = null;
+
+    const result = await this.http.postWithTarget<MfaVerifyResponse>(
+      target,
       "/api/auth/mfa/verify",
       {
         sessionChallenge,
@@ -233,25 +267,15 @@ export class SentinelAuth extends EventTarget {
       }
     );
 
-    if (this.tokenTransport === "storage") {
-      if (!result.refreshToken) {
-        throw new SentinelAuthError(
-          "CONFIGURATION_MISMATCH: SDK is in storage mode but server returned no refreshToken in MFA verify response.",
-          "CONFIGURATION_MISMATCH",
-          500
-        );
-      }
-      await this.sessionManager.setRefreshToken(result.refreshToken);
-    } else if (this.explicitTransport === "cookie" && result.refreshToken) {
-      throw new SentinelAuthError(
-        "CONFIGURATION_MISMATCH: SDK is in cookie mode but server returned refreshToken in MFA verify response body.",
-        "CONFIGURATION_MISMATCH",
-        500
-      );
-    }
-
     this.sessionManager.setAccessToken(result.accessToken);
-    const { refreshToken: _, ...publicResult } = result;
+    await this.sessionManager.reconcile({
+      transport: result.transport,
+      refreshToken: result.refreshToken,
+    });
+
+    const publicResult = { ...result };
+    delete publicResult.refreshToken;
+    delete publicResult.transport;
     return publicResult;
   }
 

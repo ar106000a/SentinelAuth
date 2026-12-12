@@ -212,3 +212,31 @@ Branch: `feat/tenant-transport` (branched from `feature/p0-6-refresh-token-trans
   - [dashboard/components/auth/LoginForm.tsx](file:///Users/ali/Vacs/SentinelAuth/dashboard/components/auth/LoginForm.tsx) & [dashboard/components/app/DomainOnboarding.tsx](file:///Users/ali/Vacs/SentinelAuth/dashboard/components/app/DomainOnboarding.tsx): Namespaced `sentinel_onboarding_domain_skipped:${tenantId}` per tenant, and called `fetchDomainState({ redirectOnAuthError: false })` on login so a 401 cannot loop.
 - **Known limitation (domain squatting)**: A tenant can claim a domain in `pending` state and block the real owner via the unique constraint; noted for future enhancement (e.g., allowing pending-claim takeover upon TXT proof).
 - **Tests**: Mocked `hibp.service.js` in [api/src/tests/setup.ts](file:///Users/ali/Vacs/SentinelAuth/api/src/tests/setup.ts), and added regression tests in [api/src/tests/domain.test.ts](file:///Users/ali/Vacs/SentinelAuth/api/src/tests/domain.test.ts) for null JSON body, same-domain re-POST, cookie-mode change 409, SSRF block, and verify race.
+
+---
+
+## Phase 5 — SDK State, Reconcile, Forward & Reverse Migration, React Package
+
+### Approach & Changes
+1. **HttpClient ([sdk/src/client.ts](file:///Users/ali/Vacs/SentinelAuth/sdk/src/client.ts))**:
+   - Removed `tokenTransport` from `SentinelAuthConfig` and `HttpClient`.
+   - Dynamic `RequestTarget` (`baseUrl` + `credentials`): defaults to `sessionManager.getRequestTarget()` (`hostUrl` + `include` when `marker === "cookie"` and `hostUrl` valid; otherwise `apiUrl` + `omit`). Added `postWithTarget()` for explicit target calls (`login`, `verifyMfa`, `refresh`, `transport-confirm`, `cookie-clear`).
+2. **SessionManager & Migration ([sdk/src/session-manager.ts](file:///Users/ali/Vacs/SentinelAuth/sdk/src/session-manager.ts))**:
+   - Added `validateHostUrl` (`https:` required; `http:` allowed only when page protocol is `http:`; rejects path, query, hash, credentials).
+   - Added plain-JSON meta persistence (`sentinel_meta_<hash>`) and cross-tab `storage` event listener + `BroadcastChannel` (`META_UPDATED`, `REFRESH_SUCCESS`, `SIGNED_OUT`).
+   - Unified startup restore (`ready`) and `refreshIfNeeded()` onto `performRefreshLocked()` inside the Web Lock (`navigator.locks.request`), using a monotonic `refreshGeneration` counter so concurrent callers reuse a freshly rotated token while sequential refreshes always hit the server.
+   - Implemented full Section 8.4 `reconcile` table, Section 8.5 forward migration (`body -> cookie` with persist-before-confirm and 6-hour per-version cooldown), Section 8.6 reverse migration (`cookie -> body` with persist-before-confirm and fire-and-forget `cookie-clear`), and Section 8.9 logout (clears access token + stored refresh token, preserves `meta`).
+3. **Public SDK API ([sdk/src/index.ts](file:///Users/ali/Vacs/SentinelAuth/sdk/src/index.ts))**:
+   - Ignored deprecated `tokenTransport` option with a single `console.warn`.
+   - Added `getTransportState()` and `"transport-changed"` `CustomEvent`.
+   - Implemented `preferHost` login routing with `TypeError` fallback to `apiUrl` (clearing `preferHost`), and kept `verifyMfa` on the same base as the login that created the challenge.
+   - Stripped both `refreshToken` and `transport` from all public return values (`login`, `verifyMfa`, `refresh`).
+4. **React Package ([packages/react/src/SentinelAuthProvider.tsx](file:///Users/ali/Vacs/SentinelAuth/packages/react/src/SentinelAuthProvider.tsx), [packages/react/src/useSentinelAuth.ts](file:///Users/ali/Vacs/SentinelAuth/packages/react/src/useSentinelAuth.ts))**:
+   - Removed `tokenTransport` prop and exposed `getTransportState` on `useSentinelAuth()`.
+5. **Tests**:
+   - Added [sdk/src/tenant-transport.test.ts](file:///Users/ali/Vacs/SentinelAuth/sdk/src/tenant-transport.test.ts) (9 tests covering `hostUrl` validation, public-result stripping, forward migration with persist-before-confirm call-order spy, confirm failure + 6h cooldown, reverse migration + `cookie-clear` + failure, `preferHost` stale-host fallback, two-tab Web Locks single-flight migration, and remaining reconcile rows).
+   - Updated [sdk/src/storage-mode.test.ts](file:///Users/ali/Vacs/SentinelAuth/sdk/src/storage-mode.test.ts), [sdk/src/client.test.ts](file:///Users/ali/Vacs/SentinelAuth/sdk/src/client.test.ts), [sdk/src/session-manager.test.ts](file:///Users/ali/Vacs/SentinelAuth/sdk/src/session-manager.test.ts), [sdk/src/index.test.ts](file:///Users/ali/Vacs/SentinelAuth/sdk/src/index.test.ts), and [packages/react/src/SentinelAuthProvider.test.tsx](file:///Users/ali/Vacs/SentinelAuth/packages/react/src/SentinelAuthProvider.test.tsx).
+
+### Verification
+- `@sentinelauth/sdk`: `tsup` build succeeded, `tsc --noEmit` (0 errors), `eslint` (0 errors), `vitest run` (**17/17 test files passed, 165/165 tests passed**).
+- `@sentinelauth/react`: `tsup` build succeeded, `tsc --noEmit` (0 errors), `eslint` (0 errors), `vitest run` (**7/7 test files passed, 39/39 tests passed**).
