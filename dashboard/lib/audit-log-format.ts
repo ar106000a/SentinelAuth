@@ -19,6 +19,7 @@ export const KNOWN_EVENT_TYPES = [
   "mfa_enabled",
   "mfa_disabled",
   "impossible_travel_detected",
+  "transport_changed",
 ] as const;
 
 export function formatEventType(eventType: string): string {

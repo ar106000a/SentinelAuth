@@ -12,7 +12,10 @@ export type ApiErrorCode =
   | "NOT_FOUND"
   | "CONFLICT"
   | "RATE_LIMITED"
-  | "INTERNAL_ERROR";
+  | "INTERNAL_ERROR"
+  | "DOMAIN_INVALID"
+  | "DOMAIN_IN_USE"
+  | "DOMAIN_NOT_ACTIVE";
 
 export class ApiError extends Error {
   code: ApiErrorCode;
@@ -151,13 +154,98 @@ export function resetTenantPassword(
  * behavior but not the exact success response shape — typed `unknown` for
  * the same reason as dashboardLogin above, rather than guessed.
  */
+export type TokenTransportChoice = "body" | "cookie";
+export type DomainStatus = "none" | "pending" | "verified" | "active" | "degraded";
+
+export interface OriginWarning {
+  origin: string;
+  sameSite: boolean;
+  message: string;
+}
+
+export interface TenantSettingsDetail {
+  riskThreshold: number;
+  failOpen: boolean;
+  allowedOrigins: string[];
+  tokenTransport: TokenTransportChoice;
+  effectiveMode: TokenTransportChoice;
+  customDomain: string | null;
+  domainStatus: DomainStatus;
+  transportVersion: number;
+  originWarnings: OriginWarning[];
+}
+
+export interface DomainCheckResult {
+  name: "cname" | "txt" | "probe";
+  ok: boolean;
+  message: string;
+}
+
+export interface DomainInstructions {
+  cname: { host: string; value: string };
+  txt: { host: string; value: string };
+}
+
+export interface DomainState {
+  domain: string | null;
+  status: DomainStatus;
+  instructions: DomainInstructions | null;
+  checks: DomainCheckResult[] | null;
+  tokenTransport: TokenTransportChoice;
+  effectiveMode: TokenTransportChoice;
+  version: number;
+}
+
+export interface DomainSetResult {
+  domain: string | null;
+  status: DomainStatus;
+  instructions: DomainInstructions | null;
+  version: number;
+}
+
+export interface DomainVerifyResult {
+  domain: string | null;
+  status: DomainStatus;
+  checks: DomainCheckResult[];
+  version: number;
+}
+
+export function fetchTenantSettings() {
+  return apiFetch<TenantSettingsDetail>("/dashboard/settings", {}, { redirectOnAuthError: true });
+}
+
 export function updateTenantSettings(partial: {
   riskThreshold?: number;
   failOpen?: boolean;
+  allowedOrigins?: string[];
+  tokenTransport?: TokenTransportChoice;
 }) {
   return apiFetch<unknown>("/dashboard/settings", {
     method: "PUT",
     body: JSON.stringify(partial),
+  });
+}
+
+export function fetchDomainState() {
+  return apiFetch<DomainState>("/dashboard/domain", {}, { redirectOnAuthError: true });
+}
+
+export function setCustomDomain(domain: string) {
+  return apiFetch<DomainSetResult>("/dashboard/domain", {
+    method: "POST",
+    body: JSON.stringify({ domain }),
+  });
+}
+
+export function verifyCustomDomain() {
+  return apiFetch<DomainVerifyResult>("/dashboard/domain/verify", {
+    method: "POST",
+  });
+}
+
+export function deleteCustomDomain() {
+  return apiFetch<{ deleted: boolean; version: number }>("/dashboard/domain", {
+    method: "DELETE",
   });
 }
 export interface RotateKeysResult {

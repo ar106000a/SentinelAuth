@@ -12,8 +12,8 @@ export class AppError extends Error {
   }
 }
 export class ValidationError extends AppError {
-  constructor(message: string) {
-    super(message, 400, "VALIDATION_ERROR");
+  constructor(message: string, code: string = "VALIDATION_ERROR") {
+    super(message, 400, code);
   }
 }
 

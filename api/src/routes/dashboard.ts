@@ -27,6 +27,12 @@ import {
 } from "../validators/analytics.validator";
 import { loginSchema } from "../validators/dashboard.validator";
 import { clientIp } from "../lib/client-ip";
+import {
+  deleteCustomDomain,
+  getDomainState,
+  setCustomDomain,
+  verifyCustomDomain,
+} from "../services/domain.service";
 
 const dashboard = new Hono();
 
@@ -109,6 +115,34 @@ dashboard.put("/settings", dashboardAuth, async (c) => {
   }
   const updated = await updateTenantSettings(tenantId, parsed.data);
   return successResponse(c, updated, 200);
+});
+
+dashboard.get("/domain", dashboardAuth, async (c) => {
+  const tenantId = c.get("tenantId");
+  const result = await getDomainState(tenantId);
+  return successResponse(c, result, 200);
+});
+
+dashboard.post("/domain", dashboardAuth, async (c) => {
+  const tenantId = c.get("tenantId");
+  const body = (await c.req.json().catch(() => {
+    throw new ValidationError("Request body must be a valid JSON");
+  })) as { domain?: unknown };
+
+  const result = await setCustomDomain(tenantId, body.domain as string);
+  return successResponse(c, result, 200);
+});
+
+dashboard.post("/domain/verify", dashboardAuth, async (c) => {
+  const tenantId = c.get("tenantId");
+  const result = await verifyCustomDomain(tenantId);
+  return successResponse(c, result, 200);
+});
+
+dashboard.delete("/domain", dashboardAuth, async (c) => {
+  const tenantId = c.get("tenantId");
+  const result = await deleteCustomDomain(tenantId);
+  return successResponse(c, result, 200);
 });
 
 dashboard.post("/keys/rotate", dashboardAuth, async (c) => {

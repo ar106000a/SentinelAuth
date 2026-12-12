@@ -169,3 +169,32 @@ Branch: `feat/tenant-transport` (branched from `feature/p0-6-refresh-token-trans
 - **Known limits / architectural notes**:
   - **Pre-guard errors (401 invalid API key, 429 pre-auth rate limit)**: Because `apiPreAuthRateLimit` and `tenantContext` run *before* `tenantOriginGuard`, a 401 (bad API key) or 429 (IP rate limit) response does not carry CORS headers and browsers cannot read the error body (SDKs will observe a `TypeError` / opaque network error). Accepted by spec.
   - **Routes outside `/api`, `/dashboard`, `/tenants`**: `/health` (infrastructure/custom-domain probe) and `/ping` (dev test route) no longer receive global CORS headers; if a browser SPA ever needs to fetch `/health` or a future JWKS endpoint, explicit CORS headers must be added on those routes.
+
+---
+
+## Phase 4 — Domain Endpoints, Settings Updates, Audit Event, Dashboard UI
+
+### Approach & Changes
+1. **Health Endpoint ([api/src/routes/health.ts](file:///Users/ali/Vacs/SentinelAuth/api/src/routes/health.ts))**:
+   - Added `service: "sentinelauth"` to the JSON response for custom-domain probe verification.
+2. **Domain Service & Endpoints ([api/src/services/domain.service.ts](file:///Users/ali/Vacs/SentinelAuth/api/src/services/domain.service.ts), [api/src/routes/dashboard.ts](file:///Users/ali/Vacs/SentinelAuth/api/src/routes/dashboard.ts), [api/src/utils/error.ts](file:///Users/ali/Vacs/SentinelAuth/api/src/utils/error.ts))**:
+   - Extended `ValidationError` with optional `code` (used for `DOMAIN_INVALID`).
+   - Implemented `validateCustomDomain` (lowercase hostname, no scheme/port/path, >= 3 labels, non-apex via `tldts` `subdomain` check).
+   - Mounted `GET /dashboard/domain`, `POST /dashboard/domain` (`409 DOMAIN_IN_USE` on duplicate, generates 32-byte hex verification token, returns CNAME & TXT records), `POST /dashboard/domain/verify` (checks CNAME, TXT, and `https://<domain>/health` probe with 5s timeout and `redirect: "manual"`, never downgrades `active`, respects `DEV_SKIP_DOMAIN_CHECKS`), and `DELETE /dashboard/domain` (`409 DOMAIN_IN_USE` when `tokenTransport === "cookie"`).
+3. **Settings & Audit Event ([api/src/services/tenant-settings.service.ts](file:///Users/ali/Vacs/SentinelAuth/api/src/services/tenant-settings.service.ts), [api/src/validators/audit-log.validator.ts](file:///Users/ali/Vacs/SentinelAuth/api/src/validators/audit-log.validator.ts), [api/src/db/schema/risk-logs.ts](file:///Users/ali/Vacs/SentinelAuth/api/src/db/schema/risk-logs.ts))**:
+   - Added `"transport_changed"` to `VALID_EVENT_TYPES` and widened `riskLogs.features` type to `Record<string, unknown>`.
+   - `updateTenantSettings` now logs `transport_changed` with `{ from, to }` in `features` inside the same transaction when `tokenTransport` changes.
+   - `getTenantSettings` (`GET /dashboard/settings`) now returns `effectiveMode`, `customDomain`, `domainStatus`, `transportVersion`, and `originWarnings` (same-site check against `customDomain`).
+4. **Dashboard UI**:
+   - [dashboard/lib/api.ts](file:///Users/ali/Vacs/SentinelAuth/dashboard/lib/api.ts): Added typed client functions (`fetchTenantSettings`, `fetchDomainState`, `setCustomDomain`, `verifyCustomDomain`, `deleteCustomDomain`) and extended `updateTenantSettings`.
+   - [dashboard/lib/audit-log-format.ts](file:///Users/ali/Vacs/SentinelAuth/dashboard/lib/audit-log-format.ts): Added `"transport_changed"` to `KNOWN_EVENT_TYPES`.
+   - [dashboard/components/auth/LoginForm.tsx](file:///Users/ali/Vacs/SentinelAuth/dashboard/components/auth/LoginForm.tsx): Redirects first-time logins (when no domain is configured and onboarding wasn't skipped) to `/onboarding/domain`.
+   - [dashboard/app/onboarding/domain/page.tsx](file:///Users/ali/Vacs/SentinelAuth/dashboard/app/onboarding/domain/page.tsx) & [dashboard/components/app/DomainOnboarding.tsx](file:///Users/ali/Vacs/SentinelAuth/dashboard/components/app/DomainOnboarding.tsx): Domain input, DNS records table, Verify button with per-check results, status badge, and **Skip for now** button (client-side only, changes nothing on server).
+   - [dashboard/components/app/SettingsForm.tsx](file:///Users/ali/Vacs/SentinelAuth/dashboard/components/app/SettingsForm.tsx): Added Token Transport radio card (with confirmation dialog on switch), Custom Domain section (status badge, Re-verify, Remove disabled in cookie mode), and Allowed Origins editor with API validation errors and same-site warnings.
+5. **Tests ([api/src/tests/domain.test.ts](file:///Users/ali/Vacs/SentinelAuth/api/src/tests/domain.test.ts))**:
+   - Added 5 integration tests covering `/health`, `DOMAIN_INVALID`, `DOMAIN_IN_USE`, mocked DNS/HTTP verification flow, `transport_changed` audit log + filter, `originWarnings`, and `DELETE` blocked in cookie mode.
+
+### Verification
+- `tsc --noEmit -p api/tsconfig.json`: passed (0 errors).
+- `eslint` on all Phase 4 API and dashboard files: passed (0 errors, 0 warnings).
+- `vitest run --root api` (full API suite): **36/36 test files passed, 345/345 tests passed**.

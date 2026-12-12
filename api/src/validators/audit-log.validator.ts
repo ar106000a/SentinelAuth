@@ -15,6 +15,7 @@ const VALID_EVENT_TYPES = [
   "tenant_password_reset",
   "password_reset_requested",
   "password_reset_completed",
+  "transport_changed",
 ] as const;
 
 export const auditLogQuerySchema = z.object({

@@ -1,0 +1,320 @@
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { eq } from "drizzle-orm";
+import dns from "dns/promises";
+import app from "../index.js";
+import { adminDb } from "../db/index.js";
+import { env } from "../config/env.js";
+import { riskLogs, tenants } from "../db/schema/index.js";
+import { cleanupTenants } from "./utils/seed.js";
+
+const TENANT_A_EMAIL = "domain-a@sentineltest.com";
+const TENANT_B_EMAIL = "domain-b@sentineltest.com";
+const PASSWORD = "SuperSecure!Password123";
+
+let cookieA: string;
+let cookieB: string;
+let tenantAId: string;
+
+async function createAndLoginTenant(email: string, name: string) {
+  await app.fetch(
+    new Request("http://localhost/tenants/register", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, adminEmail: email, password: PASSWORD }),
+    })
+  );
+
+  await adminDb
+    .update(tenants)
+    .set({ isVerified: true })
+    .where(eq(tenants.adminEmail, email));
+
+  const [row] = await adminDb
+    .select({ id: tenants.id })
+    .from(tenants)
+    .where(eq(tenants.adminEmail, email))
+    .limit(1);
+
+  const loginRes = await app.fetch(
+    new Request("http://localhost/dashboard/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ adminEmail: email, password: PASSWORD }),
+    })
+  );
+  const cookie = loginRes.headers.get("set-cookie")!.split(";")[0];
+  return { id: row.id, cookie };
+}
+
+beforeAll(async () => {
+  await cleanupTenants([TENANT_A_EMAIL, TENANT_B_EMAIL]);
+  env.EDGE_CNAME_TARGET = "edge.sentinelauth.com";
+  const a = await createAndLoginTenant(TENANT_A_EMAIL, "Domain Corp A");
+  const b = await createAndLoginTenant(TENANT_B_EMAIL, "Domain Corp B");
+  tenantAId = a.id;
+  cookieA = a.cookie;
+  cookieB = b.cookie;
+});
+
+afterAll(async () => {
+  vi.restoreAllMocks();
+  await cleanupTenants([TENANT_A_EMAIL, TENANT_B_EMAIL]);
+});
+
+describe("Phase 4 — Domain endpoints, settings, /health, and transport_changed audit", () => {
+  it("GET /health includes service: 'sentinelauth'", async () => {
+    const res = await app.fetch(new Request("http://localhost/health"));
+    const body = (await res.json()) as { service: string; status: string };
+    expect(body.service).toBe("sentinelauth");
+  });
+
+  it("POST /dashboard/domain rejects bad domains (apex, scheme, uppercase, <3 labels) with 400 DOMAIN_INVALID", async () => {
+    for (const bad of [
+      "acme.com",
+      "https://auth.acme.com",
+      "Auth.Acme.com",
+      "auth.acme.com:3000",
+      "auth.acme.com/path",
+      "example.co.uk",
+    ]) {
+      const res = await app.fetch(
+        new Request("http://localhost/dashboard/domain", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Cookie: cookieA },
+          body: JSON.stringify({ domain: bad }),
+        })
+      );
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({
+        error: { code: "DOMAIN_INVALID" },
+      });
+    }
+  });
+
+  it("POST /dashboard/domain sets pending domain and rejects duplicate with 409 DOMAIN_IN_USE", async () => {
+    const resA = await app.fetch(
+      new Request("http://localhost/dashboard/domain", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Cookie: cookieA },
+        body: JSON.stringify({ domain: "auth.acme-phase4.com" }),
+      })
+    );
+    expect(resA.status).toBe(200);
+    const bodyA = (await resA.json()) as {
+      data: {
+        domain: string;
+        status: string;
+        instructions: { cname: { host: string; value: string }; txt: { host: string; value: string } };
+      };
+    };
+    expect(bodyA.data.domain).toBe("auth.acme-phase4.com");
+    expect(bodyA.data.status).toBe("pending");
+    expect(bodyA.data.instructions.cname.value).toBe("edge.sentinelauth.com");
+    expect(bodyA.data.instructions.txt.host).toBe("_sentinel-verify.auth.acme-phase4.com");
+    expect(bodyA.data.instructions.txt.value).toMatch(/^sentinel-verify=[0-9a-f]{64}$/);
+
+    const resB = await app.fetch(
+      new Request("http://localhost/dashboard/domain", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Cookie: cookieB },
+        body: JSON.stringify({ domain: "auth.acme-phase4.com" }),
+      })
+    );
+    expect(resB.status).toBe(409);
+    expect(await resB.json()).toMatchObject({
+      error: { code: "DOMAIN_IN_USE" },
+    });
+  });
+
+  it("POST /dashboard/domain/verify handles CNAME mismatch, TXT mismatch, probe failure, and success to active", async () => {
+    const getRes = await app.fetch(
+      new Request("http://localhost/dashboard/domain", {
+        headers: { Cookie: cookieA },
+      })
+    );
+    const getJson = (await getRes.json()) as {
+      data: { instructions: { txt: { value: string } } };
+    };
+    const expectedTxt = getJson.data.instructions.txt.value;
+
+    // 1. CNAME mismatch
+    vi.spyOn(dns, "resolveCname").mockResolvedValue(["wrong.target.com."]);
+    vi.spyOn(dns, "resolveTxt").mockResolvedValue([[expectedTxt]]);
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockRejectedValue(new Error("Unreachable in mock"));
+    const cnameFail = await app.fetch(
+      new Request("http://localhost/dashboard/domain/verify", {
+        method: "POST",
+        headers: { Cookie: cookieA },
+      })
+    );
+    expect(cnameFail.status).toBe(200);
+    const cnameFailBody = (await cnameFail.json()) as {
+      data: { status: string; checks: Array<{ name: string; ok: boolean }> };
+    };
+    expect(cnameFailBody.data.status).toBe("pending");
+    expect(cnameFailBody.data.checks.find((c) => c.name === "cname")?.ok).toBe(false);
+
+    // 2. TXT mismatch
+    vi.spyOn(dns, "resolveCname").mockResolvedValue(["edge.sentinelauth.com."]);
+    vi.spyOn(dns, "resolveTxt").mockResolvedValue([["sentinel-verify=wrong"]]);
+    const txtFail = await app.fetch(
+      new Request("http://localhost/dashboard/domain/verify", {
+        method: "POST",
+        headers: { Cookie: cookieA },
+      })
+    );
+    const txtFailBody = (await txtFail.json()) as {
+      data: { status: string; checks: Array<{ name: string; ok: boolean }> };
+    };
+    expect(txtFailBody.data.status).toBe("pending");
+    expect(txtFailBody.data.checks.find((c) => c.name === "txt")?.ok).toBe(false);
+
+    // 3. CNAME + TXT pass, probe fails -> verified
+    vi.spyOn(dns, "resolveTxt").mockResolvedValue([[expectedTxt]]);
+    fetchSpy.mockResolvedValueOnce(
+      new Response(JSON.stringify({ status: "ok" }), { status: 200 })
+    );
+    const probeFail = await app.fetch(
+      new Request("http://localhost/dashboard/domain/verify", {
+        method: "POST",
+        headers: { Cookie: cookieA },
+      })
+    );
+    const probeFailBody = (await probeFail.json()) as {
+      data: { status: string; checks: Array<{ name: string; ok: boolean }> };
+    };
+    expect(probeFailBody.data.status).toBe("verified");
+    expect(probeFailBody.data.checks.find((c) => c.name === "probe")?.ok).toBe(false);
+
+    // 4. All three pass -> active
+    fetchSpy.mockResolvedValueOnce(
+      new Response(JSON.stringify({ service: "sentinelauth", status: "ok" }), {
+        status: 200,
+      })
+    );
+    const activeRes = await app.fetch(
+      new Request("http://localhost/dashboard/domain/verify", {
+        method: "POST",
+        headers: { Cookie: cookieA },
+      })
+    );
+    const activeBody = (await activeRes.json()) as {
+      data: { status: string; checks: Array<{ name: string; ok: boolean }> };
+    };
+    expect(activeBody.data.status).toBe("active");
+    expect(activeBody.data.checks.every((c) => c.ok)).toBe(true);
+
+    // 5. Never downgrades an already-active domain
+    fetchSpy.mockRejectedValueOnce(new Error("TLS timeout"));
+    const reverifyRes = await app.fetch(
+      new Request("http://localhost/dashboard/domain/verify", {
+        method: "POST",
+        headers: { Cookie: cookieA },
+      })
+    );
+    const reverifyBody = (await reverifyRes.json()) as {
+      data: { status: string };
+    };
+    expect(reverifyBody.data.status).toBe("active");
+  });
+
+  it("PUT /dashboard/settings writes transport_changed audit log, GET /dashboard/settings returns effectiveMode & originWarnings, DELETE blocked in cookie mode", async () => {
+    const putRes = await app.fetch(
+      new Request("http://localhost/dashboard/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", Cookie: cookieA },
+        body: JSON.stringify({
+          tokenTransport: "cookie",
+          allowedOrigins: [
+            "https://app.acme-phase4.com",
+            "https://other-origin.example.com",
+          ],
+        }),
+      })
+    );
+    expect(putRes.status).toBe(200);
+
+    // Check GET /dashboard/settings
+    const getSettings = await app.fetch(
+      new Request("http://localhost/dashboard/settings", {
+        headers: { Cookie: cookieA },
+      })
+    );
+    expect(getSettings.status).toBe(200);
+    const settingsBody = (await getSettings.json()) as {
+      data: {
+        effectiveMode: string;
+        originWarnings: Array<{ origin: string; sameSite: boolean }>;
+      };
+    };
+    expect(settingsBody.data.effectiveMode).toBe("cookie");
+    expect(settingsBody.data.originWarnings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          origin: "https://app.acme-phase4.com",
+          sameSite: true,
+        }),
+        expect.objectContaining({
+          origin: "https://other-origin.example.com",
+          sameSite: false,
+        }),
+      ])
+    );
+
+    // Check audit log event
+    const logsRes = await app.fetch(
+      new Request(
+        "http://localhost/dashboard/audit-logs?eventType=transport_changed",
+        { headers: { Cookie: cookieA } }
+      )
+    );
+    expect(logsRes.status).toBe(200);
+    const logsBody = (await logsRes.json()) as {
+      data: { entries: Array<{ eventType: string; features: { from: string; to: string } }> };
+    };
+    expect(logsBody.data.entries.length).toBeGreaterThanOrEqual(1);
+    expect(logsBody.data.entries[0].features).toEqual({
+      from: "body",
+      to: "cookie",
+    });
+
+    // Verify DB row directly too
+    const dbLogs = await adminDb
+      .select()
+      .from(riskLogs)
+      .where(eq(riskLogs.tenantId, tenantAId));
+    expect(dbLogs.some((l) => l.eventType === "transport_changed")).toBe(true);
+
+    // DELETE /dashboard/domain blocked in cookie mode
+    const delBlocked = await app.fetch(
+      new Request("http://localhost/dashboard/domain", {
+        method: "DELETE",
+        headers: { Cookie: cookieA },
+      })
+    );
+    expect(delBlocked.status).toBe(409);
+    expect(await delBlocked.json()).toMatchObject({
+      error: { code: "DOMAIN_IN_USE" },
+    });
+
+    // Switch back to body, then DELETE succeeds
+    await app.fetch(
+      new Request("http://localhost/dashboard/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", Cookie: cookieA },
+        body: JSON.stringify({ tokenTransport: "body" }),
+      })
+    );
+
+    const delOk = await app.fetch(
+      new Request("http://localhost/dashboard/domain", {
+        method: "DELETE",
+        headers: { Cookie: cookieA },
+      })
+    );
+    expect(delOk.status).toBe(200);
+    expect(await delOk.json()).toMatchObject({ data: { deleted: true } });
+  });
+});

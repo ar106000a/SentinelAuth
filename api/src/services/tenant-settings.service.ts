@@ -1,8 +1,24 @@
 import { eq, sql } from "drizzle-orm";
 import { adminDb } from "../db/index";
-import { tenants, type TokenTransportChoice } from "../db/schema";
+import {
+  riskLogs,
+  tenants,
+  type DomainStatus,
+  type TokenTransportChoice,
+} from "../db/schema";
 import { NotFoundError, ValidationError, ConflictError } from "../utils/error";
-import { cookieCapable, shouldBumpTransportVersion } from "../lib/transport";
+import {
+  cookieCapable,
+  effectiveMode,
+  isSameSiteOrigin,
+  shouldBumpTransportVersion,
+} from "../lib/transport";
+
+export interface OriginWarning {
+  origin: string;
+  sameSite: boolean;
+  message: string;
+}
 
 export interface TenantSettings {
   riskThreshold: number;
@@ -11,11 +27,43 @@ export interface TenantSettings {
   tokenTransport?: TokenTransportChoice;
 }
 
+export interface TenantSettingsResponse extends TenantSettings {
+  allowedOrigins: string[];
+  tokenTransport: TokenTransportChoice;
+  effectiveMode: TokenTransportChoice;
+  customDomain: string | null;
+  domainStatus: DomainStatus;
+  transportVersion: number;
+  originWarnings: OriginWarning[];
+}
+
+function buildOriginWarnings(
+  allowedOrigins: string[],
+  customDomain: string | null
+): OriginWarning[] {
+  if (!customDomain) return [];
+  return allowedOrigins.map((origin) => {
+    const sameSite = isSameSiteOrigin(origin, customDomain);
+    return {
+      origin,
+      sameSite,
+      message: sameSite
+        ? `Same-site with ${customDomain}`
+        : `${origin} is cross-site with ${customDomain}; cookie transport will not activate for this origin`,
+    };
+  });
+}
+
 export async function getTenantSettings(
   tenantId: string
-): Promise<TenantSettings> {
+): Promise<TenantSettingsResponse> {
   const [tenant] = await adminDb
-    .select({ settings: tenants.settings })
+    .select({
+      settings: tenants.settings,
+      customDomain: tenants.customDomain,
+      domainStatus: tenants.domainStatus,
+      transportVersion: tenants.transportVersion,
+    })
     .from(tenants)
     .where(eq(tenants.id, tenantId))
     .limit(1);
@@ -24,7 +72,25 @@ export async function getTenantSettings(
     throw new NotFoundError("Tenant");
   }
 
-  return tenant.settings as TenantSettings;
+  const s = tenant.settings as TenantSettings;
+  const allowedOrigins = s.allowedOrigins ?? [];
+  const tokenTransport = s.tokenTransport ?? "body";
+
+  return {
+    riskThreshold: s.riskThreshold,
+    failOpen: s.failOpen,
+    allowedOrigins,
+    tokenTransport,
+    effectiveMode: effectiveMode({
+      customDomain: tenant.customDomain,
+      domainStatus: tenant.domainStatus,
+      settings: s,
+    }),
+    customDomain: tenant.customDomain,
+    domainStatus: tenant.domainStatus,
+    transportVersion: tenant.transportVersion,
+    originWarnings: buildOriginWarnings(allowedOrigins, tenant.customDomain),
+  };
 }
 
 export async function updateTenantSettings(
@@ -102,6 +168,16 @@ export async function updateTenantSettings(
       })
       .where(eq(tenants.id, tenantId))
       .returning({ settings: tenants.settings });
+
+    if (currentChoice !== nextChoice) {
+      await tx.insert(riskLogs).values({
+        tenantId,
+        userId: null,
+        eventType: "transport_changed",
+        mfaTriggered: false,
+        features: { from: currentChoice, to: nextChoice },
+      });
+    }
 
     return updated.settings as TenantSettings;
   });

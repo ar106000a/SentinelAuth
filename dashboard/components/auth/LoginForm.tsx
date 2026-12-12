@@ -6,7 +6,7 @@ import Link from "next/link";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
-import { dashboardLogin, ApiError } from "@/lib/api";
+import { dashboardLogin, fetchDomainState, ApiError } from "@/lib/api";
 
 // Copy tailored per error code rather than always showing the raw API
 // message — the API's message is written for API consumers, not
@@ -35,7 +35,21 @@ export function LoginForm() {
     setSubmitting(true);
     try {
       await dashboardLogin(adminEmail, password);
-      router.push("/app");
+      let destination = "/app";
+      try {
+        const skipped =
+          typeof window !== "undefined" &&
+          window.localStorage.getItem("sentinel_onboarding_domain_skipped") === "1";
+        if (!skipped) {
+          const domainState = await fetchDomainState();
+          if (!domainState.domain && domainState.status === "none") {
+            destination = "/onboarding/domain";
+          }
+        }
+      } catch {
+        // Fallback to /app if domain state check fails
+      }
+      router.push(destination);
       router.refresh();
     } catch (err) {
       setError(errorMessage(err));
