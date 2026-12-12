@@ -21,7 +21,10 @@ import tenantRoutes from "./routes/tenants";
 import dashboardRoutes from "./routes/dashboard";
 import { tenantContext } from "./middleware/tenant-context";
 import { transportContext } from "./middleware/transport-context";
-import { tenantOriginGuard } from "./middleware/tenant-origin";
+import {
+  isSyntacticallyValidOrigin,
+  tenantOriginGuard,
+} from "./middleware/tenant-origin";
 import authRoutes from "./routes/auth";
 import { assertRlsEnabled } from "./db/assert-rls";
 import { startCleanupJob } from "./services/refresh-cleanup.service";
@@ -43,28 +46,6 @@ app.onError((err, c) => {
 app.use("*", logger());
 // app.use('*',logger());
 // 3. CORS
-const cookieCors = cors({
-  origin: [
-    "http://localhost:3001",
-    "http://localhost:3002",
-    "http://localhost:3003",
-  ], // local dashboard and integration apps
-  allowMethods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
-  allowHeaders: [
-    "Content-Type",
-    "Authorization",
-    "X-User-Token",
-    "X-Request-ID",
-  ],
-  exposeHeaders: [
-    "X-RateLimit-Limit",
-    "X-RateLimit-Remaining",
-    "X-RateLimit-Reset",
-    "X-Request-ID",
-  ],
-  credentials: true,
-});
-
 const dashboardCors = cors({
   origin: [
     "http://localhost:3001",
@@ -83,34 +64,41 @@ const dashboardCors = cors({
 });
 
 app.use("*", async (c, next) => {
-  if (env.REQ_BODY_TOKENS) {
-    if (c.req.method === "OPTIONS" && c.req.path.startsWith("/api/")) {
-      const origin = c.req.header("Origin");
+  if (c.req.method === "OPTIONS" && c.req.path.startsWith("/api/")) {
+    const origin = c.req.header("Origin");
+    if (!origin || !isSyntacticallyValidOrigin(origin)) {
       return new Response(null, {
         status: 204,
-        headers: {
-          "Access-Control-Allow-Origin": origin ?? "*",
-          "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
-          "Access-Control-Allow-Headers":
-            "Content-Type, Authorization, X-User-Token, X-Request-ID",
-          "Access-Control-Expose-Headers":
-            "X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Reset, X-Request-ID",
-          "Access-Control-Max-Age": "86400",
-        },
+        headers: { Vary: "Origin" },
       });
     }
 
-    if (
-      c.req.path.startsWith("/dashboard/") ||
-      c.req.path.startsWith("/tenants/")
-    ) {
-      return dashboardCors(c, next);
-    }
-
-    return next();
+    // Preserving X-Request-ID in Allow-Headers and X-RateLimit-* / X-Request-ID
+    // in Expose-Headers from the existing CORS setup alongside Section 7.7 headers.
+    return new Response(null, {
+      status: 204,
+      headers: {
+        "Access-Control-Allow-Origin": origin,
+        Vary: "Origin",
+        "Access-Control-Allow-Credentials": "true",
+        "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
+        "Access-Control-Allow-Headers":
+          "Authorization, Content-Type, X-User-Token, X-Request-ID",
+        "Access-Control-Expose-Headers":
+          "X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Reset, X-Request-ID",
+        "Access-Control-Max-Age": "600",
+      },
+    });
   }
 
-  return cookieCors(c, next);
+  if (
+    c.req.path.startsWith("/dashboard/") ||
+    c.req.path.startsWith("/tenants/")
+  ) {
+    return dashboardCors(c, next);
+  }
+
+  return next();
 });
 
 // 1. Error handler middleware — catches errors from middleware chain
@@ -186,9 +174,7 @@ if (process.env.NODE_ENV !== "test") {
   void (async () => {
     try {
       await assertRlsEnabled();
-      if (env.REQ_BODY_TOKENS) {
-        startCleanupJob();
-      }
+      startCleanupJob();
       serve({
         fetch: app.fetch,
         port: env.PORT,

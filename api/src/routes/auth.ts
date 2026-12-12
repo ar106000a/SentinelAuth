@@ -90,32 +90,8 @@ function deleteRefreshCookie(c: Context, hostUrl: string | null): void {
   });
 }
 
-// TODO(Phase 3): Replace with shared Origin/CORS helper in tenantOriginGuard.
-function assertCookieOriginAllowed(c: Context): void {
-  const origin = c.req.header("Origin");
-  if (!origin) {
-    throw new ForbiddenError(
-      "Origin header is required when using cookie transport",
-      "ORIGIN_NOT_ALLOWED"
-    );
-  }
-  const allowedOrigins = c.get("tenantSettings")?.allowedOrigins ?? [];
-  if (allowedOrigins.length === 0) {
-    if (env.NODE_ENV === "production") {
-      throw new ForbiddenError(
-        `Origin ${origin} is not allowed for this tenant`,
-        "ORIGIN_NOT_ALLOWED"
-      );
-    }
-    return;
-  }
-  if (!allowedOrigins.includes(origin)) {
-    throw new ForbiddenError(
-      `Origin ${origin} is not allowed for this tenant`,
-      "ORIGIN_NOT_ALLOWED"
-    );
-  }
-}
+// Origin allowlist & no-Origin+cookie checks are enforced for all /api/* routes
+// by tenantOriginGuard before any route handler runs.
 
 async function readOptionalRefreshBodyToken(c: Context): Promise<string | undefined> {
   try {
@@ -318,10 +294,6 @@ auth.post("/refresh", async (c) => {
     );
   }
 
-  if (inputCarrier === "cookie") {
-    assertCookieOriginAllowed(c);
-  }
-
   const matrix = resolveRefreshMatrix(inputCarrier, tCtx.mode, tCtx.hostMatch);
   if (matrix.reject === "HOST_MISMATCH") {
     throw new ForbiddenError(
@@ -371,10 +343,6 @@ auth.post("/transport-confirm", async (c) => {
   const cookieToken = getCookie(c, "sentinel_refresh");
   const source = bodyToken ? "body" : cookieToken ? "cookie" : null;
   const token = bodyToken ?? cookieToken;
-
-  if (source === "cookie") {
-    assertCookieOriginAllowed(c);
-  }
 
   if (!source || !token) {
     return successResponse(

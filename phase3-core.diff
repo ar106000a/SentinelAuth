@@ -1,0 +1,418 @@
+diff --git a/api/src/config/env.ts b/api/src/config/env.ts
+index f72ee6f..9739b1e 100644
+--- a/api/src/config/env.ts
++++ b/api/src/config/env.ts
+@@ -60,14 +60,7 @@ const envSchema = z.object({
+   TRUSTED_PROXY_HOPS: z.coerce.number().default(0),
+ 
+   // ── P0-6: Refresh-token transport ─────────────────────────────────────────
+-  // Set to true to enable body/storage transport. Default false = cookie mode.
+-  // Deploy-time setting — flipping requires users to sign in again.
+-  REQ_BODY_TOKENS: z
+-    .string()
+-    .default("false")
+-    .transform((v) => v.toLowerCase() === "true"),
+-
+-  // Required only when REQ_BODY_TOKENS=true. 32-byte AES key as 64 hex chars.
++  // 32-byte AES key as 64 hex chars for encrypting grace-window successors.
+   REFRESH_SUCCESSOR_ENC_KEY: z.string().optional(),
+ 
+   // Refresh idle TTL (e.g. "7d"). How long of inactivity before the family expires.
+@@ -194,7 +187,6 @@ export const env = data as {
+   AI_ENGINE_URL: string;
+   TRUSTED_PROXY_HOPS: number;
+   // P0-6
+-  REQ_BODY_TOKENS: boolean;
+   REFRESH_SUCCESSOR_ENC_KEY?: string;
+   REFRESH_IDLE_TTL: string;
+   REFRESH_ABSOLUTE_TTL: string;
+diff --git a/api/src/index.ts b/api/src/index.ts
+index 0db0b04..00bded6 100644
+--- a/api/src/index.ts
++++ b/api/src/index.ts
+@@ -21,7 +21,10 @@ import tenantRoutes from "./routes/tenants";
+ import dashboardRoutes from "./routes/dashboard";
+ import { tenantContext } from "./middleware/tenant-context";
+ import { transportContext } from "./middleware/transport-context";
+-import { tenantOriginGuard } from "./middleware/tenant-origin";
++import {
++  isSyntacticallyValidOrigin,
++  tenantOriginGuard,
++} from "./middleware/tenant-origin";
+ import authRoutes from "./routes/auth";
+ import { assertRlsEnabled } from "./db/assert-rls";
+ import { startCleanupJob } from "./services/refresh-cleanup.service";
+@@ -43,28 +46,6 @@ app.onError((err, c) => {
+ app.use("*", logger());
+ // app.use('*',logger());
+ // 3. CORS
+-const cookieCors = cors({
+-  origin: [
+-    "http://localhost:3001",
+-    "http://localhost:3002",
+-    "http://localhost:3003",
+-  ], // local dashboard and integration apps
+-  allowMethods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+-  allowHeaders: [
+-    "Content-Type",
+-    "Authorization",
+-    "X-User-Token",
+-    "X-Request-ID",
+-  ],
+-  exposeHeaders: [
+-    "X-RateLimit-Limit",
+-    "X-RateLimit-Remaining",
+-    "X-RateLimit-Reset",
+-    "X-Request-ID",
+-  ],
+-  credentials: true,
+-});
+-
+ const dashboardCors = cors({
+   origin: [
+     "http://localhost:3001",
+@@ -83,34 +64,41 @@ const dashboardCors = cors({
+ });
+ 
+ app.use("*", async (c, next) => {
+-  if (env.REQ_BODY_TOKENS) {
+-    if (c.req.method === "OPTIONS" && c.req.path.startsWith("/api/")) {
+-      const origin = c.req.header("Origin");
++  if (c.req.method === "OPTIONS" && c.req.path.startsWith("/api/")) {
++    const origin = c.req.header("Origin");
++    if (!origin || !isSyntacticallyValidOrigin(origin)) {
+       return new Response(null, {
+         status: 204,
+-        headers: {
+-          "Access-Control-Allow-Origin": origin ?? "*",
+-          "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
+-          "Access-Control-Allow-Headers":
+-            "Content-Type, Authorization, X-User-Token, X-Request-ID",
+-          "Access-Control-Expose-Headers":
+-            "X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Reset, X-Request-ID",
+-          "Access-Control-Max-Age": "86400",
+-        },
++        headers: { Vary: "Origin" },
+       });
+     }
+ 
+-    if (
+-      c.req.path.startsWith("/dashboard/") ||
+-      c.req.path.startsWith("/tenants/")
+-    ) {
+-      return dashboardCors(c, next);
+-    }
++    // Preserving X-Request-ID in Allow-Headers and X-RateLimit-* / X-Request-ID
++    // in Expose-Headers from the existing CORS setup alongside Section 7.7 headers.
++    return new Response(null, {
++      status: 204,
++      headers: {
++        "Access-Control-Allow-Origin": origin,
++        Vary: "Origin",
++        "Access-Control-Allow-Credentials": "true",
++        "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
++        "Access-Control-Allow-Headers":
++          "Authorization, Content-Type, X-User-Token, X-Request-ID",
++        "Access-Control-Expose-Headers":
++          "X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Reset, X-Request-ID",
++        "Access-Control-Max-Age": "600",
++      },
++    });
++  }
+ 
+-    return next();
++  if (
++    c.req.path.startsWith("/dashboard/") ||
++    c.req.path.startsWith("/tenants/")
++  ) {
++    return dashboardCors(c, next);
+   }
+ 
+-  return cookieCors(c, next);
++  return next();
+ });
+ 
+ // 1. Error handler middleware — catches errors from middleware chain
+@@ -186,9 +174,7 @@ if (process.env.NODE_ENV !== "test") {
+   void (async () => {
+     try {
+       await assertRlsEnabled();
+-      if (env.REQ_BODY_TOKENS) {
+-        startCleanupJob();
+-      }
++      startCleanupJob();
+       serve({
+         fetch: app.fetch,
+         port: env.PORT,
+diff --git a/api/src/middleware/tenant-origin.ts b/api/src/middleware/tenant-origin.ts
+index 701efe7..e1f6b48 100644
+--- a/api/src/middleware/tenant-origin.ts
++++ b/api/src/middleware/tenant-origin.ts
+@@ -1,50 +1,94 @@
+ import { Context, Next } from "hono";
++import { getCookie } from "hono/cookie";
+ import { ForbiddenError } from "../utils/error";
+ import { env } from "../config/env";
+ 
+ /**
+- * Validates request Origin against the authenticated tenant's allowedOrigins.
+- * Runs AFTER tenantContext in body mode (REQ_BODY_TOKENS=true).
+- *
+- * - Non-browser requests without Origin header: allowed.
+- * - Allowed origin: sets uncredentialed CORS headers and proceeds.
+- * - Disallowed origin: rejects with 403 Forbidden before any route handler runs.
++ * Validates that an Origin header is syntactically a valid http(s) origin
++ * (scheme://host[:port], no path, query, fragment, or wildcard).
+  */
+-export async function tenantOriginGuard(c: Context, next: Next) {
+-  if (!env.REQ_BODY_TOKENS) {
+-    await next();
+-    return;
++export function isSyntacticallyValidOrigin(origin: string): boolean {
++  if (!origin || origin.includes("*")) return false;
++  try {
++    const url = new URL(origin);
++    if (url.protocol !== "http:" && url.protocol !== "https:") return false;
++    if (url.username || url.password || url.search || url.hash) return false;
++    if (url.pathname !== "/" && url.pathname !== "") return false;
++    return url.origin.toLowerCase() === origin.toLowerCase();
++  } catch {
++    return false;
+   }
++}
+ 
++/**
++ * Single shared Origin & CORS guard for /api/* routes (Section 7.7).
++ * Runs AFTER tenantContext and transportContext.
++ *
++ * - No Origin header: allowed for non-browser clients UNLESS the request carries
++ *   the `sentinel_refresh` cookie (403 ORIGIN_NOT_ALLOWED).
++ * - Empty allowedOrigins: in production blocks all browser Origins; outside
++ *   production accepts any syntactically valid Origin.
++ * - Disallowed Origin: 403 ORIGIN_NOT_ALLOWED with NO CORS headers and no handler run.
++ * - Allowed Origin: sets Access-Control-Allow-Origin, Vary: Origin, and
++ *   Access-Control-Allow-Credentials: true iff transportContext.hostMatch.
++ */
++export async function tenantOriginGuard(c: Context, next: Next) {
+   const origin = c.req.header("Origin");
++
+   if (!origin) {
+-    // Non-browser / server-to-server requests without Origin header are allowed
++    if (getCookie(c, "sentinel_refresh")) {
++      throw new ForbiddenError(
++        "Origin header is required when using cookie transport",
++        "ORIGIN_NOT_ALLOWED"
++      );
++    }
+     await next();
+     return;
+   }
+ 
++  if (!isSyntacticallyValidOrigin(origin)) {
++    throw new ForbiddenError(
++      `Origin ${origin} is not allowed for this tenant`,
++      "ORIGIN_NOT_ALLOWED"
++    );
++  }
++
+   const tenantSettings = c.get("tenantSettings") as
+     | { allowedOrigins?: string[] }
+     | undefined;
+-
+   const allowedOrigins = tenantSettings?.allowedOrigins ?? [];
+ 
+-  if (!allowedOrigins.includes(origin)) {
+-    throw new ForbiddenError(`Origin ${origin} is not allowed for this tenant`);
++  if (allowedOrigins.length === 0) {
++    if (env.NODE_ENV === "production") {
++      throw new ForbiddenError(
++        `Origin ${origin} is not allowed for this tenant`,
++        "ORIGIN_NOT_ALLOWED"
++      );
++    }
++  } else if (!allowedOrigins.includes(origin.toLowerCase())) {
++    throw new ForbiddenError(
++      `Origin ${origin} is not allowed for this tenant`,
++      "ORIGIN_NOT_ALLOWED"
++    );
+   }
+ 
+-  // Set uncredentialed CORS headers
++  const tCtx = c.get("transportContext");
+   c.header("Access-Control-Allow-Origin", origin);
++  c.header("Vary", "Origin");
++  if (tCtx?.hostMatch) {
++    c.header("Access-Control-Allow-Credentials", "true");
++  }
+   c.header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
++  // Preserving X-Request-ID and Expose-Headers from the existing CORS setup
++  // alongside Section 7.7 headers so request tracing and rate-limit headers work in browsers.
+   c.header(
+     "Access-Control-Allow-Headers",
+-    "Content-Type, Authorization, X-User-Token"
++    "Authorization, Content-Type, X-User-Token, X-Request-ID"
+   );
+   c.header(
+     "Access-Control-Expose-Headers",
+-    "X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Reset"
++    "X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Reset, X-Request-ID"
+   );
+ 
+   await next();
+ }
+-
+diff --git a/api/src/routes/auth.ts b/api/src/routes/auth.ts
+index 0bda8dc..61132e0 100644
+--- a/api/src/routes/auth.ts
++++ b/api/src/routes/auth.ts
+@@ -90,32 +90,8 @@ function deleteRefreshCookie(c: Context, hostUrl: string | null): void {
+   });
+ }
+ 
+-// TODO(Phase 3): Replace with shared Origin/CORS helper in tenantOriginGuard.
+-function assertCookieOriginAllowed(c: Context): void {
+-  const origin = c.req.header("Origin");
+-  if (!origin) {
+-    throw new ForbiddenError(
+-      "Origin header is required when using cookie transport",
+-      "ORIGIN_NOT_ALLOWED"
+-    );
+-  }
+-  const allowedOrigins = c.get("tenantSettings")?.allowedOrigins ?? [];
+-  if (allowedOrigins.length === 0) {
+-    if (env.NODE_ENV === "production") {
+-      throw new ForbiddenError(
+-        `Origin ${origin} is not allowed for this tenant`,
+-        "ORIGIN_NOT_ALLOWED"
+-      );
+-    }
+-    return;
+-  }
+-  if (!allowedOrigins.includes(origin)) {
+-    throw new ForbiddenError(
+-      `Origin ${origin} is not allowed for this tenant`,
+-      "ORIGIN_NOT_ALLOWED"
+-    );
+-  }
+-}
++// Origin allowlist & no-Origin+cookie checks are enforced for all /api/* routes
++// by tenantOriginGuard before any route handler runs.
+ 
+ async function readOptionalRefreshBodyToken(c: Context): Promise<string | undefined> {
+   try {
+@@ -318,10 +294,6 @@ auth.post("/refresh", async (c) => {
+     );
+   }
+ 
+-  if (inputCarrier === "cookie") {
+-    assertCookieOriginAllowed(c);
+-  }
+-
+   const matrix = resolveRefreshMatrix(inputCarrier, tCtx.mode, tCtx.hostMatch);
+   if (matrix.reject === "HOST_MISMATCH") {
+     throw new ForbiddenError(
+@@ -372,10 +344,6 @@ auth.post("/transport-confirm", async (c) => {
+   const source = bodyToken ? "body" : cookieToken ? "cookie" : null;
+   const token = bodyToken ?? cookieToken;
+ 
+-  if (source === "cookie") {
+-    assertCookieOriginAllowed(c);
+-  }
+-
+   if (!source || !token) {
+     return successResponse(
+       c,
+diff --git a/api/src/tests/auth-body.test.ts b/api/src/tests/auth-body.test.ts
+index 344e018..6b720b5 100644
+--- a/api/src/tests/auth-body.test.ts
++++ b/api/src/tests/auth-body.test.ts
+@@ -64,9 +64,8 @@ async function registerAndVerifyUser(email: string, password: string) {
+   return user.id;
+ }
+ 
+-describe("Body-mode refresh-token transport (REQ_BODY_TOKENS=true)", () => {
++describe("Body-mode refresh-token transport", () => {
+   beforeAll(async () => {
+-    env.REQ_BODY_TOKENS = true;
+     env.REFRESH_SUCCESSOR_ENC_KEY = "a".repeat(64);
+     env.REFRESH_GRACE_SECONDS = 10;
+ 
+@@ -96,7 +95,6 @@ describe("Body-mode refresh-token transport (REQ_BODY_TOKENS=true)", () => {
+   });
+ 
+   afterAll(async () => {
+-    env.REQ_BODY_TOKENS = false;
+     await cleanupTenants([TENANT_EMAIL]);
+   });
+ 
+@@ -602,7 +600,7 @@ describe("Body-mode refresh-token transport (REQ_BODY_TOKENS=true)", () => {
+   });
+ 
+   describe("5. CORS in body mode", () => {
+-    it("allowed origin passes preflight OPTIONS request without credentials", async () => {
++    it("allowed origin passes preflight OPTIONS request with Vary and Max-Age", async () => {
+       const res = await app.fetch(
+         new Request("http://localhost/api/auth/login", {
+           method: "OPTIONS",
+@@ -616,7 +614,8 @@ describe("Body-mode refresh-token transport (REQ_BODY_TOKENS=true)", () => {
+ 
+       expect(res.status).toBe(204);
+       expect(res.headers.get("access-control-allow-origin")).toBe("https://app.client.com");
+-      expect(res.headers.get("access-control-allow-credentials")).toBeNull();
++      expect(res.headers.get("access-control-allow-credentials")).toBe("true");
++      expect(res.headers.get("vary")).toBe("Origin");
+     });
+ 
+     it("allowed origin on authenticated request succeeds and echoes origin without credentials", async () => {
+diff --git a/api/src/validators/settings.validator.ts b/api/src/validators/settings.validator.ts
+index 22844dc..c55f91a 100644
+--- a/api/src/validators/settings.validator.ts
++++ b/api/src/validators/settings.validator.ts
+@@ -4,31 +4,40 @@ export const allowedOriginSchema = z.string().transform((val, ctx) => {
+   const trimmed = val.trim();
+   if (trimmed.includes("*")) {
+     ctx.addIssue({
+-      code: z.ZodIssueCode.custom,
++      code: "custom",
+       message: "Wildcards are not allowed in origins",
+     });
+     return z.NEVER;
+   }
+   try {
+     const url = new URL(trimmed);
+-    if (url.protocol !== "http:" && url.protocol !== "https:") {
++    const isLocalhost =
++      url.hostname === "localhost" || url.hostname === "127.0.0.1";
++    if (url.protocol !== "https:" && !(url.protocol === "http:" && isLocalhost)) {
+       ctx.addIssue({
+-        code: z.ZodIssueCode.custom,
+-        message: "Origin must use http or https scheme",
++        code: "custom",
++        message: "Origin must use https (http is only allowed for localhost and 127.0.0.1)",
++      });
++      return z.NEVER;
++    }
++    if (url.username || url.password || url.search || url.hash) {
++      ctx.addIssue({
++        code: "custom",
++        message: "Origin must be scheme://host[:port] only",
+       });
+       return z.NEVER;
+     }
+     if (url.pathname !== "/" && url.pathname !== "") {
+       ctx.addIssue({
+-        code: z.ZodIssueCode.custom,
++        code: "custom",
+         message: "Origin must not include a path",
+       });
+       return z.NEVER;
+     }
+-    return url.origin;
++    return url.origin.toLowerCase();
+   } catch {
+     ctx.addIssue({
+-      code: z.ZodIssueCode.custom,
++      code: "custom",
+       message: "Invalid origin URL",
+     });
+     return z.NEVER;

@@ -4,31 +4,40 @@ export const allowedOriginSchema = z.string().transform((val, ctx) => {
   const trimmed = val.trim();
   if (trimmed.includes("*")) {
     ctx.addIssue({
-      code: z.ZodIssueCode.custom,
+      code: "custom",
       message: "Wildcards are not allowed in origins",
     });
     return z.NEVER;
   }
   try {
     const url = new URL(trimmed);
-    if (url.protocol !== "http:" && url.protocol !== "https:") {
+    const isLocalhost =
+      url.hostname === "localhost" || url.hostname === "127.0.0.1";
+    if (url.protocol !== "https:" && !(url.protocol === "http:" && isLocalhost)) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: "Origin must use http or https scheme",
+        code: "custom",
+        message: "Origin must use https (http is only allowed for localhost and 127.0.0.1)",
+      });
+      return z.NEVER;
+    }
+    if (url.username || url.password || url.search || url.hash) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Origin must be scheme://host[:port] only",
       });
       return z.NEVER;
     }
     if (url.pathname !== "/" && url.pathname !== "") {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: "custom",
         message: "Origin must not include a path",
       });
       return z.NEVER;
     }
-    return url.origin;
+    return url.origin.toLowerCase();
   } catch {
     ctx.addIssue({
-      code: z.ZodIssueCode.custom,
+      code: "custom",
       message: "Invalid origin URL",
     });
     return z.NEVER;

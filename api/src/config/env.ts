@@ -60,14 +60,7 @@ const envSchema = z.object({
   TRUSTED_PROXY_HOPS: z.coerce.number().default(0),
 
   // ── P0-6: Refresh-token transport ─────────────────────────────────────────
-  // Set to true to enable body/storage transport. Default false = cookie mode.
-  // Deploy-time setting — flipping requires users to sign in again.
-  REQ_BODY_TOKENS: z
-    .string()
-    .default("false")
-    .transform((v) => v.toLowerCase() === "true"),
-
-  // Required only when REQ_BODY_TOKENS=true. 32-byte AES key as 64 hex chars.
+  // 32-byte AES key as 64 hex chars for encrypting grace-window successors.
   REFRESH_SUCCESSOR_ENC_KEY: z.string().optional(),
 
   // Refresh idle TTL (e.g. "7d"). How long of inactivity before the family expires.
@@ -194,7 +187,6 @@ export const env = data as {
   AI_ENGINE_URL: string;
   TRUSTED_PROXY_HOPS: number;
   // P0-6
-  REQ_BODY_TOKENS: boolean;
   REFRESH_SUCCESSOR_ENC_KEY?: string;
   REFRESH_IDLE_TTL: string;
   REFRESH_ABSOLUTE_TTL: string;

@@ -132,3 +132,31 @@ Branch: `feat/tenant-transport` (branched from `feature/p0-6-refresh-token-trans
 - **Cookie `Max-Age` cap**: Updated `computeRefreshCookieMaxAge` in [api/src/services/refresh-issuance.service.ts](file:///Users/ali/Vacs/SentinelAuth/api/src/services/refresh-issuance.service.ts) to cap by `parseTtlMs(env.JWT_REFRESH_EXPIRY)` so the cookie never outlives its refresh JWT.
 - **Removed silent fallback**: Removed `cookieMaxAgeSeconds ?? 24 * 60 * 60` in [api/src/routes/auth.ts](file:///Users/ali/Vacs/SentinelAuth/api/src/routes/auth.ts) and added `// TODO(Phase 3)` on `assertCookieOriginAllowed` to unify with Phase 3's CORS rewrite.
 - **Re-verification**: `tsc --noEmit -p api/tsconfig.json` (0 errors), `eslint` (0 errors, 0 warnings), `vitest` (78/78 passed across `transport.test.ts`, `settings-transport.test.ts`, `auth-body.test.ts`, `auth-cookie.test.ts`, `tenant-transport-auth.test.ts`, `user-auth.test.ts`).
+
+---
+
+## Phase 3 — CORS Rewrite & Removal of `REQ_BODY_TOKENS`
+
+### Approach & Changes
+1. **Removed `REQ_BODY_TOKENS` ([api/src/config/env.ts](file:///Users/ali/Vacs/SentinelAuth/api/src/config/env.ts), [api/src/index.ts](file:///Users/ali/Vacs/SentinelAuth/api/src/index.ts))**:
+   - Deleted `REQ_BODY_TOKENS` from `envSchema` and `env` type, and removed `cookieCors` and `if (env.REQ_BODY_TOKENS)` branching in `api/src/index.ts` (including unconditionally calling `startCleanupJob()`).
+2. **Preflight & Dashboard CORS ([api/src/index.ts](file:///Users/ali/Vacs/SentinelAuth/api/src/index.ts))**:
+   - `OPTIONS /api/*` (before `tenantContext`): validates `Origin` via `isSyntacticallyValidOrigin`; if valid, responds `204` with `Access-Control-Allow-Origin`, `Vary: Origin`, `Access-Control-Allow-Credentials: true`, `Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS`, `Access-Control-Max-Age: 600`, plus preserved `X-Request-ID` in `Allow-Headers` and `Access-Control-Expose-Headers` (`X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Reset, X-Request-ID`) with a comment note. Invalid/missing `Origin` returns `204` with `Vary: Origin` and no `Access-Control-Allow-Origin`.
+   - `/dashboard/*` and `/tenants/*` keep `dashboardCors`.
+3. **Single Shared Origin Guard ([api/src/middleware/tenant-origin.ts](file:///Users/ali/Vacs/SentinelAuth/api/src/middleware/tenant-origin.ts)) & [api/src/routes/auth.ts](file:///Users/ali/Vacs/SentinelAuth/api/src/routes/auth.ts)**:
+   - Rewrote `tenantOriginGuard` (runs after `tenantContext` and `transportContext`):
+     - No `Origin`: allowed unless `sentinel_refresh` cookie is present (`403 ORIGIN_NOT_ALLOWED`).
+     - Empty `allowedOrigins`: blocks all `Origin`s in `NODE_ENV=production`, allows any syntactically valid `Origin` outside production.
+     - Non-empty `allowedOrigins`: rejects unlisted `Origin`s with `403 ORIGIN_NOT_ALLOWED`, no CORS headers, and no handler execution.
+     - Allowed `Origin`: sets `Access-Control-Allow-Origin`, `Vary: Origin`, `Access-Control-Allow-Credentials: true` iff `transportContext.hostMatch`, and preserved `X-Request-ID` / `Expose-Headers`.
+   - Removed the temporary `assertCookieOriginAllowed` helper from `api/src/routes/auth.ts`.
+4. **Origin Validator ([api/src/validators/settings.validator.ts](file:///Users/ali/Vacs/SentinelAuth/api/src/validators/settings.validator.ts))**:
+   - Tightened `allowedOriginSchema` to require `https:` (except `http:` for `localhost` and `127.0.0.1`), reject credentials/query/hash/path/wildcards, and normalize to lowercase `url.origin`.
+5. **Tests**:
+   - Updated [api/src/tests/auth-body.test.ts](file:///Users/ali/Vacs/SentinelAuth/api/src/tests/auth-body.test.ts) (removed `env.REQ_BODY_TOKENS` assignments and updated preflight credential expectation).
+   - Added [api/src/tests/cors.test.ts](file:///Users/ali/Vacs/SentinelAuth/api/src/tests/cors.test.ts) (7 tests covering preflight, 403 with no CORS headers & no rotation, `Allow-Credentials` iff `hostMatch`, no-Origin + cookie 403, empty-list rule in prod vs non-prod, and `allowedOriginSchema`).
+
+### Verification
+- `tsc --noEmit -p api/tsconfig.json`: passed (0 errors).
+- `eslint` on all Phase 3 files: passed (0 errors).
+- `vitest run --root api` (`cors.test.ts`, `auth-body.test.ts`, `auth-cookie.test.ts`, `tenant-transport-auth.test.ts`, `transport.test.ts`, `settings-transport.test.ts`): **82/82 passed**.

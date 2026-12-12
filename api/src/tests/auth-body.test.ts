@@ -64,9 +64,8 @@ async function registerAndVerifyUser(email: string, password: string) {
   return user.id;
 }
 
-describe("Body-mode refresh-token transport (REQ_BODY_TOKENS=true)", () => {
+describe("Body-mode refresh-token transport", () => {
   beforeAll(async () => {
-    env.REQ_BODY_TOKENS = true;
     env.REFRESH_SUCCESSOR_ENC_KEY = "a".repeat(64);
     env.REFRESH_GRACE_SECONDS = 10;
 
@@ -96,7 +95,6 @@ describe("Body-mode refresh-token transport (REQ_BODY_TOKENS=true)", () => {
   });
 
   afterAll(async () => {
-    env.REQ_BODY_TOKENS = false;
     await cleanupTenants([TENANT_EMAIL]);
   });
 
@@ -602,7 +600,7 @@ describe("Body-mode refresh-token transport (REQ_BODY_TOKENS=true)", () => {
   });
 
   describe("5. CORS in body mode", () => {
-    it("allowed origin passes preflight OPTIONS request without credentials", async () => {
+    it("allowed origin passes preflight OPTIONS request with Vary and Max-Age", async () => {
       const res = await app.fetch(
         new Request("http://localhost/api/auth/login", {
           method: "OPTIONS",
@@ -616,7 +614,8 @@ describe("Body-mode refresh-token transport (REQ_BODY_TOKENS=true)", () => {
 
       expect(res.status).toBe(204);
       expect(res.headers.get("access-control-allow-origin")).toBe("https://app.client.com");
-      expect(res.headers.get("access-control-allow-credentials")).toBeNull();
+      expect(res.headers.get("access-control-allow-credentials")).toBe("true");
+      expect(res.headers.get("vary")).toBe("Origin");
     });
 
     it("allowed origin on authenticated request succeeds and echoes origin without credentials", async () => {
