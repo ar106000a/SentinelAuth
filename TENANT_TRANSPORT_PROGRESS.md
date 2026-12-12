@@ -160,3 +160,12 @@ Branch: `feat/tenant-transport` (branched from `feature/p0-6-refresh-token-trans
 - `tsc --noEmit -p api/tsconfig.json`: passed (0 errors).
 - `eslint` on all Phase 3 files: passed (0 errors).
 - `vitest run --root api` (`cors.test.ts`, `auth-body.test.ts`, `auth-cookie.test.ts`, `tenant-transport-auth.test.ts`, `transport.test.ts`, `settings-transport.test.ts`): **82/82 passed**.
+
+### Phase 3 Review Fixes & Notes
+- **Error-response CORS preservation**: Verified via test that errors thrown after `tenantOriginGuard` (e.g., `401` wrong password) retain `Access-Control-Allow-Origin`, `Access-Control-Allow-Credentials` (when `hostMatch`), and `Vary: Origin`.
+- **`Vary: Origin` on all `/api/*` responses**: `tenantOriginGuard` now sets `Vary: Origin` unconditionally on `/api/*` so caches/edges never mix `Origin` and non-`Origin` responses.
+- **`REFRESH_SUCCESSOR_ENC_KEY` startup validation**: Enforced `/^[0-9a-fA-F]{64}$/` in [api/src/config/env.ts](file:///Users/ali/Vacs/SentinelAuth/api/src/config/env.ts) (in addition to requiring it in non-test environments) and typed it as `string`.
+- **Additional CORS tests ([api/src/tests/cors.test.ts](file:///Users/ali/Vacs/SentinelAuth/api/src/tests/cors.test.ts))**: Added tests for post-guard 401 CORS headers, `Origin: "null"` rejection, uppercase `Origin` matching lowercase allowlist, and invalid-origin preflights (`null`, wildcard, malformed).
+- **Known limits / architectural notes**:
+  - **Pre-guard errors (401 invalid API key, 429 pre-auth rate limit)**: Because `apiPreAuthRateLimit` and `tenantContext` run *before* `tenantOriginGuard`, a 401 (bad API key) or 429 (IP rate limit) response does not carry CORS headers and browsers cannot read the error body (SDKs will observe a `TypeError` / opaque network error). Accepted by spec.
+  - **Routes outside `/api`, `/dashboard`, `/tenants`**: `/health` (infrastructure/custom-domain probe) and `/ping` (dev test route) no longer receive global CORS headers; if a browser SPA ever needs to fetch `/health` or a future JWKS endpoint, explicit CORS headers must be added on those routes.

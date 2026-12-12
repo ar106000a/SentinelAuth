@@ -349,4 +349,71 @@ describe("Phase 3 — CORS & allowedOrigins (Section 7.7)", () => {
       allowedOriginSchema.safeParse("https://app.acme.com/path").success
     ).toBe(false);
   });
+
+  it("preserves CORS headers on error responses after the guard (e.g. 401 wrong password)", async () => {
+    const res = await app.fetch(
+      new Request("http://localhost/api/auth/login", {
+        method: "POST",
+        headers: apiHeaders({
+          Host: CUSTOM_DOMAIN,
+          Origin: ALLOWED_ORIGIN,
+        }),
+        body: JSON.stringify({
+          email: USER_EMAIL,
+          password: "WrongPassword!999",
+        }),
+      })
+    );
+
+    expect(res.status).toBe(401);
+    expect(res.headers.get("access-control-allow-origin")).toBe(
+      ALLOWED_ORIGIN
+    );
+    expect(res.headers.get("access-control-allow-credentials")).toBe("true");
+    expect(res.headers.get("vary")).toBe("Origin");
+  });
+
+  it("rejects Origin: null with 403 ORIGIN_NOT_ALLOWED and no CORS headers", async () => {
+    const res = await app.fetch(
+      new Request("http://localhost/api/auth/login", {
+        method: "POST",
+        headers: apiHeaders({ Host: PLATFORM_HOST, Origin: "null" }),
+        body: JSON.stringify({ email: USER_EMAIL, password: USER_PASSWORD }),
+      })
+    );
+
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({
+      error: { code: "ORIGIN_NOT_ALLOWED" },
+    });
+    expect(res.headers.get("access-control-allow-origin")).toBeNull();
+  });
+
+  it("matches uppercase Origin against lowercase allowlist and echoes request Origin", async () => {
+    const upperOrigin = "https://APP.CORS-TEST.COM";
+    const res = await app.fetch(
+      new Request("http://localhost/api/auth/login", {
+        method: "POST",
+        headers: apiHeaders({ Host: PLATFORM_HOST, Origin: upperOrigin }),
+        body: JSON.stringify({ email: USER_EMAIL, password: USER_PASSWORD }),
+      })
+    );
+
+    expect(res.status).toBe(200);
+    expect(res.headers.get("access-control-allow-origin")).toBe(upperOrigin);
+    expect(res.headers.get("vary")).toBe("Origin");
+  });
+
+  it("rejects invalid-origin preflights (null, wildcard, malformed) without ACAO", async () => {
+    for (const badOrigin of ["null", "https://*.cors-test.com", "not-a-url"]) {
+      const res = await app.fetch(
+        new Request("http://localhost/api/auth/refresh", {
+          method: "OPTIONS",
+          headers: { Origin: badOrigin },
+        })
+      );
+      expect(res.status).toBe(204);
+      expect(res.headers.get("access-control-allow-origin")).toBeNull();
+    }
+  });
 });

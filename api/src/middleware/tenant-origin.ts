@@ -33,6 +33,7 @@ export function isSyntacticallyValidOrigin(origin: string): boolean {
  *   Access-Control-Allow-Credentials: true iff transportContext.hostMatch.
  */
 export async function tenantOriginGuard(c: Context, next: Next) {
+  c.header("Vary", "Origin");
   const origin = c.req.header("Origin");
 
   if (!origin) {

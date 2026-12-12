@@ -61,7 +61,13 @@ const envSchema = z.object({
 
   // ── P0-6: Refresh-token transport ─────────────────────────────────────────
   // 32-byte AES key as 64 hex chars for encrypting grace-window successors.
-  REFRESH_SUCCESSOR_ENC_KEY: z.string().optional(),
+  REFRESH_SUCCESSOR_ENC_KEY: z
+    .string()
+    .regex(
+      /^[0-9a-fA-F]{64}$/,
+      "REFRESH_SUCCESSOR_ENC_KEY must be exactly 64 hex characters (32 bytes)"
+    )
+    .optional(),
 
   // Refresh idle TTL (e.g. "7d"). How long of inactivity before the family expires.
   REFRESH_IDLE_TTL: z.string().default("7d"),
@@ -187,7 +193,7 @@ export const env = data as {
   AI_ENGINE_URL: string;
   TRUSTED_PROXY_HOPS: number;
   // P0-6
-  REFRESH_SUCCESSOR_ENC_KEY?: string;
+  REFRESH_SUCCESSOR_ENC_KEY: string;
   REFRESH_IDLE_TTL: string;
   REFRESH_ABSOLUTE_TTL: string;
   REFRESH_GRACE_SECONDS: number;
