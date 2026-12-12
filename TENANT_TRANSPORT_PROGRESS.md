@@ -198,3 +198,17 @@ Branch: `feat/tenant-transport` (branched from `feature/p0-6-refresh-token-trans
 - `tsc --noEmit -p api/tsconfig.json`: passed (0 errors).
 - `eslint` on all Phase 4 API and dashboard files: passed (0 errors, 0 warnings).
 - `vitest run --root api` (full API suite): **36/36 test files passed, 345/345 tests passed**.
+
+### Phase 4 Review Fixes & Notes
+- **Verify race guard**: `verifyCustomDomain` in [api/src/services/domain.service.ts](file:///Users/ali/Vacs/SentinelAuth/api/src/services/domain.service.ts) now selects `domainVerificationToken` under `FOR UPDATE` and throws `409 DOMAIN_CHANGED` if `customDomain` or `domainVerificationToken` changed while DNS/HTTP checks were running.
+- **`setCustomDomain` hardening**: Re-posting the same hostname is idempotent (returns current state without resetting `active` or bumping version); changing to a different domain while `tokenTransport === "cookie"` returns `409 DOMAIN_IN_USE`; concurrent unique-constraint `23505` errors are mapped to `409 DOMAIN_IN_USE`.
+- **Probe hardening & rate limit**:
+  - `verifyCustomDomain` resolves the hostname (`dns.lookup(..., { all: true })`) and blocks loopback, private, link-local (`169.254.0.0/16`), CGNAT, and unique-local IPv4/IPv6 addresses (including IPv4-mapped `::ffff:`) via `net.BlockList` before connecting.
+  - `fetchProbe` caps response body reads at 4 KB (`4096` bytes) before `JSON.parse`.
+  - Added `tenantRateLimit(DOMAIN_VERIFY_RATE_LIMIT)` (`10` burst, `0.2/s` refill) on `POST /dashboard/domain/verify` in [api/src/routes/dashboard.ts](file:///Users/ali/Vacs/SentinelAuth/api/src/routes/dashboard.ts).
+- **Null JSON body**: `POST /dashboard/domain` safely reads `body?.domain` so a JSON `null` body returns `400 DOMAIN_INVALID` instead of `500`.
+- **Dashboard fixes**:
+  - [dashboard/components/app/SettingsForm.tsx](file:///Users/ali/Vacs/SentinelAuth/dashboard/components/app/SettingsForm.tsx): Disabled domain Update button when `domainInput` matches `customDomainState`, showed the active-domain removal warning whenever `domainStatus === "active"` with a confirmation dialog before `DELETE /dashboard/domain`, and added a visible warning when `allowedOrigins` is empty.
+  - [dashboard/components/auth/LoginForm.tsx](file:///Users/ali/Vacs/SentinelAuth/dashboard/components/auth/LoginForm.tsx) & [dashboard/components/app/DomainOnboarding.tsx](file:///Users/ali/Vacs/SentinelAuth/dashboard/components/app/DomainOnboarding.tsx): Namespaced `sentinel_onboarding_domain_skipped:${tenantId}` per tenant, and called `fetchDomainState({ redirectOnAuthError: false })` on login so a 401 cannot loop.
+- **Known limitation (domain squatting)**: A tenant can claim a domain in `pending` state and block the real owner via the unique constraint; noted for future enhancement (e.g., allowing pending-claim takeover upon TXT proof).
+- **Tests**: Mocked `hibp.service.js` in [api/src/tests/setup.ts](file:///Users/ali/Vacs/SentinelAuth/api/src/tests/setup.ts), and added regression tests in [api/src/tests/domain.test.ts](file:///Users/ali/Vacs/SentinelAuth/api/src/tests/domain.test.ts) for null JSON body, same-domain re-POST, cookie-mode change 409, SSRF block, and verify race.

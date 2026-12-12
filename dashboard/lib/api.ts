@@ -15,7 +15,8 @@ export type ApiErrorCode =
   | "INTERNAL_ERROR"
   | "DOMAIN_INVALID"
   | "DOMAIN_IN_USE"
-  | "DOMAIN_NOT_ACTIVE";
+  | "DOMAIN_NOT_ACTIVE"
+  | "DOMAIN_CHANGED";
 
 export class ApiError extends Error {
   code: ApiErrorCode;
@@ -100,10 +101,13 @@ export interface DashboardMe {
  * rather than guessed. Tighten it once the real response is confirmed.
  */
 export function dashboardLogin(adminEmail: string, password: string) {
-  return apiFetch<unknown>("/dashboard/login", {
-    method: "POST",
-    body: JSON.stringify({ adminEmail, password }),
-  });
+  return apiFetch<{ tenantId: string; tenantName: string; message: string }>(
+    "/dashboard/login",
+    {
+      method: "POST",
+      body: JSON.stringify({ adminEmail, password }),
+    }
+  );
 }
 
 export function dashboardLogout() {
@@ -226,8 +230,10 @@ export function updateTenantSettings(partial: {
   });
 }
 
-export function fetchDomainState() {
-  return apiFetch<DomainState>("/dashboard/domain", {}, { redirectOnAuthError: true });
+export function fetchDomainState(
+  options: { redirectOnAuthError?: boolean } = { redirectOnAuthError: true }
+) {
+  return apiFetch<DomainState>("/dashboard/domain", {}, options);
 }
 
 export function setCustomDomain(domain: string) {

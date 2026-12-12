@@ -27,6 +27,8 @@ import {
 } from "../validators/analytics.validator";
 import { loginSchema } from "../validators/dashboard.validator";
 import { clientIp } from "../lib/client-ip";
+import { tenantRateLimit } from "../middleware/rate-limit";
+import { DOMAIN_VERIFY_RATE_LIMIT } from "../lib/rate-limiter";
 import {
   deleteCustomDomain,
   getDomainState,
@@ -127,17 +129,22 @@ dashboard.post("/domain", dashboardAuth, async (c) => {
   const tenantId = c.get("tenantId");
   const body = (await c.req.json().catch(() => {
     throw new ValidationError("Request body must be a valid JSON");
-  })) as { domain?: unknown };
+  })) as { domain?: unknown } | null;
 
-  const result = await setCustomDomain(tenantId, body.domain as string);
+  const result = await setCustomDomain(tenantId, body?.domain as string);
   return successResponse(c, result, 200);
 });
 
-dashboard.post("/domain/verify", dashboardAuth, async (c) => {
-  const tenantId = c.get("tenantId");
-  const result = await verifyCustomDomain(tenantId);
-  return successResponse(c, result, 200);
-});
+dashboard.post(
+  "/domain/verify",
+  dashboardAuth,
+  tenantRateLimit(DOMAIN_VERIFY_RATE_LIMIT),
+  async (c) => {
+    const tenantId = c.get("tenantId");
+    const result = await verifyCustomDomain(tenantId);
+    return successResponse(c, result, 200);
+  }
+);
 
 dashboard.delete("/domain", dashboardAuth, async (c) => {
   const tenantId = c.get("tenantId");

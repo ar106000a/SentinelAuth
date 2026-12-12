@@ -5,6 +5,7 @@ import app from "../index.js";
 import { adminDb } from "../db/index.js";
 import { env } from "../config/env.js";
 import { riskLogs, tenants } from "../db/schema/index.js";
+import { verifyCustomDomain } from "../services/domain.service.js";
 import { cleanupTenants } from "./utils/seed.js";
 
 const TENANT_A_EMAIL = "domain-a@sentineltest.com";
@@ -140,6 +141,9 @@ describe("Phase 4 — Domain endpoints, settings, /health, and transport_changed
     // 1. CNAME mismatch
     vi.spyOn(dns, "resolveCname").mockResolvedValue(["wrong.target.com."]);
     vi.spyOn(dns, "resolveTxt").mockResolvedValue([[expectedTxt]]);
+    vi.spyOn(dns, "lookup").mockResolvedValue([
+      { address: "93.184.216.34", family: 4 },
+    ] as never);
     const fetchSpy = vi
       .spyOn(globalThis, "fetch")
       .mockRejectedValue(new Error("Unreachable in mock"));
@@ -316,5 +320,136 @@ describe("Phase 4 — Domain endpoints, settings, /health, and transport_changed
     );
     expect(delOk.status).toBe(200);
     expect(await delOk.json()).toMatchObject({ data: { deleted: true } });
+  });
+
+  it("handles null JSON body, same-domain idempotent re-POST, cookie-mode change 409, SSRF block, and verify race", async () => {
+    // 1. JSON null body -> 400 DOMAIN_INVALID (not 500)
+    const nullRes = await app.fetch(
+      new Request("http://localhost/dashboard/domain", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Cookie: cookieA },
+        body: "null",
+      })
+    );
+    expect(nullRes.status).toBe(400);
+    expect(await nullRes.json()).toMatchObject({
+      error: { code: "DOMAIN_INVALID" },
+    });
+
+    // Set and activate a domain
+    const setRes = await app.fetch(
+      new Request("http://localhost/dashboard/domain", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Cookie: cookieA },
+        body: JSON.stringify({ domain: "auth.race-test.com" }),
+      })
+    );
+    const setJson = (await setRes.json()) as {
+      data: { instructions: { txt: { value: string } }; version: number };
+    };
+    const txtVal = setJson.data.instructions.txt.value;
+
+    // SSRF: resolving to 169.254.169.254 fails probe
+    const ssrfVerify = await verifyCustomDomain(tenantAId, {
+      resolveCname: async () => ["edge.sentinelauth.com."],
+      resolveTxt: async () => [[txtVal]],
+      lookup: async () => [{ address: "169.254.169.254", family: 4 }],
+      fetchProbe: async () => {
+        throw new Error("Should not fetch blocked IP");
+      },
+    });
+    expect(ssrfVerify.status).toBe("verified");
+    expect(ssrfVerify.checks.find((c) => c.name === "probe")?.ok).toBe(false);
+
+    // Public IP succeeds to active
+    const okVerify = await verifyCustomDomain(tenantAId, {
+      resolveCname: async () => ["edge.sentinelauth.com."],
+      resolveTxt: async () => [[txtVal]],
+      lookup: async () => [{ address: "93.184.216.34", family: 4 }],
+      fetchProbe: async () => ({
+        status: 200,
+        json: async () => ({ service: "sentinelauth" }),
+      }),
+    });
+    expect(okVerify.status).toBe("active");
+    const activeVersion = okVerify.version;
+
+    // 2. Re-POSTing the same hostname returns current active state without resetting or bumping version
+    const repostRes = await app.fetch(
+      new Request("http://localhost/dashboard/domain", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Cookie: cookieA },
+        body: JSON.stringify({ domain: "auth.race-test.com" }),
+      })
+    );
+    expect(repostRes.status).toBe(200);
+    const repostJson = (await repostRes.json()) as {
+      data: { status: string; version: number };
+    };
+    expect(repostJson.data.status).toBe("active");
+    expect(repostJson.data.version).toBe(activeVersion);
+
+    // 3. Changing domain while choice is cookie returns 409 DOMAIN_IN_USE
+    await app.fetch(
+      new Request("http://localhost/dashboard/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", Cookie: cookieA },
+        body: JSON.stringify({ tokenTransport: "cookie" }),
+      })
+    );
+    const changeBlocked = await app.fetch(
+      new Request("http://localhost/dashboard/domain", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Cookie: cookieA },
+        body: JSON.stringify({ domain: "auth.other-domain.com" }),
+      })
+    );
+    expect(changeBlocked.status).toBe(409);
+    expect(await changeBlocked.json()).toMatchObject({
+      error: { code: "DOMAIN_IN_USE" },
+    });
+
+    // Switch back to body for race test
+    await app.fetch(
+      new Request("http://localhost/dashboard/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", Cookie: cookieA },
+        body: JSON.stringify({ tokenTransport: "body" }),
+      })
+    );
+
+    // 4. Verify race: domain deleted mid-check throws 409 DOMAIN_CHANGED and does not set active on null domain
+    await expect(
+      verifyCustomDomain(tenantAId, {
+        resolveCname: async () => ["edge.sentinelauth.com."],
+        resolveTxt: async () => [[txtVal]],
+        lookup: async () => [{ address: "93.184.216.34", family: 4 }],
+        fetchProbe: async () => {
+          await adminDb
+            .update(tenants)
+            .set({
+              customDomain: null,
+              domainStatus: "none",
+              domainVerificationToken: null,
+            })
+            .where(eq(tenants.id, tenantAId));
+          return {
+            status: 200,
+            json: async () => ({ service: "sentinelauth" }),
+          };
+        },
+      })
+    ).rejects.toMatchObject({ statusCode: 409, code: "DOMAIN_CHANGED" });
+
+    const [afterRace] = await adminDb
+      .select({
+        customDomain: tenants.customDomain,
+        domainStatus: tenants.domainStatus,
+      })
+      .from(tenants)
+      .where(eq(tenants.id, tenantAId))
+      .limit(1);
+    expect(afterRace.customDomain).toBeNull();
+    expect(afterRace.domainStatus).toBe("none");
   });
 });

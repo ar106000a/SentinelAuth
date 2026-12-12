@@ -2,7 +2,7 @@ import { requireDashboardSession } from "@/lib/dashboard-session";
 import { DomainOnboarding } from "@/components/app/DomainOnboarding";
 
 export default async function OnboardingDomainPage() {
-  await requireDashboardSession();
+  const session = await requireDashboardSession();
 
   return (
     <div className="mx-auto max-w-2xl space-y-6 px-4 py-12">
@@ -12,7 +12,7 @@ export default async function OnboardingDomainPage() {
           Optional step — you can configure this later in Settings.
         </p>
       </div>
-      <DomainOnboarding />
+      <DomainOnboarding tenantId={session.tenantId} />
     </div>
   );
 }

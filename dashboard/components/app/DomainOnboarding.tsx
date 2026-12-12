@@ -52,7 +52,7 @@ export function DomainStatusBadge({ status }: { status: DomainStatus }) {
   );
 }
 
-export function DomainOnboarding() {
+export function DomainOnboarding({ tenantId }: { tenantId: string }) {
   const router = useRouter();
   const { toast } = useToast();
   const [domainInput, setDomainInput] = useState("");
@@ -126,7 +126,10 @@ export function DomainOnboarding() {
 
   const handleSkip = () => {
     if (typeof window !== "undefined") {
-      window.localStorage.setItem("sentinel_onboarding_domain_skipped", "1");
+      window.localStorage.setItem(
+        `sentinel_onboarding_domain_skipped:${tenantId}`,
+        "1"
+      );
     }
     router.push("/app");
   };

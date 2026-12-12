@@ -1,5 +1,6 @@
 import crypto from "crypto";
 import dns from "dns/promises";
+import net from "net";
 import { eq, sql } from "drizzle-orm";
 import { parse as parseTld } from "tldts";
 import { adminDb } from "../db";
@@ -23,15 +24,71 @@ export interface DomainInstructions {
   txt: { host: string; value: string };
 }
 
+const MAX_PROBE_BYTES = 4096;
+
+const PROBE_BLOCK_LIST = new net.BlockList();
+PROBE_BLOCK_LIST.addSubnet("127.0.0.0", 8, "ipv4");
+PROBE_BLOCK_LIST.addSubnet("10.0.0.0", 8, "ipv4");
+PROBE_BLOCK_LIST.addSubnet("172.16.0.0", 12, "ipv4");
+PROBE_BLOCK_LIST.addSubnet("192.168.0.0", 16, "ipv4");
+PROBE_BLOCK_LIST.addSubnet("169.254.0.0", 16, "ipv4");
+PROBE_BLOCK_LIST.addSubnet("0.0.0.0", 8, "ipv4");
+PROBE_BLOCK_LIST.addSubnet("100.64.0.0", 10, "ipv4");
+PROBE_BLOCK_LIST.addAddress("::1", "ipv6");
+PROBE_BLOCK_LIST.addAddress("::", "ipv6");
+PROBE_BLOCK_LIST.addSubnet("fe80::", 10, "ipv6");
+PROBE_BLOCK_LIST.addSubnet("fc00::", 7, "ipv6");
+
+export function isDisallowedProbeAddress(address: string, family: number): boolean {
+  const type = family === 6 ? "ipv6" : "ipv4";
+  if (PROBE_BLOCK_LIST.check(address, type)) return true;
+  if (type === "ipv6" && address.toLowerCase().startsWith("::ffff:")) {
+    const mapped = address.slice(7);
+    if (net.isIPv4(mapped) && PROBE_BLOCK_LIST.check(mapped, "ipv4")) {
+      return true;
+    }
+  }
+  return false;
+}
+
+async function readJsonCapped(res: Response, maxBytes: number): Promise<unknown> {
+  if (!res.body) {
+    const text = await res.text();
+    if (Buffer.byteLength(text, "utf8") > maxBytes) {
+      throw new Error("Probe response exceeded maximum allowed size");
+    }
+    return JSON.parse(text);
+  }
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (value) {
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel();
+        throw new Error("Probe response exceeded maximum allowed size");
+      }
+      chunks.push(value);
+    }
+  }
+  const combined = Buffer.concat(chunks.map((c) => Buffer.from(c)));
+  return JSON.parse(combined.toString("utf8"));
+}
+
 export interface DomainVerifyDeps {
   resolveCname: (hostname: string) => Promise<string[]>;
   resolveTxt: (hostname: string) => Promise<string[][]>;
+  lookup: (hostname: string) => Promise<Array<{ address: string; family: number }>>;
   fetchProbe: (url: string) => Promise<{ status: number; json: () => Promise<unknown> }>;
 }
 
 export const defaultDomainVerifyDeps: DomainVerifyDeps = {
   resolveCname: (hostname) => dns.resolveCname(hostname),
   resolveTxt: (hostname) => dns.resolveTxt(hostname),
+  lookup: (hostname) => dns.lookup(hostname, { all: true }),
   fetchProbe: async (url) => {
     const res = await fetch(url, {
       method: "GET",
@@ -40,7 +97,7 @@ export const defaultDomainVerifyDeps: DomainVerifyDeps = {
     });
     return {
       status: res.status,
-      json: () => res.json(),
+      json: () => readJsonCapped(res, MAX_PROBE_BYTES),
     };
   },
 };
@@ -175,6 +232,7 @@ export async function setCustomDomain(tenantId: string, rawDomain: string) {
       .select({
         customDomain: tenants.customDomain,
         domainStatus: tenants.domainStatus,
+        domainVerificationToken: tenants.domainVerificationToken,
         transportVersion: tenants.transportVersion,
         settings: tenants.settings,
       })
@@ -185,6 +243,27 @@ export async function setCustomDomain(tenantId: string, rawDomain: string) {
 
     if (!tenant) {
       throw new NotFoundError("Tenant");
+    }
+
+    // Re-posting the exact same hostname is idempotent: return current state without resetting.
+    if (tenant.customDomain === domain) {
+      return {
+        domain: tenant.customDomain,
+        status: tenant.domainStatus,
+        instructions: buildInstructions(
+          tenant.customDomain,
+          tenant.domainVerificationToken
+        ),
+        version: tenant.transportVersion,
+      };
+    }
+
+    // Changing to a different domain while choice is cookie would break active cookie users.
+    if ((tenant.settings?.tokenTransport ?? "body") === "cookie") {
+      throw new ConflictError(
+        "Switch token transport back to body before changing the custom domain",
+        "DOMAIN_IN_USE"
+      );
     }
 
     const verificationToken = crypto.randomBytes(32).toString("hex");
@@ -202,26 +281,45 @@ export async function setCustomDomain(tenantId: string, rawDomain: string) {
       }
     );
 
-    const [updated] = await tx
-      .update(tenants)
-      .set({
-        customDomain: domain,
-        domainStatus: nextStatus,
-        domainVerificationToken: verificationToken,
-        domainVerifiedAt: null,
-        domainCheckedAt: null,
-        ...(bump
-          ? { transportVersion: sql`${tenants.transportVersion} + 1` }
-          : {}),
-        updatedAt: new Date(),
-      })
-      .where(eq(tenants.id, tenantId))
-      .returning({
-        customDomain: tenants.customDomain,
-        domainStatus: tenants.domainStatus,
-        domainVerificationToken: tenants.domainVerificationToken,
-        transportVersion: tenants.transportVersion,
-      });
+    let updated: {
+      customDomain: string | null;
+      domainStatus: DomainStatus;
+      domainVerificationToken: string | null;
+      transportVersion: number;
+    };
+    try {
+      [updated] = await tx
+        .update(tenants)
+        .set({
+          customDomain: domain,
+          domainStatus: nextStatus,
+          domainVerificationToken: verificationToken,
+          domainVerifiedAt: null,
+          domainCheckedAt: null,
+          ...(bump
+            ? { transportVersion: sql`${tenants.transportVersion} + 1` }
+            : {}),
+          updatedAt: new Date(),
+        })
+        .where(eq(tenants.id, tenantId))
+        .returning({
+          customDomain: tenants.customDomain,
+          domainStatus: tenants.domainStatus,
+          domainVerificationToken: tenants.domainVerificationToken,
+          transportVersion: tenants.transportVersion,
+        });
+    } catch (err: unknown) {
+      const pgCode =
+        (err as { code?: string; cause?: { code?: string } })?.code ??
+        (err as { cause?: { code?: string } })?.cause?.code;
+      if (pgCode === "23505") {
+        throw new ConflictError(
+          "This domain is already configured by another tenant",
+          "DOMAIN_IN_USE"
+        );
+      }
+      throw err;
+    }
 
     return {
       domain: updated.customDomain,
@@ -305,23 +403,31 @@ export async function verifyCustomDomain(
       txtMessage = `No TXT record found at _sentinel-verify.${domain}.`;
     }
 
-    // 3. Health probe check
+    // 3. Health probe check (with SSRF IP blocklist & 4 KB body cap)
     let probeOk = false;
     let probeMessage: string;
     try {
-      const res = await deps.fetchProbe(`https://${domain}/health`);
-      if (res.status === 200) {
-        const body = (await res.json().catch(() => null)) as {
-          service?: unknown;
-        } | null;
-        if (body && body.service === "sentinelauth") {
-          probeOk = true;
-          probeMessage = `TLS and health probe succeeded for https://${domain}/health.`;
-        } else {
-          probeMessage = `Health endpoint at https://${domain}/health did not return service: "sentinelauth".`;
-        }
+      const addresses = await deps.lookup(domain);
+      if (
+        addresses.length === 0 ||
+        addresses.some((a) => isDisallowedProbeAddress(a.address, a.family))
+      ) {
+        probeMessage = `Domain ${domain} resolved to a disallowed or private IP address.`;
       } else {
-        probeMessage = `Health endpoint at https://${domain}/health returned status ${res.status}.`;
+        const res = await deps.fetchProbe(`https://${domain}/health`);
+        if (res.status === 200) {
+          const body = (await res.json().catch(() => null)) as {
+            service?: unknown;
+          } | null;
+          if (body && body.service === "sentinelauth") {
+            probeOk = true;
+            probeMessage = `TLS and health probe succeeded for https://${domain}/health.`;
+          } else {
+            probeMessage = `Health endpoint at https://${domain}/health did not return service: "sentinelauth".`;
+          }
+        } else {
+          probeMessage = `Health endpoint at https://${domain}/health returned status ${res.status}.`;
+        }
       }
     } catch {
       probeMessage = `Could not reach https://${domain}/health over HTTPS.`;
@@ -346,6 +452,7 @@ export async function verifyCustomDomain(
       .select({
         customDomain: tenants.customDomain,
         domainStatus: tenants.domainStatus,
+        domainVerificationToken: tenants.domainVerificationToken,
         domainVerifiedAt: tenants.domainVerifiedAt,
         settings: tenants.settings,
       })
@@ -356,6 +463,16 @@ export async function verifyCustomDomain(
 
     if (!locked) {
       throw new NotFoundError("Tenant");
+    }
+
+    if (
+      locked.customDomain !== domain ||
+      locked.domainVerificationToken !== tenant.domainVerificationToken
+    ) {
+      throw new ConflictError(
+        "Domain changed during verification, please verify again",
+        "DOMAIN_CHANGED"
+      );
     }
 
     // Re-check active invariant under lock

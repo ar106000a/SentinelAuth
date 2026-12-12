@@ -64,6 +64,7 @@ export function SettingsForm({
   );
   const [domainError, setDomainError] = useState<string | null>(null);
   const [domainBusy, setDomainBusy] = useState(false);
+  const [confirmRemoveDomainOpen, setConfirmRemoveDomainOpen] = useState(false);
 
   const [saving, setSaving] = useState(false);
 
@@ -234,6 +235,7 @@ export function SettingsForm({
       );
     } finally {
       setDomainBusy(false);
+      setConfirmRemoveDomainOpen(false);
     }
   };
 
@@ -353,7 +355,11 @@ export function SettingsForm({
               type="button"
               variant="secondary"
               onClick={handleSaveDomain}
-              disabled={domainBusy || !domainInput.trim()}
+              disabled={
+                domainBusy ||
+                !domainInput.trim() ||
+                domainInput.trim().toLowerCase() === (customDomainState ?? "")
+              }
             >
               {customDomainState ? "Update" : "Set domain"}
             </Button>
@@ -370,7 +376,7 @@ export function SettingsForm({
                 <Button
                   type="button"
                   variant="danger"
-                  onClick={handleDeleteDomain}
+                  onClick={() => setConfirmRemoveDomainOpen(true)}
                   disabled={domainBusy || savedTransport === "cookie"}
                 >
                   Remove
@@ -379,10 +385,11 @@ export function SettingsForm({
             )}
           </div>
 
-          {savedTransport === "cookie" && customDomainState && (
-            <p className="text-caption text-[var(--color-text-secondary)]">
-              Switch transport back to Body and remove the domain only after
-              users have migrated back to body.
+          {domainStatus === "active" && customDomainState && (
+            <p className="text-caption text-[var(--color-warning)]">
+              Remove the domain only after users have migrated back to body —
+              removing an active domain can sign out users who have not migrated
+              yet.
             </p>
           )}
 
@@ -466,6 +473,14 @@ export function SettingsForm({
           </p>
         )}
 
+        {allowedOrigins.length === 0 && (
+          <p className="flex items-center gap-1.5 rounded-[var(--radius-md)] border border-[var(--color-warning)]/40 bg-[var(--color-warning)]/10 px-3 py-2 text-xs text-[var(--color-warning)]">
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+            In production, an empty allowed-origins list blocks all browser
+            requests (including body mode). Add your frontend origins here.
+          </p>
+        )}
+
         {allowedOrigins.length > 0 && (
           <ul className="space-y-2">
             {allowedOrigins.map((origin) => {
@@ -528,6 +543,30 @@ export function SettingsForm({
           </Button>
           <Button variant="primary" onClick={performSave} disabled={saving}>
             {saving ? "Saving…" : "Confirm switch"}
+          </Button>
+        </div>
+      </Dialog>
+
+      <Dialog
+        open={confirmRemoveDomainOpen}
+        onOpenChange={setConfirmRemoveDomainOpen}
+        title="Remove custom domain?"
+        description="Remove the domain only after users have migrated back to body. Removing an active domain can sign out users who are still on cookie transport."
+      >
+        <div className="flex justify-end gap-2 pt-2">
+          <Button
+            variant="ghost"
+            onClick={() => setConfirmRemoveDomainOpen(false)}
+            disabled={domainBusy}
+          >
+            Cancel
+          </Button>
+          <Button
+            variant="danger"
+            onClick={handleDeleteDomain}
+            disabled={domainBusy}
+          >
+            {domainBusy ? "Removing…" : "Remove domain"}
           </Button>
         </div>
       </Dialog>

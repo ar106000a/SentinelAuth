@@ -34,14 +34,17 @@ export function LoginForm() {
     setError(null);
     setSubmitting(true);
     try {
-      await dashboardLogin(adminEmail, password);
+      const loginRes = await dashboardLogin(adminEmail, password);
       let destination = "/app";
       try {
+        const skipKey = `sentinel_onboarding_domain_skipped:${loginRes.tenantId}`;
         const skipped =
           typeof window !== "undefined" &&
-          window.localStorage.getItem("sentinel_onboarding_domain_skipped") === "1";
+          window.localStorage.getItem(skipKey) === "1";
         if (!skipped) {
-          const domainState = await fetchDomainState();
+          const domainState = await fetchDomainState({
+            redirectOnAuthError: false,
+          });
           if (!domainState.domain && domainState.status === "none") {
             destination = "/onboarding/domain";
           }
