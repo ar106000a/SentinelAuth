@@ -11,11 +11,7 @@ import { PoolClient } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import * as schema from "../db/schema/index";
 import { sha256, verifyPassword } from "../utils/crypto";
-import {
-  hashToken,
-  signJwt,
-  verifyRefreshToken,
-} from "../utils/jwt";
+import { hashToken, signJwt, verifyRefreshToken } from "../utils/jwt";
 import { env } from "../config/env";
 import { randomBytes, randomUUID } from "crypto";
 import { assembleFeatureVector, getRiskScore } from "./risk.service";
@@ -69,8 +65,15 @@ function decideMfa(args: {
 }
 
 export async function loginUser(input: LoginInput): Promise<LoginOutput> {
-  const { tenantId, email, password, ipAddress, userAgent, fingerprint, traceId } =
-    input;
+  const {
+    tenantId,
+    email,
+    password,
+    ipAddress,
+    userAgent,
+    fingerprint,
+    traceId,
+  } = input;
 
   let mfaRequired = false;
   let sessionChallengeOut: string | undefined;
@@ -326,11 +329,12 @@ export async function loginUser(input: LoginInput): Promise<LoginOutput> {
       tenantId,
       userId: user.id,
       eventType: "login_success",
-      riskScore: null, // Phase 3 will populate this
-      mfaTriggered: false, // Phase 3 will set this dynamically
+      riskScore, // was null
+      mfaTriggered: false,
       ipAddress: ipAddress ?? null,
-      userAgent: null, // Phase 3 will wire this in
-      fingerprint: null, // Phase 3 will wire this in
+      userAgent: userAgent ?? null, // was null
+      fingerprint: fingerprint ?? null, // was null
+      features: featureVector as unknown as Record<string, unknown>,
     });
 
     await tenantDb
