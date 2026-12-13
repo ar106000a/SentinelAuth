@@ -1,16 +1,17 @@
+import { hostProps, type SentinelAuthElementProps } from "./appearance.js";
 import { useEffect, useRef } from "react";
 import { useRegisterComponents } from "./useRegisterComponents.js";
 import type { SentinelAuthPasswordResetFlowElement } from "@sentinelauth/sdk/components";
 import { useSentinelAuth } from "./useSentinelAuth.js";
 
-export interface SentinelAuthPasswordResetFlowProps {
+export interface SentinelAuthPasswordResetFlowProps extends SentinelAuthElementProps {
   onSuccess?: (result: { email: string; message: string }) => void;
   onError?: (error: { message: string }) => void;
 }
 
 export function SentinelAuthPasswordResetFlow({
   onSuccess,
-  onError,
+  onError, className, style, appearance,
 }: SentinelAuthPasswordResetFlowProps) {
   const { sdk } = useSentinelAuth();
   const registered = useRegisterComponents();
@@ -43,5 +44,5 @@ export function SentinelAuthPasswordResetFlow({
   }
 
   // @ts-expect-error custom element not in JSX.IntrinsicElements
-  return <sentinel-auth-password-reset-flow ref={elementRef} />;
+  return <sentinel-auth-password-reset-flow ref={elementRef} {...hostProps({ className, style, appearance })} />;
 }

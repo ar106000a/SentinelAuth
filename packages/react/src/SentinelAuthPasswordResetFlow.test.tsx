@@ -4,7 +4,7 @@ import { SentinelAuthProvider } from "./SentinelAuthProvider.js";
 import { SentinelAuthPasswordResetFlow } from "./SentinelAuthPasswordResetFlow.js";
 
 vi.mock("@sentinelauth/sdk", () => {
-  const mockInstance = { forgotPassword: vi.fn(), resetPassword: vi.fn() };
+  const mockInstance = { ready: Promise.resolve(), getUser: vi.fn(() => null), getValidAccessToken: vi.fn(), onAuthChange: vi.fn(() => () => {}),  forgotPassword: vi.fn(), resetPassword: vi.fn() };
   return { SentinelAuth: vi.fn().mockImplementation(() => mockInstance) };
 });
 

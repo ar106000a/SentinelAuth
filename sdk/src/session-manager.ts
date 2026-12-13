@@ -231,6 +231,8 @@ export interface SessionManagerOptions {
   onSessionExpired: () => void;
   onSignedOut?: () => void;
   onTransportChanged?: (state: TransportState) => void;
+  /** Called whenever the in-memory access token changes (sign-in, refresh, sign-out, other tab). */
+  onAccessTokenChanged?: (token: string | null) => void;
 }
 
 export class SessionManager {
@@ -253,6 +255,7 @@ export class SessionManager {
   private onSessionExpired: () => void;
   private onSignedOut: () => void;
   private onTransportChanged: (state: TransportState) => void;
+  private onAccessTokenChanged: (token: string | null) => void = () => {};
 
   readonly ready: Promise<void>;
 
@@ -275,6 +278,7 @@ export class SessionManager {
       this.onSessionExpired = options.onSessionExpired;
       this.onSignedOut = options.onSignedOut ?? (() => {});
       this.onTransportChanged = options.onTransportChanged ?? (() => {});
+      this.onAccessTokenChanged = options.onAccessTokenChanged ?? (() => {});
       this.apiUrl = options.apiUrl.replace(/\/$/, "");
       this.storage = options.storage ?? defaultStorageAdapter;
 
@@ -299,7 +303,7 @@ export class SessionManager {
             event.data?.type === "REFRESH_SUCCESS" &&
             typeof event.data.accessToken === "string"
           ) {
-            this.accessToken = event.data.accessToken;
+            this.writeAccessToken(event.data.accessToken);
             this.refreshGeneration++;
           } else if (event.data?.type === "META_UPDATED" && event.data.meta) {
             this.meta = this.normalizeMeta(
@@ -307,7 +311,7 @@ export class SessionManager {
             );
             this.onTransportChanged(this.getTransportState());
           } else if (event.data?.type === "SIGNED_OUT") {
-            this.accessToken = null;
+            this.writeAccessToken(null);
             this.refreshGeneration++;
             void Promise.resolve(this.storage.removeItem(this.storageKey));
             this.onSignedOut();
@@ -416,8 +420,20 @@ export class SessionManager {
     }
   }
 
-  setAccessToken(token: string): void {
+  private writeAccessToken(token: string | null): void {
+    const changed = this.accessToken !== token;
     this.accessToken = token;
+    if (changed) {
+      try {
+        this.onAccessTokenChanged(token);
+      } catch {
+        /* listener errors must never break the session */
+      }
+    }
+  }
+
+  setAccessToken(token: string): void {
+    this.writeAccessToken(token);
   }
 
   getAccessToken(): string | null {
@@ -471,7 +487,7 @@ export class SessionManager {
    * Clears in-memory access token and stored refresh token while keeping meta (Section 8.9).
    */
   async clearSession(): Promise<void> {
-    this.accessToken = null;
+    this.writeAccessToken(null);
     this.refreshPromise = null;
     try {
       await this.storage.removeItem(this.storageKey);
@@ -563,7 +579,7 @@ export class SessionManager {
       throw err;
     }
 
-    this.accessToken = result.accessToken;
+    this.writeAccessToken(result.accessToken);
     this.refreshGeneration++;
 
     if (result.transport) {
@@ -586,7 +602,7 @@ export class SessionManager {
       }
     }
 
-    return this.accessToken;
+    return this.accessToken ?? result.accessToken;
   }
 
   /**
@@ -799,7 +815,7 @@ export class SessionManager {
       if (refreshRes.refreshToken) {
         await this.storage.setItem(this.storageKey, refreshRes.refreshToken);
       }
-      this.accessToken = refreshRes.accessToken;
+      this.writeAccessToken(refreshRes.accessToken);
       this.refreshGeneration++;
 
       await this.confirmForwardMigrationLocked(validHost);

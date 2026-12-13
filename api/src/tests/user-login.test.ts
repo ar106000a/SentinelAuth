@@ -581,6 +581,8 @@ describe("POST /api/auth/login", () => {
     // MFA should be required
     expect(body.data.mfaRequired).toBe(true);
     expect(body.data.sessionChallenge).toBeTruthy();
+    // No authenticator enrolled: the code is emailed.
+    expect(body.data.mfaMethod).toBe("email");
 
     // Verify that the fallback email OTP token was created in DB
     const [user] = await adminDb

@@ -200,12 +200,12 @@ importers:
   packages/react:
     dependencies:
       '@sentinelauth/sdk':
-        specifier: workspace:*
+        specifier: workspace:^
         version: link:../../sdk
+    devDependencies:
       '@sentinelauth/types':
         specifier: workspace:*
         version: link:../types
-    devDependencies:
       '@testing-library/react':
         specifier: ^16.3.2
         version: 16.3.2(@testing-library/dom@10.4.1)(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
@@ -333,10 +333,10 @@ importers:
       '@fingerprintjs/fingerprintjs':
         specifier: ^5.2.0
         version: 5.2.0
+    devDependencies:
       '@sentinelauth/types':
         specifier: workspace:*
         version: link:../packages/types
-    devDependencies:
       jsdom:
         specifier: ^29.1.1
         version: 29.1.1(@noble/hashes@2.2.0)

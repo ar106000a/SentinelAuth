@@ -5,7 +5,7 @@ import { SentinelAuthProvider } from "./SentinelAuthProvider.js";
 import { SentinelAuthMfaDisable } from "./SentinelAuthMfaDisable.js";
 
 vi.mock("@sentinelauth/sdk", () => {
-  const mockInstance = { disableMfa: vi.fn(), getAccessToken: vi.fn() };
+  const mockInstance = { ready: Promise.resolve(), getUser: vi.fn(() => null), getValidAccessToken: vi.fn(), onAuthChange: vi.fn(() => () => {}),  disableMfa: vi.fn(), getAccessToken: vi.fn() };
   return { SentinelAuth: vi.fn().mockImplementation(() => mockInstance) };
 });
 

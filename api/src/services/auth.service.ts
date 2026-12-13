@@ -46,6 +46,8 @@ export interface LoginOutput {
   cookieMaxAgeSeconds?: number;
   mfaRequired: boolean;
   sessionChallenge?: string;
+  /** How the MFA code reaches the user: an authenticator app, or an emailed one-time code. */
+  mfaMethod?: "totp" | "email";
   userId: string;
 }
 
@@ -77,6 +79,7 @@ export async function loginUser(input: LoginInput): Promise<LoginOutput> {
 
   let mfaRequired = false;
   let sessionChallengeOut: string | undefined;
+  let mfaMethodOut: "totp" | "email" | undefined;
   let accessToken: string | undefined;
   let refreshToken: string | undefined;
   let cookieMaxAgeSeconds: number | undefined;
@@ -276,6 +279,7 @@ export async function loginUser(input: LoginInput): Promise<LoginOutput> {
 
       mfaRequired = true;
       sessionChallengeOut = sessionChallenge;
+      mfaMethodOut = user.mfaEnabled && user.mfaSecret ? "totp" : "email";
       userId = user.id;
 
       return;
@@ -358,6 +362,7 @@ export async function loginUser(input: LoginInput): Promise<LoginOutput> {
     cookieMaxAgeSeconds,
     mfaRequired,
     sessionChallenge: sessionChallengeOut,
+    mfaMethod: mfaMethodOut,
     userId: userId!,
   };
 }

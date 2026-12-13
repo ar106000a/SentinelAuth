@@ -8,7 +8,7 @@ import { SentinelAuthFlowElement } from "@sentinelauth/sdk/components";
 // wrapper's behavior, not re-testing sentinel-auth-flow's own internal
 // logic, which already has its own full jsdom suite in the sdk package.
 vi.mock("@sentinelauth/sdk", () => {
-  const mockInstance = { login: vi.fn(), getAccessToken: vi.fn() };
+  const mockInstance = { ready: Promise.resolve(), getUser: vi.fn(() => null), getValidAccessToken: vi.fn(), onAuthChange: vi.fn(() => () => {}),  login: vi.fn(), getAccessToken: vi.fn() };
   return { SentinelAuth: vi.fn().mockImplementation(() => mockInstance) };
 });
 

@@ -1,21 +1,24 @@
+import { hostProps, type SentinelAuthElementProps } from "./appearance.js";
 import {  useEffect, useRef } from "react";
 import { useRegisterComponents } from "./useRegisterComponents.js";
 import type { LoginResponse, MfaVerifyResponse } from "@sentinelauth/types";
-import { SentinelAuthFlowElement } from "@sentinelauth/sdk/components";
+import type { SentinelAuthFlowElement } from "@sentinelauth/sdk/components";
 import { useSentinelAuth } from "./useSentinelAuth.js";
 
-export interface SentinelAuthLoginFlowProps {
+export interface SentinelAuthLoginFlowProps extends SentinelAuthElementProps {
   /** Called when login completes fully -- whether or not MFA was involved.
    * Mirrors the underlying component's unified sentinel-auth-complete
    * event (Week 9 design: tenants shouldn't need to care which path
    * was taken, only that authentication finished). */
   onSuccess?: (result: LoginResponse | MfaVerifyResponse) => void;
   onError?: (error: { message: string }) => void;
+  /** Called when the user clicks "Forgot password?", e.g. `() => router.push("/forgot-password")`. */
+  onForgotPassword?: () => void;
 }
 
 export function SentinelAuthLoginFlow({
   onSuccess,
-  onError,
+  onError, onForgotPassword, className, style, appearance,
 }: SentinelAuthLoginFlowProps) {
   const {sdk} = useSentinelAuth();
   const registered = useRegisterComponents();
@@ -48,10 +51,16 @@ export function SentinelAuthLoginFlow({
     // MFA setup wrapper will actually use it).
     el.addEventListener("sentinel-auth-complete", handleComplete);
 
+    // The login form's "Forgot password?" link only emits an event, so the
+    // host app stays in charge of routing.
+    const handleForgot = () => onForgotPassword?.();
+    el.addEventListener("sentinel-forgot-password-requested", handleForgot);
+
     return () => {
       el.removeEventListener("sentinel-auth-complete", handleComplete);
+      el.removeEventListener("sentinel-forgot-password-requested", handleForgot);
     };
-  }, [registered, sdk, onSuccess, onError]);
+  }, [registered, sdk, onSuccess, onError, onForgotPassword]);
 
   if (!registered) {
     return null;
@@ -60,5 +69,5 @@ export function SentinelAuthLoginFlow({
   // @ts-expect-error custom element not in JSX.IntrinsicElements --
   // suppressed HERE, once, inside the package. No tenant ever sees
   // this comment or needs to write it themselves.
-  return <sentinel-auth-flow ref={elementRef} />;
+  return <sentinel-auth-flow ref={elementRef} {...hostProps({ className, style, appearance })} />;
 }

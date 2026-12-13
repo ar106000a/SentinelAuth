@@ -126,13 +126,13 @@ export class SentinelAuthMfaDisableElement extends HTMLElementBase {
   
 
   handleSubmit = async () => {
-    const accessToken=this.sdk?.getAccessToken();
+    const accessToken = await this.sdk?.getValidAccessToken();
     if (!this.sdk) {
       this.setFormError("SDK not connected. Start over again!");
       return;
     }
     if (!accessToken) {
-      this.setFormError("SDK not initialized with access token!");
+      this.setFormError("Please sign in again to change two-factor settings.");
       return;
     }
     const password = this.passwordField.value;

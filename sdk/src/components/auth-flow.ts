@@ -29,10 +29,19 @@ const TEMPLATE = /* html */ `
   <sentinel-auth-login></sentinel-auth-login>
 </div>
 <div class="step mfa-step">
-  <p class="mfa-heading">Enter the 6-digit code from your authenticator app.</p>
+  <p class="mfa-heading">Enter your 6-digit verification code.</p>
   <sentinel-auth-otp></sentinel-auth-otp>
 </div>
 `;
+
+/** The MFA step's instruction, matched to how the code is delivered. */
+export function mfaPrompt(method: "totp" | "email" | undefined): string {
+  if (method === "totp") return "Enter the 6-digit code from your authenticator app.";
+  if (method === "email") {
+    return "For your security, we emailed you a 6-digit code. Enter it to finish signing in.";
+  }
+  return "Enter your 6-digit verification code.";
+}
 
 export class SentinelAuthFlowElement extends HTMLElementBase {
   private sdk: SentinelAuth | null = null;
@@ -41,6 +50,7 @@ export class SentinelAuthFlowElement extends HTMLElementBase {
   private loginEl: SentinelAuthLoginElement;
   private otpEl: SentinelAuthOtpElement;
   private currentSessionChallenge: string | null = null;
+  private mfaHeading: HTMLElement;
 
   constructor() {
     super();
@@ -49,6 +59,7 @@ export class SentinelAuthFlowElement extends HTMLElementBase {
 
     this.loginStep = shadow.querySelector(".login-step")!;
     this.mfaStep = shadow.querySelector(".mfa-step")!;
+    this.mfaHeading = shadow.querySelector(".mfa-heading")!;
     this.loginEl = shadow.querySelector("sentinel-auth-login")!;
     this.otpEl = shadow.querySelector("sentinel-auth-otp")!;
 
@@ -67,6 +78,7 @@ export class SentinelAuthFlowElement extends HTMLElementBase {
     if (result.mfaRequired) {
       // Login succeeded but MFA challenge is required — swap to OTP step
       this.currentSessionChallenge = result.sessionChallenge;
+      this.mfaHeading.textContent = mfaPrompt(result.mfaMethod);
       this.showStep("mfa");
       return;
     }

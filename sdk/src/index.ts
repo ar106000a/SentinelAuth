@@ -22,8 +22,31 @@ import {
   type TransportState,
 } from "./session-manager.js";
 
-export { SentinelAuthError, defaultStorageAdapter };
-export type { SentinelAuthConfig, StorageAdapter, TransportState };
+import { decodeAccessToken, type SentinelAuthUser } from "./user.js";
+
+export { SentinelAuthError, defaultStorageAdapter, decodeAccessToken };
+export type {
+  UserRegistrationResponse,
+  UserVerifyEmailResponse,
+  LoginResponse,
+  LoginSuccessResponse,
+  LoginMfaResponse,
+  ForgotPasswordResponse,
+  ResetPasswordResponse,
+  MfaSetupResponse,
+  MfaVerifyResponse,
+  RefreshResponse,
+  TransportWire,
+} from "@sentinelauth/types";
+export type { SentinelAuthConfig, StorageAdapter, TransportState, SentinelAuthUser };
+
+/** Detail of the `auth-change` event and argument of `onAuthChange` listeners. */
+export interface AuthChangeDetail {
+  user: SentinelAuthUser | null;
+}
+
+/** Refresh this many ms before expiry in getValidAccessToken(). */
+const EXPIRY_SKEW_MS = 30_000;
 
 export { SentinelAuthLoginElement } from "./components/login-form.js";
 export { SentinelAuthOtpElement } from "./components/otp-input.js";
@@ -68,6 +91,13 @@ export class SentinelAuth extends EventTarget {
       onSignedOut: () => {
         this.dispatchEvent(new CustomEvent("signed-out"));
       },
+      onAccessTokenChanged: (token) => {
+        this.dispatchEvent(
+          new CustomEvent<AuthChangeDetail>("auth-change", {
+            detail: { user: decodeAccessToken(token) },
+          })
+        );
+      },
       onTransportChanged: (state) => {
         this.dispatchEvent(
           new CustomEvent("transport-changed", { detail: state })
@@ -88,6 +118,48 @@ export class SentinelAuth extends EventTarget {
 
   getAccessToken(): string | null {
     return this.sessionManager.getAccessToken();
+  }
+
+  /** The signed-in user from the current access token, or null when signed out. */
+  getUser(): SentinelAuthUser | null {
+    return decodeAccessToken(this.sessionManager.getAccessToken());
+  }
+
+  /** True when an access token is held in memory. Await `ready` first on page load. */
+  isAuthenticated(): boolean {
+    return this.sessionManager.getAccessToken() !== null;
+  }
+
+  /**
+   * An access token that is valid for at least the next 30 seconds,
+   * refreshing first when needed. Use it to call your own backend:
+   * `Authorization: Bearer ${await auth.getValidAccessToken()}`.
+   * Resolves to null when there is no session.
+   */
+  async getValidAccessToken(): Promise<string | null> {
+    await this.ready;
+    const token = this.sessionManager.getAccessToken();
+    // `ready` has already restored any stored session, so no token means signed out.
+    if (!token) return null;
+    const user = decodeAccessToken(token);
+    if (!user?.expiresAt || user.expiresAt - Date.now() > EXPIRY_SKEW_MS) {
+      return token;
+    }
+    try {
+      return await this.sessionManager.refreshIfNeeded();
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Subscribe to sign-in, sign-out, token refresh and cross-tab changes.
+   * Returns an unsubscribe function.
+   */
+  onAuthChange(listener: (detail: AuthChangeDetail) => void): () => void {
+    const handler = (e: Event) => listener((e as CustomEvent<AuthChangeDetail>).detail);
+    this.addEventListener("auth-change", handler);
+    return () => this.removeEventListener("auth-change", handler);
   }
 
   // ── Registration & verification ────────────────────────────────────────────

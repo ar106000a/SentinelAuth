@@ -4,11 +4,16 @@ import "./mfa-disable.js";
 import type { SentinelAuth } from "../index.js";
 
 function createMockSdk(overrides: Partial<SentinelAuth> = {}): SentinelAuth {
-  return {
+  const sdk = {
     disableMfa: vi.fn(),
     getAccessToken: vi.fn().mockReturnValue(null),
     ...overrides,
-  } as unknown as SentinelAuth;
+  } as Record<string, unknown>;
+  // Components ask for a fresh token; mirror whatever getAccessToken returns.
+  sdk.getValidAccessToken = vi.fn(async () =>
+    (sdk.getAccessToken as () => string | null)()
+  );
+  return sdk as unknown as SentinelAuth;
 }
 
 function fillOtp(el: any, code: string) {
@@ -83,7 +88,7 @@ describe("sentinel-auth-mfa-disable", () => {
     await tick();
 
     expect(el.shadowRoot.querySelector(".form-error").textContent).toContain(
-      "not initialized"
+      "sign in again"
     );
     expect(sdk.disableMfa).not.toHaveBeenCalled();
   });

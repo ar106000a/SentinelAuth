@@ -93,6 +93,8 @@ export interface LoginSuccessResponse {
 export interface LoginMfaResponse {
   mfaRequired: true;
   sessionChallenge: string;
+  /** "totp": code from the user's authenticator app. "email": a one-time code was emailed. */
+  mfaMethod?: "totp" | "email";
   userId: string;
   transport?: TransportWire;
 }

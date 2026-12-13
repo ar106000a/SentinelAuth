@@ -180,6 +180,7 @@ describe("POST /api/auth/login with MFA enabled", () => {
     expect(res.status).toBe(200);
     expect(body.data.mfaRequired).toBe(true);
     expect(body.data.sessionChallenge).toHaveLength(64);
+    expect(body.data.mfaMethod).toBe("totp");
   });
 
   it("logs mfa_triggered event", async () => {
