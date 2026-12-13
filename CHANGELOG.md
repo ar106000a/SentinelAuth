@@ -6,7 +6,11 @@ deployment) are listed by release date.
 
 ## Unreleased
 
-Nothing yet.
+### Fixed
+
+- The dashboard, reference app and sample app self-host their fonts
+  (`next/font/local`, SIL Open Font License), so builds no longer fail when
+  Google Fonts doesn't respond.
 
 ## @sentinelauth/sdk and @sentinelauth/react 0.2.0 — 2026-12-13
 

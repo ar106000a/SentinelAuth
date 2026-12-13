@@ -1,27 +1,30 @@
 import type { Metadata } from "next";
-import { Space_Grotesk, Inter, JetBrains_Mono } from "next/font/google";
+import localFont from "next/font/local";
 import "./globals.css";
 import { ToastProvider } from "@/lib/toast";
 import { Toaster } from "@/components/ui/Toast";
 
-export const spaceGrotesk = Space_Grotesk({
-  subsets: ["latin"],
+// Fonts are self-hosted (app/fonts, SIL Open Font License) so builds never
+// depend on Google Fonts being reachable. Each file is a variable font
+// covering the weights below.
+export const spaceGrotesk = localFont({
+  src: "./fonts/space-grotesk-latin-wght.woff2",
   variable: "--font-space-grotesk",
-  weight: ["500", "600", "700"],
+  weight: "300 700",
   display: "swap",
 });
 
-export const inter = Inter({
-  subsets: ["latin"],
+export const inter = localFont({
+  src: "./fonts/inter-latin-wght.woff2",
   variable: "--font-inter",
-  weight: ["400", "500", "600"],
+  weight: "100 900",
   display: "swap",
 });
 
-export const jetbrainsMono = JetBrains_Mono({
-  subsets: ["latin"],
+export const jetbrainsMono = localFont({
+  src: "./fonts/jetbrains-mono-latin-wght.woff2",
   variable: "--font-jetbrains-mono",
-  weight: ["400", "500"],
+  weight: "100 800",
   display: "swap",
 });
 
