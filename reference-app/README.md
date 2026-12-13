@@ -15,7 +15,7 @@ authentication, styled to match the product's own brand.
 
 ## Running it
 
-1. Run the stack and create demo accounts: see [VIVA.md](../VIVA.md)
+1. Run the stack and create demo accounts: see [docs/viva.md](../docs/viva.md)
    (`./scripts/setup-local.sh` writes this app's `.env.local` for you).
 2. Or configure it by hand: copy `.env.example` to `.env.local` and set
 

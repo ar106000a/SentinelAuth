@@ -167,7 +167,7 @@ cd SentinelAuth
 
 It creates `.env` with generated secrets, starts Postgres and Redis, installs
 and builds everything, migrates the database with row-level security, trains
-the AI model and creates demo accounts. **[VIVA.md](VIVA.md)** has the full
+the AI model and creates demo accounts. **[docs/viva.md](docs/viva.md)** has the full
 walkthrough: starting the services, the console/Gmail email switch, a demo
 script and troubleshooting. Production: **[deploy/README.md](deploy/README.md)**
 (Docker + Caddy, any host).

@@ -1,6 +1,6 @@
 # SentinelAuth Dashboard — Handoff (post Week D)
 
-This supersedes `WEEK_A_DAY_1_NOTES.md`, which only covers early Week A and
+This supersedes `docs/history/dashboard-week-a-day-1.md`, which only covers early Week A and
 was never kept current past that. This is the real state of the dashboard
 as of the end of the planned 4-week build. Delete the old notes file once
 this is read.
