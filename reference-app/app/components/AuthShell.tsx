@@ -4,8 +4,7 @@ import { SecuredBy } from "./SecuredBy";
 
 /**
  * Split-screen layout shared by the sign-in, sign-up and reset pages. The
- * SentinelAuth form sits inside a `.sentinel-theme` card, so it inherits
- * Ledgerline's colors, type and radii through CSS custom properties.
+ * SentinelAuth forms are themed globally by the provider's `appearance`.
  */
 export function AuthShell({
   title,
@@ -47,7 +46,7 @@ export function AuthShell({
           <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
           <p className="mt-1.5 text-sm text-muted">{subtitle}</p>
           {notice && <div className="mt-6">{notice}</div>}
-          <div className="sentinel-theme mt-8 min-h-64">{children}</div>
+          <div className="mt-8 min-h-64">{children}</div>
           {footer && <div className="mt-8 text-sm text-muted">{footer}</div>}
         </div>
         <SecuredBy className="mx-auto" />

@@ -2,11 +2,11 @@
 
 import { useState, type FormEvent } from "react";
 import { Card, PageHeader, buttonPrimary, buttonSecondary, inputClass } from "../../components/ui";
-import { useSession } from "../../lib/session";
+import { useAuth } from "@sentinelauth/react";
 import { money, useWorkspace } from "../../lib/store";
 
 export default function ClientsPage() {
-  const { user } = useSession();
+  const { user } = useAuth();
   const { data, addClient } = useWorkspace(user?.id);
   const [adding, setAdding] = useState(false);
   if (!data) return null;

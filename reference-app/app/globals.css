@@ -33,40 +33,5 @@ body {
   font-family: var(--font-geist-sans), system-ui, sans-serif;
 }
 
-/* ──────────────────────────────────────────────────────────────────────────
-   SentinelAuth theme
-
-   SentinelAuth's Web Components render in Shadow DOM, so app CSS cannot
-   reach inside them, but CSS custom properties inherit through the shadow
-   boundary. Every component reads the --sentinel-* variables below, so
-   setting them on an ancestor restyles the whole login, registration,
-   password-reset and MFA UI to match Ledgerline without touching the SDK.
-   ────────────────────────────────────────────────────────────────────────── */
-.sentinel-theme {
-  --sentinel-font-family: var(--font-geist-sans), system-ui, sans-serif;
-  --sentinel-primary-color: var(--brand);
-  --sentinel-primary-hover-color: var(--brand-strong);
-  --sentinel-button-text-color: #ffffff;
-  --sentinel-text-color: var(--foreground);
-  --sentinel-muted-text-color: var(--muted);
-  --sentinel-border-color: #d6d3d1;
-  --sentinel-error-color: #be123c;
-  --sentinel-success-color: #047857;
-  --sentinel-background-color: transparent;
-  --sentinel-input-background: #ffffff;
-  --sentinel-border-radius: 10px;
-  --sentinel-spacing: 1.1rem;
-  --sentinel-padding: 0;
-  --sentinel-max-width: 100%;
-  --sentinel-qr-size: 180px;
-  --sentinel-qr-background: #ffffff;
-  --sentinel-secret-background: #f5f5f4;
-}
-
-/* The logout button lives in a dark-ish sidebar: a quieter variant. */
-.sentinel-theme-quiet {
-  --sentinel-primary-color: #f5f5f4;
-  --sentinel-primary-hover-color: #e7e5e4;
-  --sentinel-button-text-color: var(--foreground);
-  --sentinel-border-radius: 8px;
-}
+/* SentinelAuth components are themed in app/providers.tsx through the
+   provider's `appearance` prop, which sets --sentinel-* CSS variables. */

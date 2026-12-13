@@ -234,4 +234,17 @@ describe("sentinel-auth-logout-button", () => {
 
     expect(el.shadowRoot.querySelector(".form-error").textContent).toBe("");
   });
+
+  it("takes its text from the label attribute or property (React 19 sets properties)", () => {
+    const el = document.createElement("sentinel-auth-logout-button") as any;
+    document.body.appendChild(el);
+    const btn = () => el.shadowRoot.querySelector(".logout-btn") as HTMLButtonElement;
+    expect(btn().textContent?.trim()).toBe("Logout");
+    el.label = "Sign out";
+    expect(btn().textContent).toBe("Sign out");
+    el.setAttribute("label", "Leave");
+    expect(btn().textContent).toBe("Leave");
+    el.label = undefined;
+    expect(btn().textContent).toBe("Logout");
+  });
 });

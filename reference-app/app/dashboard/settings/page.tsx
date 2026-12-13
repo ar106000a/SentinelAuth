@@ -3,19 +3,18 @@
 import {
   SentinelAuthMfaDisable,
   SentinelAuthMfaSetup,
+  useAuth,
   useSentinelAuth,
-  type SentinelAuthMfaSetupHandle,
 } from "@sentinelauth/react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Notice } from "../../components/AuthShell";
-import { Card, PageHeader, buttonPrimary, buttonSecondary } from "../../components/ui";
-import { useSession } from "../../lib/session";
+import { Card, PageHeader, buttonSecondary } from "../../components/ui";
 import { useWorkspace } from "../../lib/store";
 
-type MfaView = "idle" | "setup" | "disable";
+type MfaView = "idle" | "disable";
 
 export default function SettingsPage() {
-  const { user } = useSession();
+  const { user } = useAuth();
   const { reset } = useWorkspace(user?.id);
   if (!user) return null;
 
@@ -44,7 +43,6 @@ export default function SettingsPage() {
 }
 
 function TwoFactorSection({ userId }: { userId: string }) {
-  const setupRef = useRef<SentinelAuthMfaSetupHandle>(null);
   const [view, setView] = useState<MfaView>("idle");
   const [enabled, setEnabled] = useState<boolean | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -63,14 +61,10 @@ function TwoFactorSection({ userId }: { userId: string }) {
     setEnabled(on);
     setView("idle");
   };
-
-  async function startSetup() {
+  const open = (next: MfaView) => {
     setMessage(null);
-    setView("setup");
-    // The component waits for an explicit start() so the QR code (and its
-    // secret) is only requested when the user asks for it.
-    await setupRef.current?.start();
-  }
+    setView(next);
+  };
 
   return (
     <Section
@@ -89,36 +83,28 @@ function TwoFactorSection({ userId }: { userId: string }) {
       {view === "idle" && (
         <div className="flex flex-wrap items-center gap-4">
           {enabled ? (
-            <button className={buttonSecondary} onClick={() => { setMessage(null); setView("disable"); }}>
-              Turn off 2FA
-            </button>
+            <button className={buttonSecondary} onClick={() => open("disable")}>Turn off 2FA</button>
           ) : (
-            <>
-              <button className={buttonPrimary} onClick={startSetup}>Set up 2FA</button>
-              {/* Escape hatch: the "Off" badge is a local hint, so 2FA may
-                  already be on (e.g. enabled from another browser). */}
-              <button className="text-sm text-muted hover:text-foreground hover:underline" onClick={() => { setMessage(null); setView("disable"); }}>
+            <div className="w-full max-w-sm">
+              {/* Shows its own "Set up authenticator app" button, then the QR code. */}
+              <SentinelAuthMfaSetup
+                onSuccess={() => {
+                  remember(true);
+                  setMessage("Two-factor authentication is on. You'll be asked for a code next time you sign in.");
+                }}
+              />
+              {/* The "Off" badge is a local hint, so 2FA may already be on
+                  (e.g. enabled from another browser). */}
+              <button className="mt-3 text-sm text-muted hover:text-foreground hover:underline" onClick={() => open("disable")}>
                 Already on? Turn it off
               </button>
-            </>
+            </div>
           )}
         </div>
       )}
 
-      {/* Kept mounted (hidden) so the ref exists before start() is called. */}
-      <div className={view === "setup" ? "sentinel-theme max-w-sm" : "hidden"}>
-        <SentinelAuthMfaSetup
-          ref={setupRef}
-          onSuccess={() => {
-            remember(true);
-            setMessage("Two-factor authentication is on. You'll be asked for a code next time you sign in.");
-          }}
-        />
-        <button className="mt-3 text-sm text-muted hover:text-foreground" onClick={() => setView("idle")}>Cancel</button>
-      </div>
-
       {view === "disable" && (
-        <div className="sentinel-theme max-w-sm">
+        <div className="max-w-sm">
           <p className="mb-4 text-sm text-muted">Confirm with your password and a current code from your authenticator app.</p>
           <SentinelAuthMfaDisable
             onSuccess={() => {
@@ -134,8 +120,8 @@ function TwoFactorSection({ userId }: { userId: string }) {
 }
 
 function SessionSection() {
-  const { getAccessToken, getTransportState, refresh } = useSentinelAuth();
-  const { user, sync } = useSession();
+  const { getTransportState, refresh } = useSentinelAuth();
+  const { user } = useAuth();
   const [now, setNow] = useState(() => Date.now());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -147,14 +133,14 @@ function SessionSection() {
 
   const transport = getTransportState();
   const expiresIn = user?.expiresAt ? Math.max(0, Math.round((user.expiresAt - now) / 1000)) : null;
-  const hasToken = Boolean(getAccessToken());
+  const hasToken = Boolean(user);
 
   async function renew() {
     setBusy(true);
     setError(null);
     try {
+      // The provider picks up the new token through the SDK's auth-change event.
       await refresh();
-      sync();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not refresh the session.");
     } finally {

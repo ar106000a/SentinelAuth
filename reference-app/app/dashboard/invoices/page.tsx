@@ -2,13 +2,13 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { Card, PageHeader, StatusBadge, buttonPrimary, buttonSecondary, inputClass } from "../../components/ui";
-import { useSession } from "../../lib/session";
+import { useAuth } from "@sentinelauth/react";
 import { byNewest, money, shortDate, useWorkspace, type InvoiceStatus } from "../../lib/store";
 
 const filters: Array<InvoiceStatus | "all"> = ["all", "draft", "sent", "overdue", "paid"];
 
 export default function InvoicesPage() {
-  const { user } = useSession();
+  const { user } = useAuth();
   const { data, addInvoice, setInvoiceStatus } = useWorkspace(user?.id);
   const [filter, setFilter] = useState<InvoiceStatus | "all">("all");
   const [creating, setCreating] = useState(false);

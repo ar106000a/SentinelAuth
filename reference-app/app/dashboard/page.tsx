@@ -2,11 +2,11 @@
 
 import Link from "next/link";
 import { Card, PageHeader, StatusBadge, buttonPrimary } from "../components/ui";
-import { useSession } from "../lib/session";
+import { useAuth } from "@sentinelauth/react";
 import { byNewest, money, shortDate, useWorkspace } from "../lib/store";
 
 export default function OverviewPage() {
-  const { user } = useSession();
+  const { user } = useAuth();
   const { data } = useWorkspace(user?.id);
   if (!data || !user) return null;
 

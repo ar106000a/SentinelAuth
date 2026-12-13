@@ -1,12 +1,11 @@
 "use client";
 
-import { SentinelAuthLogoutButton } from "@sentinelauth/react";
+import { RequireAuth, SentinelAuthLogoutButton, useAuth } from "@sentinelauth/react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { Logo } from "../components/Logo";
 import { SecuredBy } from "../components/SecuredBy";
-import { useSession } from "../lib/session";
 
 const nav = [
   { href: "/dashboard", label: "Overview" },
@@ -15,38 +14,76 @@ const nav = [
   { href: "/dashboard/settings", label: "Settings" },
 ];
 
+// The sidebar's sign-out button: a quieter variant of the brand theme.
+const quietButton = {
+  variables: { primaryColor: "#f5f5f4", primaryHoverColor: "#e7e5e4", buttonTextColor: "#1c1917", borderRadius: "8px" },
+};
+
 /**
- * Client-side route guard. SentinelAuth restores the session before
- * `status` leaves "loading"; anyone without one is sent to sign in. When
- * the session ends while the app is open (sign-out in another tab, refresh
- * token expired), the SDK's events flip `status` and this redirects too.
+ * <RequireAuth> waits for SentinelAuth to restore the session, then shows
+ * the dashboard or sends the visitor to sign in. It also reacts when the
+ * session ends while the page is open (sign-out in another tab, expiry).
  *
- * Note: a client-side guard is a UX convenience, not access control. Your
- * API must verify the access token on every request.
+ * A client-side guard is a UX convenience, not access control: your API
+ * must verify the access token on every request.
  */
 export default function DashboardLayout({ children }: { children: ReactNode }) {
-  const { status, user, endedReason } = useSession();
   const router = useRouter();
-  const pathname = usePathname();
+  // Pick the notice for the login page: signed out here, session ended
+  // while open (expiry, other tab), or simply never signed in.
+  const signingOut = useRef(false);
+  const hadSession = useRef(false);
 
-  useEffect(() => {
-    if (status === "unauthenticated") {
-      router.replace(endedReason ? `/login?flash=${endedReason}` : "/login");
-    }
-  }, [status, endedReason, router]);
+  return (
+    <RequireAuth
+      fallback={<Restoring />}
+      onUnauthenticated={() => {
+        const flash = signingOut.current ? "signed-out" : hadSession.current ? "expired" : null;
+        router.replace(flash ? `/login?flash=${flash}` : "/login");
+      }}
+    >
+      <Shell
+        onMount={() => {
+          hadSession.current = true;
+        }}
+        onSignOut={() => {
+          signingOut.current = true;
+        }}
+      >
+        {children}
+      </Shell>
+    </RequireAuth>
+  );
+}
 
-  if (status !== "authenticated" || !user) {
-    return (
-      <div className="grid min-h-screen place-items-center">
-        <div className="flex items-center gap-3 text-sm text-muted">
-          <span className="h-4 w-4 animate-spin rounded-full border-2 border-brand border-t-transparent" />
-          Restoring your session…
-        </div>
+function Restoring() {
+  return (
+    <div className="grid min-h-screen place-items-center">
+      <div className="flex items-center gap-3 text-sm text-muted">
+        <span className="h-4 w-4 animate-spin rounded-full border-2 border-brand border-t-transparent" />
+        Restoring your session…
       </div>
-    );
-  }
+    </div>
+  );
+}
 
+function Shell({
+  children,
+  onMount,
+  onSignOut,
+}: {
+  children: ReactNode;
+  onMount: () => void;
+  onSignOut: () => void;
+}) {
+  const { user } = useAuth();
+  const pathname = usePathname();
+  useEffect(() => {
+    onMount();
+  }, [onMount]);
+  if (!user) return null;
   const initials = user.email.slice(0, 2).toUpperCase();
+  const signOut = <SentinelAuthLogoutButton label="Sign out" appearance={quietButton} onSuccess={onSignOut} />;
 
   return (
     <div className="min-h-screen lg:grid lg:grid-cols-[240px_1fr]">
@@ -81,9 +118,7 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
               <p className="text-xs text-muted">{user.isVerified ? "Verified email" : "Email not verified"}</p>
             </div>
           </div>
-          <div className="sentinel-theme sentinel-theme-quiet mt-4 px-2">
-            <SentinelAuthLogoutButton />
-          </div>
+          <div className="mt-4 px-2">{signOut}</div>
           <SecuredBy className="mt-4 px-2" />
         </div>
       </aside>
@@ -91,9 +126,7 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
       <div className="min-w-0">
         <div className="flex items-center justify-between border-b border-line bg-white px-6 py-3 lg:hidden">
           <span className="truncate text-sm text-muted">{user.email}</span>
-          <div className="sentinel-theme sentinel-theme-quiet">
-            <SentinelAuthLogoutButton />
-          </div>
+          {signOut}
         </div>
         <main className="mx-auto max-w-5xl px-6 py-10">{children}</main>
       </div>

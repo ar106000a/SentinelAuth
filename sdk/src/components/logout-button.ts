@@ -65,9 +65,15 @@ export class SentinelAuthLogoutElement extends HTMLElementBase {
     return ["label"];
   }
 
-  /** Button text; set with the `label` attribute. Defaults to "Logout". */
-  private get label(): string {
+  /** Button text, as the `label` attribute or property. Defaults to "Logout". */
+  get label(): string {
     return this.getAttribute("label") || "Logout";
+  }
+
+  set label(value: string | null | undefined) {
+    // React 19 assigns props to custom elements as properties.
+    if (value) this.setAttribute("label", value);
+    else this.removeAttribute("label");
   }
 
   attributeChangedCallback() {
