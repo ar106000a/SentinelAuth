@@ -19,6 +19,7 @@ import { env } from "./config/env";
 import healthRoutes from "./routes/health";
 import tenantRoutes from "./routes/tenants";
 import dashboardRoutes from "./routes/dashboard";
+import internalRoutes from "./routes/internal";
 import { tenantContext } from "./middleware/tenant-context";
 import { transportContext } from "./middleware/transport-context";
 import {
@@ -28,6 +29,7 @@ import {
 import authRoutes from "./routes/auth";
 import { assertRlsEnabled } from "./db/assert-rls";
 import { startCleanupJob } from "./services/refresh-cleanup.service";
+import { startDomainRecheckJob } from "./services/domain-recheck.service";
 import { setFlowTraceLogging } from "@sentinelauth/types";
 
 const app = new Hono();
@@ -155,6 +157,9 @@ app.route("/health", healthRoutes);
 app.route("/tenants", tenantRoutes);
 app.route("/api/auth", authRoutes);
 app.route("/dashboard", dashboardRoutes);
+// Edge-only routes (Section 7.10): outside /api, so no tenantContext and no
+// tenant CORS. Authenticated with X-Edge-Secret inside the route.
+app.route("/internal", internalRoutes);
 
 //Test Protected Route. ll be replaced later by real routes in upcoming days
 app.get("/ping", (c) => {
@@ -175,6 +180,7 @@ if (process.env.NODE_ENV !== "test") {
     try {
       await assertRlsEnabled();
       startCleanupJob();
+      startDomainRecheckJob();
       serve({
         fetch: app.fetch,
         port: env.PORT,

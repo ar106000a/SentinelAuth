@@ -548,6 +548,100 @@ Requests flow through middleware in the following order:
   connections. Redirects are not followed, and successful bodies must contain
   `{ "service": "sentinelauth" }`.
 
+#### Background domain re-verification (Section 7.10)
+- `src/services/domain-recheck.service.ts`, started from `src/index.ts` next to
+  the refresh cleanup job. A pass runs at startup and every 6 hours.
+- Checks every tenant whose `domain_status` is `verified`, `active` or
+  `degraded` and whose `domain_checked_at` is older than 6 hours (5-minute
+  slack), using the same `runDomainChecks` as `POST /dashboard/domain/verify`
+  (CNAME, TXT, and the hardened `executeSecureProbe` with the connect-time
+  lookup). Success means all three checks pass.
+- State machine, counted in `tenants.domain_check_failures` (migration
+  `0010_domain_recheck.sql`):
+  - `active`: success resets the streak to 0; the second consecutive failure
+    sets `degraded`. `effectiveMode` then falls back to `body`, `hostUrl`
+    becomes null, and `transport_version` bumps. The tenant's choice
+    (`settings.tokenTransport`) is not changed.
+  - `degraded`: success restores `active` (version bumps); failures keep
+    counting.
+  - `verified`: success promotes to `active`; failures only count.
+  - A fully successful manual verify also resets the streak. Setting or
+    removing a domain resets it.
+- Each state change runs in a transaction that locks the tenant row
+  `FOR UPDATE`, applies the `verifyCustomDomain` domain-changed guard (domain
+  and verification token unchanged, otherwise nothing is written), and bumps
+  the version through `shouldBumpTransportVersion`. If `domain_checked_at`
+  changed while the checks ran (for example a manual verify succeeded), the
+  job's result is discarded as stale, so a late failure never downgrades a
+  freshly verified domain.
+- `verifyCustomDomain` now decides the final status from the locked row, not
+  from its pre-check snapshot, so a failing manual verify cannot write
+  `active` back over a domain the job degraded meanwhile.
+- Runs never overlap: an in-process flag plus a Postgres advisory lock
+  (`pg_try_advisory_lock(hashtext('sentinelauth.domain_recheck'))`), so other
+  API instances skip the pass.
+- Disabled entirely when `DEV_SKIP_DOMAIN_CHECKS=true`.
+
+#### `GET /internal/domain-allowed?domain=<hostname>` (edge only)
+- Mounted at `/internal`, outside `/api`: no `tenantContext`, no tenant CORS,
+  no API key. Meant to be the on-demand TLS `ask` URL of the edge proxy.
+- `200 { allowed: true, domain }` when a tenant owns the domain with status
+  `verified`, `active` or `degraded`; otherwise `404 DOMAIN_NOT_ALLOWED`.
+  The query value is lowercased and one trailing dot is removed.
+  `verified` is allowed because the edge needs a certificate before the HTTPS
+  probe that makes the domain `active` can pass. `degraded` keeps its
+  certificate while it recovers.
+- Requires `X-Edge-Secret` equal to `EDGE_SHARED_SECRET`, compared with
+  `crypto.timingSafeEqual` like `extractRequestHost`. Fails closed:
+  - `EDGE_SHARED_SECRET` unset: `503 EDGE_SECRET_NOT_CONFIGURED`.
+  - Header missing or wrong: `401 EDGE_SECRET_INVALID`.
+
+#### Example: Caddy on-demand TLS (documentation only, not shipped)
+Caddy cannot add headers to its `ask` request, so the example asks a
+loopback-only site that forwards to the API with the shared secret. Not
+validated with a Caddy binary in this repository; check it with
+`caddy validate` before use.
+
+```caddyfile
+{
+	on_demand_tls {
+		# Caddy appends ?domain=<name>
+		ask http://127.0.0.1:9180/internal/domain-allowed
+	}
+}
+
+# Loopback-only shim that adds X-Edge-Secret to the ask request.
+http://127.0.0.1:9180 {
+	bind 127.0.0.1
+	handle /internal/domain-allowed {
+		reverse_proxy {$SENTINEL_API_UPSTREAM} {
+			header_up X-Edge-Secret {$EDGE_SHARED_SECRET}
+		}
+	}
+	respond 404
+}
+
+# Tenant custom domains (CNAME to EDGE_CNAME_TARGET).
+https:// {
+	tls {
+		on_demand
+	}
+
+	# Never expose edge-only routes through tenant domains.
+	respond /internal/* 404
+
+	reverse_proxy {$SENTINEL_API_UPSTREAM} {
+		# transportContext trusts X-Forwarded-Host only with a matching secret.
+		header_up X-Forwarded-Host {host}
+		header_up X-Edge-Secret {$EDGE_SHARED_SECRET}
+	}
+}
+```
+
+`SENTINEL_API_UPSTREAM` is the API address seen from the edge (for example
+`127.0.0.1:3000`). `EDGE_SHARED_SECRET` must match the API's value (at least
+32 characters).
+
 #### `POST /dashboard/keys/rotate`
 - **Middleware**: `dashboardAuth`
 - **Flow**: Generates new RSA 2048-bit keypair and new 32-byte API Secret Key -> Encrypts private key -> Updates tenant credentials in DB -> Revokes ALL active user sessions in `sessions` table (`isRevoked = true`) -> Logs `key_rotated` to `risk_logs` -> Returns new `publicKey` and `secretKey`.

@@ -434,6 +434,7 @@ export async function setCustomDomain(tenantId: string, rawDomain: string) {
           domainVerificationToken: verificationToken,
           domainVerifiedAt: null,
           domainCheckedAt: null,
+          domainCheckFailures: 0,
           ...(bump
             ? { transportVersion: sql`${tenants.transportVersion} + 1` }
             : {}),
@@ -471,6 +472,104 @@ export async function setCustomDomain(tenantId: string, rawDomain: string) {
   });
 }
 
+export interface DomainCheckOutcome {
+  checks: DomainCheckResult[];
+  cnameOk: boolean;
+  txtOk: boolean;
+  probeOk: boolean;
+}
+
+/**
+ * Runs the three Section 7.8 checks (CNAME, TXT, HTTPS health probe) for a
+ * domain. Shared by the dashboard verify endpoint and the background
+ * re-verification job so both use the same hardened probe
+ * (`executeSecureProbe` with the connect-time `safeProbeLookup`).
+ * Performs no database writes.
+ */
+export async function runDomainChecks(
+  domain: string,
+  verificationToken: string,
+  deps: DomainVerifyDeps = defaultDomainVerifyDeps
+): Promise<DomainCheckOutcome> {
+  const expectedCname = (
+    env.EDGE_CNAME_TARGET ?? "edge.sentinelauth.com"
+  ).toLowerCase();
+  const expectedTxt = `sentinel-verify=${verificationToken}`;
+
+  // 1. CNAME check
+  let cnameOk = false;
+  let cnameMessage: string;
+  try {
+    const cnames = await deps.resolveCname(domain);
+    cnameOk = cnames.some(
+      (c) => c.toLowerCase().replace(/\.$/, "") === expectedCname
+    );
+    cnameMessage = cnameOk
+      ? `CNAME points to ${expectedCname}.`
+      : `CNAME for ${domain} does not point to ${expectedCname}.`;
+  } catch {
+    cnameMessage = `No CNAME record found for ${domain}.`;
+  }
+
+  // 2. TXT check
+  let txtOk = false;
+  let txtMessage: string;
+  try {
+    const txtRecords = await deps.resolveTxt(`_sentinel-verify.${domain}`);
+    txtOk = txtRecords.some((chunks) => chunks.join("") === expectedTxt);
+    txtMessage = txtOk
+      ? "Verification TXT record matched."
+      : `TXT record at _sentinel-verify.${domain} does not match expected token.`;
+  } catch {
+    txtMessage = `No TXT record found at _sentinel-verify.${domain}.`;
+  }
+
+  // 3. Health probe check (with SSRF IP blocklist & 4 KB body cap)
+  let probeOk = false;
+  let probeMessage: string;
+  try {
+    const addresses = await deps.lookup(domain);
+    if (
+      addresses.length === 0 ||
+      addresses.some((a) => isDisallowedProbeAddress(a.address, a.family))
+    ) {
+      probeMessage = `Domain ${domain} resolved to a disallowed or private IP address.`;
+    } else {
+      const res = await deps.fetchProbe(`https://${domain}/health`);
+      if (res.status === 200) {
+        const body = (await res.json().catch(() => null)) as {
+          service?: unknown;
+        } | null;
+        if (body && body.service === "sentinelauth") {
+          probeOk = true;
+          probeMessage = `TLS and health probe succeeded for https://${domain}/health.`;
+        } else {
+          probeMessage = `Health endpoint at https://${domain}/health did not return service: "sentinelauth".`;
+        }
+      } else {
+        probeMessage = `Health endpoint at https://${domain}/health returned status ${res.status}.`;
+      }
+    }
+  } catch (err: unknown) {
+    if (err instanceof ProbeBlockedAddressError) {
+      probeMessage = `Domain ${domain} resolved to a disallowed or private IP address.`;
+    } else {
+      probeMessage = `Could not reach https://${domain}/health over HTTPS.`;
+    }
+  }
+
+  return {
+    checks: [
+      { name: "cname", ok: cnameOk, message: cnameMessage },
+      { name: "txt", ok: txtOk, message: txtMessage },
+      { name: "probe", ok: probeOk, message: probeMessage },
+    ],
+    cnameOk,
+    txtOk,
+    probeOk,
+  };
+}
+
 export async function verifyCustomDomain(
   tenantId: string,
   deps: DomainVerifyDeps = defaultDomainVerifyDeps
@@ -498,7 +597,12 @@ export async function verifyCustomDomain(
   const domain = tenant.customDomain;
   const now = new Date();
   let checks: DomainCheckResult[];
-  let nextStatus: DomainStatus = tenant.domainStatus;
+  // What the checks justify; null means "leave the status as it is".
+  // The final status is decided under the row lock (below) from the locked
+  // status, not from this pre-check snapshot, so a concurrent background
+  // re-verification that degraded the domain is never silently undone.
+  let proposedStatus: "active" | "verified" | null = null;
+  let allChecksOk = false;
 
   if (env.DEV_SKIP_DOMAIN_CHECKS && env.NODE_ENV !== "production") {
     checks = [
@@ -506,86 +610,22 @@ export async function verifyCustomDomain(
       { name: "txt", ok: true, message: "TXT check skipped in dev mode." },
       { name: "probe", ok: true, message: "Health probe skipped in dev mode." },
     ];
-    nextStatus = "active";
+    proposedStatus = "active";
+    allChecksOk = true;
   } else {
-    const expectedCname = (
-      env.EDGE_CNAME_TARGET ?? "edge.sentinelauth.com"
-    ).toLowerCase();
-    const expectedTxt = `sentinel-verify=${tenant.domainVerificationToken}`;
-
-    // 1. CNAME check
-    let cnameOk = false;
-    let cnameMessage: string;
-    try {
-      const cnames = await deps.resolveCname(domain);
-      cnameOk = cnames.some(
-        (c) => c.toLowerCase().replace(/\.$/, "") === expectedCname
-      );
-      cnameMessage = cnameOk
-        ? `CNAME points to ${expectedCname}.`
-        : `CNAME for ${domain} does not point to ${expectedCname}.`;
-    } catch {
-      cnameMessage = `No CNAME record found for ${domain}.`;
-    }
-
-    // 2. TXT check
-    let txtOk = false;
-    let txtMessage: string;
-    try {
-      const txtRecords = await deps.resolveTxt(`_sentinel-verify.${domain}`);
-      txtOk = txtRecords.some((chunks) => chunks.join("") === expectedTxt);
-      txtMessage = txtOk
-        ? "Verification TXT record matched."
-        : `TXT record at _sentinel-verify.${domain} does not match expected token.`;
-    } catch {
-      txtMessage = `No TXT record found at _sentinel-verify.${domain}.`;
-    }
-
-    // 3. Health probe check (with SSRF IP blocklist & 4 KB body cap)
-    let probeOk = false;
-    let probeMessage: string;
-    try {
-      const addresses = await deps.lookup(domain);
-      if (
-        addresses.length === 0 ||
-        addresses.some((a) => isDisallowedProbeAddress(a.address, a.family))
-      ) {
-        probeMessage = `Domain ${domain} resolved to a disallowed or private IP address.`;
-      } else {
-        const res = await deps.fetchProbe(`https://${domain}/health`);
-        if (res.status === 200) {
-          const body = (await res.json().catch(() => null)) as {
-            service?: unknown;
-          } | null;
-          if (body && body.service === "sentinelauth") {
-            probeOk = true;
-            probeMessage = `TLS and health probe succeeded for https://${domain}/health.`;
-          } else {
-            probeMessage = `Health endpoint at https://${domain}/health did not return service: "sentinelauth".`;
-          }
-        } else {
-          probeMessage = `Health endpoint at https://${domain}/health returned status ${res.status}.`;
-        }
-      }
-    } catch (err: unknown) {
-      if (err instanceof ProbeBlockedAddressError) {
-        probeMessage = `Domain ${domain} resolved to a disallowed or private IP address.`;
-      } else {
-        probeMessage = `Could not reach https://${domain}/health over HTTPS.`;
-      }
-    }
-
-    checks = [
-      { name: "cname", ok: cnameOk, message: cnameMessage },
-      { name: "txt", ok: txtOk, message: txtMessage },
-      { name: "probe", ok: probeOk, message: probeMessage },
-    ];
+    const outcome = await runDomainChecks(
+      domain,
+      tenant.domainVerificationToken,
+      deps
+    );
+    checks = outcome.checks;
+    const { cnameOk, txtOk, probeOk } = outcome;
 
     if (cnameOk && txtOk && probeOk) {
-      nextStatus = "active";
-    } else if (cnameOk && txtOk && tenant.domainStatus !== "active") {
-      // Never downgrade an already active domain.
-      nextStatus = "verified";
+      proposedStatus = "active";
+      allChecksOk = true;
+    } else if (cnameOk && txtOk) {
+      proposedStatus = "verified";
     }
   }
 
@@ -617,11 +657,12 @@ export async function verifyCustomDomain(
       );
     }
 
-    // Re-check active invariant under lock
+    // Decide under the lock. Never downgrade an already active domain.
     const finalStatus: DomainStatus =
-      locked.domainStatus === "active" && nextStatus !== "active"
-        ? "active"
-        : nextStatus;
+      proposedStatus === null ||
+      (locked.domainStatus === "active" && proposedStatus !== "active")
+        ? locked.domainStatus
+        : proposedStatus;
 
     const bump = shouldBumpTransportVersion(
       {
@@ -645,6 +686,9 @@ export async function verifyCustomDomain(
           finalStatus === "verified" || finalStatus === "active"
             ? locked.domainVerifiedAt ?? now
             : locked.domainVerifiedAt,
+        // A fully successful manual verification also clears the
+        // background re-verification failure streak (Section 7.10).
+        ...(allChecksOk ? { domainCheckFailures: 0 } : {}),
         ...(bump
           ? { transportVersion: sql`${tenants.transportVersion} + 1` }
           : {}),
@@ -711,6 +755,7 @@ export async function deleteCustomDomain(tenantId: string) {
         domainVerificationToken: null,
         domainVerifiedAt: null,
         domainCheckedAt: null,
+        domainCheckFailures: 0,
         ...(bump
           ? { transportVersion: sql`${tenants.transportVersion} + 1` }
           : {}),

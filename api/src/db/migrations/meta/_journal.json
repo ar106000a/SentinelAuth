@@ -71,6 +71,13 @@
       "when": 1797007165605,
       "tag": "0009_tenant_transport",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797165613573,
+      "tag": "0010_domain_recheck",
+      "breakpoints": true
     }
   ]
 }

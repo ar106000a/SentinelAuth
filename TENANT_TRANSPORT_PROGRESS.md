@@ -311,3 +311,94 @@ Branch: `feat/tenant-transport` (branched from `feature/p0-6-refresh-token-trans
   unauthorized/missing session state (13 failed assertions); SDK and React
   passed. This is consistent with the existing shared-database fixture
   interference observed in parallel API runs; the full serial API suite passed.
+
+---
+
+## Part A re-check and test isolation fix — 2026-12-13
+
+- Environment: `sentinelauth_postgres` and `sentinelauth_redis` were stopped
+  and were started with `docker start`. The leftover API (3000) and
+  reference-app (3002) dev servers were stopped. No `DEV_*` variables were set
+  in the shell or `.env`.
+- Before the fix: typecheck and lint passed (0 errors). The serial API suite
+  passed once (351/351) and failed once (346/351, `auth-cookie.test.ts`). The
+  API with `--file-parallelism` failed 1 of 8 runs the same way. Root
+  `pnpm test` passed 3/3, but the working tree contains an uncommitted
+  `fileParallelism: false` in `api/vitest.config.ts` (not from this session;
+  left in place), which hides parallel-only problems.
+- Root causes (not shared Redis, `runRefreshCleanup` or rate limits):
+  1. A live AI risk engine answers on `127.0.0.1:8000`. Only
+     `user-login.test.ts` mocked `getRiskScore`. The model's score is driven
+     by `hour_frequency_score` (logins at the current UTC hour / all logins):
+     cold start 0.5 gives ~0.001, but once a test user has logins in hour H
+     and the run crosses into H+1 the feature is 0 and the score is
+     0.79–0.97, above `riskThreshold` 0.7. Plain logins then return
+     `mfaRequired`. This explains the mfa-login sanity assertion and the
+     auth-body "unauthorized / missing session" failures seen earlier.
+  2. TOTP step boundary: the server verifies with otplib's default tolerance
+     0. auth-cookie's MFA-disable `afterAll` got `401 Invalid authentication
+     code!` at hh:mm:00.134 (code generated in the previous step), leaving
+     the user MFA-enrolled, so 5 later cookie tests got no `Set-Cookie`.
+  3. `seedTenant`/`seedUser` default emails used `Date.now()`, so two
+     parallel files seeding in the same millisecond violated
+     `tenants_admin_email_unique`.
+- Fix (commit `abf2788`, tests only): `setup.ts` mocks `getRiskScore` to the
+  fail-open neutral 0.5 (files that test risk-based MFA keep their own mock);
+  `tests/utils/totp.ts` waits out the last 3 s of a step before generating a
+  code; seed emails use `randomUUID()`.
+- After the fix: root `pnpm test` 3/3 green (API 351, SDK 178, React 39);
+  API with `--file-parallelism` 3/3 green.
+
+## Phase 6 — Re-verification job and edge ask endpoint (Section 7.10)
+
+### Changes
+- Migration `0010_domain_recheck.sql`: `tenants.domain_check_failures integer
+  not null default 0` (consecutive failed background checks).
+- `runDomainChecks()` extracted from `verifyCustomDomain` in
+  `domain.service.ts` (same CNAME/TXT/`executeSecureProbe` code, no writes).
+- `domain-recheck.service.ts`: `nextRecheckState` (pure), `recheckTenantDomain`,
+  `runDomainRecheck`, `startDomainRecheckJob` (startup + every 6 h, started in
+  `index.ts`).
+- `verifyCustomDomain` now decides the final status from the locked row
+  instead of its pre-check snapshot, and a fully successful verify resets the
+  failure streak. `setCustomDomain`/`deleteCustomDomain` reset it too.
+- `routes/internal.ts`: `GET /internal/domain-allowed`, mounted at
+  `/internal` outside `/api`.
+- Docs: API_IMPLEMENTATION_DETAILS.md sections for the job, the endpoint, and
+  a Caddyfile on-demand TLS example (docs only).
+- Tests: `domain-recheck.test.ts` (34).
+
+### Deviations
+- New column `domain_check_failures` (migration 0010); the spec's data model
+  has no failure counter.
+- `degraded` domains are rechecked too. The spec lists "verified and active",
+  but "success restores active" needs degraded domains to be checked.
+- Bug fix outside 7.10: a failing manual verify that read `active` before the
+  job degraded the domain used to write `active` back (stale snapshot). Found
+  while adding the job; covered by a test that fails on the old code.
+- Extra guards beyond the spec: a stale-result check (`domain_checked_at`
+  changed during the checks → discard), and a due filter (only domains
+  checked more than 6 h ago, 5 min slack) so restarts or several instances
+  cannot turn two quick runs into "two consecutive failures".
+
+### Assumptions / ambiguities
+- "Success" for the job = all three checks pass (the condition for `active`).
+- `verified` + all checks pass → promoted to `active` (what the verify
+  endpoint would do). `verified` failures are only counted: the spec defines
+  no downgrade target for verified, so none is applied.
+- The tenant's choice (`settings.tokenTransport`) is never changed by the job.
+  A cookie-choice tenant becomes effective body while degraded and returns to
+  cookie when restored.
+- `X-Edge-Secret` handling fails closed: `EDGE_SHARED_SECRET` unset →
+  `503 EDGE_SECRET_NOT_CONFIGURED` for every request; header missing or wrong
+  → `401 EDGE_SECRET_INVALID`. Unknown, missing or empty `domain` → 404.
+- Caddy cannot add headers to its `ask` request, so the documented example
+  routes the ask through a loopback-only Caddy site that adds
+  `X-Edge-Secret`. The Caddyfile was not validated with a Caddy binary.
+- The job processes due domains sequentially (each probe is bounded to 5 s).
+
+### Verification
+- `pnpm -r typecheck`: pass. `pnpm lint`: 0 errors (api 39 warnings,
+  unchanged).
+- API serial: 37 files, 385/385. Root `pnpm test` 3/3 green (API 385, SDK
+  178, React 39). API with `--file-parallelism` 2/2 green.

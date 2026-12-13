@@ -30,6 +30,8 @@ export const tenants = pgTable("tenants", {
   domainVerificationToken: text("domain_verification_token"),
   domainVerifiedAt: timestamp("domain_verified_at"),
   domainCheckedAt: timestamp("domain_checked_at"),
+  // Consecutive failed background re-verifications (Section 7.10).
+  domainCheckFailures: integer("domain_check_failures").notNull().default(0),
   transportVersion: integer("transport_version").notNull().default(1),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
