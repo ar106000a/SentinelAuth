@@ -12,3 +12,9 @@ AUDIT-v1.md
 repomix-output.xml
 P0-6-refresh-token-transport-plan.md
 .pnpm-store/
+
+# local demo sign-in details written by db:seed-demo
+.demo-credentials
+
+# deploy secrets
+deploy/.env

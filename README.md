@@ -155,35 +155,33 @@ SentinelAuth is a hosted platform — this repo isn't intended to be self-deploy
 
 ### Prerequisites
 
-- Node.js 22+, pnpm, Python 3.14+, Docker Desktop
+- Node.js 20+ (22 recommended), pnpm 10, Python 3.11+, Docker Desktop
 
-### Environment
+### Local setup (one command)
 
 ```bash
 git clone https://github.com/ar106000a/SentinelAuth.git
 cd SentinelAuth
-pnpm install
-cp .env.example .env   # fill in local secrets — see .env.example for what's required
+./scripts/setup-local.sh
 ```
 
-### Spin up the stack
+It creates `.env` with generated secrets, starts Postgres and Redis, installs
+and builds everything, migrates the database with row-level security, trains
+the AI model and creates demo accounts. **[VIVA.md](VIVA.md)** has the full
+walkthrough: starting the services, the console/Gmail email switch, a demo
+script and troubleshooting. Production: **[deploy/README.md](deploy/README.md)**
+(Docker + Caddy, any host).
+
+### Integrating SentinelAuth into an app
 
 ```bash
-# Postgres + Redis
-pnpm db:up
-
-# Apply migrations
-pnpm --filter @sentinelauth/api db:migrate
-
-# Core API
-pnpm --filter @sentinelauth/api dev
-
-# AI Engine
-cd ai && python -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-python model/train.py          # trains a model on synthetic data — required before first run
-uvicorn main:app --reload --port 8000
+npm install @sentinelauth/react   # React / Next.js
+npm install @sentinelauth/sdk     # any framework, Web Components
 ```
+
+See [packages/react/README.md](packages/react/README.md) and
+[sdk/README.md](sdk/README.md). [reference-app](reference-app) (Ledgerline) is a
+complete example.
 
 ### Run the test suite before opening a PR
 

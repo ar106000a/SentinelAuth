@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.2.0 — @sentinelauth/sdk and @sentinelauth/react
+
+### Added
+
+- `useAuth()` (`status`, `user`, `isSignedIn`, `signOut`, `getToken`),
+  `<SignedIn>`, `<SignedOut>` and `<RequireAuth>` in the React package.
+- `appearance` prop on the provider and every component, mapped to the
+  `--sentinel-*` CSS variables; components accept `className` and `style`.
+- SDK: `getUser()`, `isAuthenticated()`, `onAuthChange()`, the `auth-change`
+  event and `getValidAccessToken()` (refreshes shortly before expiry).
+- `SentinelAuthLoginFlow` `onForgotPassword`; logout button `label`.
+- The React bundle is marked `"use client"`, so Next.js server layouts can
+  render the provider directly.
+
+### Changed
+
+- The MFA step says where the code is: "we emailed you a code" or "open your
+  authenticator app" (the API now returns `mfaMethod`).
+- MFA setup starts on a "Set up authenticator app" button instead of an
+  empty QR code.
+- One-time-code inputs accept autofill and fast typing.
+- `@sentinelauth/types` is bundled into the SDK: one package to install.
+
 ## Unreleased
 
 ### Breaking changes
