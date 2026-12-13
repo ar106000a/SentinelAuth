@@ -1,6 +1,8 @@
 {
   "name": "@sentinelauth/types",
   "version": "0.0.1",
+  "private": true,
+  "description": "Internal shared types. Bundled into @sentinelauth/sdk; not published.",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "scripts": {
