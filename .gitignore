@@ -18,3 +18,9 @@ P0-6-refresh-token-transport-plan.md
 
 # deploy secrets
 deploy/.env
+
+# Scratch patches and OS / local tool files
+*.diff
+*.patch
+.DS_Store
+.claude/launch.json
