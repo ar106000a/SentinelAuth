@@ -25,6 +25,30 @@
 
 ## Unreleased
 
+### Added
+
+- Per-tenant refresh-token transport: body mode by default, HttpOnly cookie
+  mode on a verified custom domain. Custom-domain claim, TXT/CNAME/HTTPS
+  verification, a 6-hour recheck job and `GET /internal/domain-allowed` for
+  the edge proxy's on-demand TLS.
+- Risk model `xgboost-v2`: 12 input fields, 9 monotonic features (adds recent
+  failed attempts, dormancy and login history), trained on 60,000 overlapping
+  synthetic samples. Hour familiarity is now relative to the user's busiest
+  hour and blended toward 0.5 for new users.
+- Complete risk logs: every scored event records `score_source`,
+  `model_version` and `risk_threshold`; MFA-completed sign-ins write a scored
+  `login_success`; `login_failed` carries a reason; `logout`,
+  `user_registered`, `email_verified`, `settings_updated` and
+  `refresh_token_reuse_detected` are recorded.
+- Dashboard audit-log filters (event types, user, IP prefix, minimum risk, MFA,
+  dates) with expandable entry details, `GET /dashboard/audit-logs/event-types`,
+  and a 7/30/90-day overview backed by `GET /dashboard/analytics/overview`.
+- Docker images for the API, AI engine, dashboard and reference app, a
+  full-stack compose file and a production stack behind Caddy.
+- CI covers every package: lint, API tests on PostgreSQL 15 and Redis 7, type
+  check of all packages, SDK and React tests, dashboard and reference-app
+  builds, and AI tests against a freshly trained model.
+
 ### Breaking changes
 
 - Removed the client-selected `tokenTransport` option from the SDK and the
@@ -47,3 +71,8 @@
   forward migration requests.
 - Prevented late cross-tab refresh messages from restoring an obsolete token
   to shared storage.
+- MFA fallback codes sent by email at login now come from `crypto.randomInt`
+  instead of `Math.random`.
+- `<sentinel-auth-mfa-disable>` recognises the API's "Invalid Password!"
+  message, so a wrong password marks the password field instead of clearing
+  the code boxes.

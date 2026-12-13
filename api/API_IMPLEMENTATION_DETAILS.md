@@ -650,8 +650,17 @@ https:// {
 
 #### `GET /dashboard/audit-logs`
 - **Middleware**: `dashboardAuth`
-- **Query Params**: `eventType`, `fromDate` (ISO), `toDate` (ISO), `page` (default 1), `limit` (default 20).
-- **Flow**: Queries `risk_logs` joined with `users` on `userId` filtered by `tenantId`. Returns paginated list with total page count.
+- **Query Params**: `eventType` (comma-separated list, each matching `^[a-z][a-z0-9_]{0,63}$`; unknown well-formed types return an empty page), `user` (email substring), `ip` (prefix), `minRisk` (0..1), `mfa` (`true`/`false`), `fromDate` (ISO), `toDate` (ISO), `page` (default 1), `limit` (1..100, default 20).
+- **Flow**: Queries `risk_logs` left-joined with `users` on `userId`, filtered by `tenantId` and the filters above (LIKE input is escaped). Returns `{ entries, total, page, limit, totalPages }`. Scored entries carry `features.score_source` (`model` or `fallback`), `features.model_version` and `features.risk_threshold`; `login_failed` carries `features.reason`; MFA-completed `login_success` carries `features.completed_via = "mfa"`.
+
+#### `GET /dashboard/audit-logs/event-types`
+- **Middleware**: `dashboardAuth`
+- **Flow**: Returns the event types present in the tenant's `risk_logs` with their counts (feeds the dashboard's grouped event select).
+
+#### `GET /dashboard/analytics/overview`
+- **Middleware**: `dashboardAuth`
+- **Query Params**: `days` (1..365, default 30).
+- **Flow**: Returns totals (attempts, successes, failures, MFA challenges and outcomes, average risk, active and new users, security alerts, fallback scores), daily and hourly series, ten risk bands of width 0.1 with the tenant threshold, risk-signal frequencies, MFA and failure reasons, and the most targeted accounts. A sign-in attempt is a `login_failed`, an `mfa_triggered`, or a direct `login_success` (`mfa_triggered = false`).
 
 #### `GET /dashboard/users`
 - **Middleware**: `dashboardAuth`
