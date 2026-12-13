@@ -8,7 +8,8 @@
  * http://api:3000 inside Docker. Set API_INTERNAL_URL for that; it falls
  * back to the public URL.
  */
-const PUBLIC_API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3000";
+const PUBLIC_API_URL =
+  process.env.NEXT_PUBLIC_API_URL || "http://localhost:3000";
 
 export const API_URL: string =
   typeof window === "undefined"

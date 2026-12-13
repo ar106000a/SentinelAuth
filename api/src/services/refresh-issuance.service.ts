@@ -79,7 +79,9 @@ export async function issueInitialRefreshToken(
 
   const now = Date.now();
   const idleExpiresAt = new Date(now + parseTtlMs(env.REFRESH_IDLE_TTL));
-  const absoluteExpiresAt = new Date(now + parseTtlMs(env.REFRESH_ABSOLUTE_TTL));
+  const absoluteExpiresAt = new Date(
+    now + parseTtlMs(env.REFRESH_ABSOLUTE_TTL)
+  );
 
   const remainingSeconds = Math.max(
     1,
@@ -182,7 +184,10 @@ export async function rotateRefreshToken(
 
   // 5. Unknown token (including legacy tokens without a history row) — reject silently.
   if (historyRows.rows.length === 0) {
-    throw new AuthenticationError("Invalid refresh token", "REFRESH_TOKEN_INVALID");
+    throw new AuthenticationError(
+      "Invalid refresh token",
+      "REFRESH_TOKEN_INVALID"
+    );
   }
 
   const historyRow = historyRows.rows[0];
@@ -213,12 +218,21 @@ export async function rotateRefreshToken(
 
   // 3a. Revoked session.
   if (session.is_revoked) {
-    throw new AuthenticationError("Session has been revoked", "REFRESH_TOKEN_INVALID");
+    throw new AuthenticationError(
+      "Session has been revoked",
+      "REFRESH_TOKEN_INVALID"
+    );
   }
 
   // 3b. NULL expiries — legacy session without family expiries.
-  if (!session.refresh_idle_expires_at || !session.refresh_absolute_expires_at) {
-    throw new AuthenticationError("Invalid refresh token", "REFRESH_TOKEN_INVALID");
+  if (
+    !session.refresh_idle_expires_at ||
+    !session.refresh_absolute_expires_at
+  ) {
+    throw new AuthenticationError(
+      "Invalid refresh token",
+      "REFRESH_TOKEN_INVALID"
+    );
   }
 
   const now = new Date();
@@ -231,7 +245,10 @@ export async function rotateRefreshToken(
       [sessionId, tenantId]
     );
     await client.query("COMMIT");
-    throw new AuthenticationError("Refresh token family has expired", "REFRESH_TOKEN_INVALID");
+    throw new AuthenticationError(
+      "Refresh token family has expired",
+      "REFRESH_TOKEN_INVALID"
+    );
   }
 
   // 3d. Idle expiry.
@@ -258,7 +275,10 @@ export async function rotateRefreshToken(
       // Grace replay — return stored successor without rotating.
       if (!historyRow.successor_ciphertext) {
         // Should never happen in production; successor was already nulled = grace expired server-side.
-        throw new AuthenticationError("Grace window has passed", "REFRESH_TOKEN_INVALID");
+        throw new AuthenticationError(
+          "Grace window has passed",
+          "REFRESH_TOKEN_INVALID"
+        );
       }
       const successorToken = decryptSuccessor(historyRow.successor_ciphertext);
       return {
@@ -293,13 +313,21 @@ export async function rotateRefreshToken(
   }
 
   // Lazily clean up expired successors on read for this session.
-  await nullExpiredSuccessors(client, sessionId, env.REFRESH_GRACE_SECONDS).catch(() => {});
+  await nullExpiredSuccessors(
+    client,
+    sessionId,
+    env.REFRESH_GRACE_SECONDS
+  ).catch(() => {});
 
   // 4a. Unconsumed token — rotate.
   const userId = session.user_id;
   const remainingSeconds = Math.max(
     1,
-    Math.floor((new Date(session.refresh_absolute_expires_at).getTime() - now.getTime()) / 1000)
+    Math.floor(
+      (new Date(session.refresh_absolute_expires_at).getTime() -
+        now.getTime()) /
+        1000
+    )
   );
   const jwtExpirySec = Math.min(
     parseTtlMs(env.JWT_REFRESH_EXPIRY) / 1000,
@@ -441,4 +469,3 @@ export async function nullExpiredSuccessors(
     [sessionId, graceSeconds.toString()]
   );
 }
-

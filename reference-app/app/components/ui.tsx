@@ -1,7 +1,15 @@
 import type { ReactNode } from "react";
 import type { InvoiceStatus } from "../lib/store";
 
-export function PageHeader({ title, subtitle, action }: { title: string; subtitle?: string; action?: ReactNode }) {
+export function PageHeader({
+  title,
+  subtitle,
+  action,
+}: {
+  title: string;
+  subtitle?: string;
+  action?: ReactNode;
+}) {
   return (
     <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
       <div>
@@ -13,8 +21,18 @@ export function PageHeader({ title, subtitle, action }: { title: string; subtitl
   );
 }
 
-export function Card({ children, className = "" }: { children: ReactNode; className?: string }) {
-  return <section className={`rounded-xl border border-line bg-white ${className}`}>{children}</section>;
+export function Card({
+  children,
+  className = "",
+}: {
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <section className={`rounded-xl border border-line bg-white ${className}`}>
+      {children}
+    </section>
+  );
 }
 
 const statusStyles: Record<InvoiceStatus, string> = {
@@ -26,7 +44,11 @@ const statusStyles: Record<InvoiceStatus, string> = {
 
 export function StatusBadge({ status }: { status: InvoiceStatus }) {
   return (
-    <span className={`rounded-full px-2 py-0.5 text-xs font-medium capitalize ${statusStyles[status]}`}>{status}</span>
+    <span
+      className={`rounded-full px-2 py-0.5 text-xs font-medium capitalize ${statusStyles[status]}`}
+    >
+      {status}
+    </span>
   );
 }
 

@@ -38,7 +38,12 @@ export type {
   RefreshResponse,
   TransportWire,
 } from "@sentinelauth/types";
-export type { SentinelAuthConfig, StorageAdapter, TransportState, SentinelAuthUser };
+export type {
+  SentinelAuthConfig,
+  StorageAdapter,
+  TransportState,
+  SentinelAuthUser,
+};
 
 /** Detail of the `auth-change` event and argument of `onAuthChange` listeners. */
 export interface AuthChangeDetail {
@@ -157,7 +162,8 @@ export class SentinelAuth extends EventTarget {
    * Returns an unsubscribe function.
    */
   onAuthChange(listener: (detail: AuthChangeDetail) => void): () => void {
-    const handler = (e: Event) => listener((e as CustomEvent<AuthChangeDetail>).detail);
+    const handler = (e: Event) =>
+      listener((e as CustomEvent<AuthChangeDetail>).detail);
     this.addEventListener("auth-change", handler);
     return () => this.removeEventListener("auth-change", handler);
   }

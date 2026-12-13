@@ -11,8 +11,10 @@ export async function withTenant<T>(
   tenantId: string,
   callback: (client: PoolClient) => Promise<T>
 ): Promise<T> {
-  if(!tenantId){
-   throw new ValidationError("Tenant id not present in the withTenant() call.")
+  if (!tenantId) {
+    throw new ValidationError(
+      "Tenant id not present in the withTenant() call."
+    );
   }
   const client = await pool.connect();
 

@@ -112,11 +112,9 @@ describe("sentinel-auth-register-flow", () => {
   it("dispatches sentinel-register-complete after successful verification", async () => {
     const sdk = createMockSdk({
       register: vi.fn().mockResolvedValue({ message: "check your email" }),
-      verifyEmail: vi
-        .fn()
-        .mockResolvedValue({
-          message: "Email verified successfully. You may now log in.",
-        }),
+      verifyEmail: vi.fn().mockResolvedValue({
+        message: "Email verified successfully. You may now log in.",
+      }),
     });
 
     const el = document.createElement("sentinel-auth-register-flow") as any;

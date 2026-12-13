@@ -17,7 +17,10 @@ const CLEANUP_INTERVAL_MS = 60 * 60 * 1000; // 1 hour
 
 let cleanupInterval: ReturnType<typeof setInterval> | null = null;
 
-export async function runRefreshCleanup(): Promise<{ deleted: number; nulled: number }> {
+export async function runRefreshCleanup(): Promise<{
+  deleted: number;
+  nulled: number;
+}> {
   const client = await adminPool.connect();
   let deleted = 0;
 
@@ -78,4 +81,3 @@ export function stopCleanupJob(): void {
     cleanupInterval = null;
   }
 }
-

@@ -188,9 +188,27 @@ export async function userForgotPassword(
   // Must run BEFORE DB lookup so timing is identical whether the user exists.
   if (!isRateLimitDisabled()) {
     const otpLimitResult = await limit([
-      otpLayer("otp-gen-min:password-reset", tenantId, normalizedEmail, 1, 1 / 60),
-      otpLayer("otp-gen-hour:password-reset", tenantId, normalizedEmail, 5, 5 / 3600),
-      otpLayer("otp-gen-day:password-reset", tenantId, normalizedEmail, 10, 10 / 86400),
+      otpLayer(
+        "otp-gen-min:password-reset",
+        tenantId,
+        normalizedEmail,
+        1,
+        1 / 60
+      ),
+      otpLayer(
+        "otp-gen-hour:password-reset",
+        tenantId,
+        normalizedEmail,
+        5,
+        5 / 3600
+      ),
+      otpLayer(
+        "otp-gen-day:password-reset",
+        tenantId,
+        normalizedEmail,
+        10,
+        10 / 86400
+      ),
     ]);
 
     if (!otpLimitResult.allowed) {
@@ -215,7 +233,10 @@ export async function userForgotPassword(
       .select({ id: schema.users.id, isVerified: schema.users.isVerified })
       .from(schema.users)
       .where(
-        and(eq(schema.users.tenantId, tenantId), eq(schema.users.email, normalizedEmail))
+        and(
+          eq(schema.users.tenantId, tenantId),
+          eq(schema.users.email, normalizedEmail)
+        )
       )
       .limit(1);
 

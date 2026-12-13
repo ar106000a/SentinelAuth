@@ -4,18 +4,18 @@ Ledgerline is a small, fictional invoicing app for freelancers and studios. It s
 what a real product looks like with SentinelAuth handling every part of
 authentication, styled to match the product's own brand.
 
-| Route | What it shows |
-| --- | --- |
-| `/` | Marketing site. The header switches to "Open dashboard" when a session is restored. |
-| `/register` | `<SentinelAuthRegisterFlow>`: sign-up and the emailed one-time code |
-| `/login` | `<SentinelAuthLoginFlow>`: sign-in, plus the 2FA challenge when the user has it on |
-| `/forgot-password` | `<SentinelAuthPasswordResetFlow>` |
-| `/dashboard` | Signed-in app: overview, invoices, clients |
+| Route                 | What it shows                                                                                  |
+| --------------------- | ---------------------------------------------------------------------------------------------- |
+| `/`                   | Marketing site. The header switches to "Open dashboard" when a session is restored.            |
+| `/register`           | `<SentinelAuthRegisterFlow>`: sign-up and the emailed one-time code                            |
+| `/login`              | `<SentinelAuthLoginFlow>`: sign-in, plus the 2FA challenge when the user has it on             |
+| `/forgot-password`    | `<SentinelAuthPasswordResetFlow>`                                                              |
+| `/dashboard`          | Signed-in app: overview, invoices, clients                                                     |
 | `/dashboard/settings` | `<SentinelAuthMfaSetup>`, `<SentinelAuthMfaDisable>`, live session and token-transport details |
 
 ## Running it
 
-1. Run the stack and create demo accounts: see [VIVA.md](../VIVA.md)
+1. Run the stack and create demo accounts: see [docs/viva.md](../docs/viva.md)
    (`./scripts/setup-local.sh` writes this app's `.env.local` for you).
 2. Or configure it by hand: copy `.env.example` to `.env.local` and set
 

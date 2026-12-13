@@ -209,8 +209,14 @@ export interface MfaVerifyOutput {
 export async function verifyMfaChallenge(
   input: MfaVerifyInput
 ): Promise<MfaVerifyOutput> {
-  const { tenantId, sessionChallenge, code, ipAddress, userAgent, fingerprint } =
-    input;
+  const {
+    tenantId,
+    sessionChallenge,
+    code,
+    ipAddress,
+    userAgent,
+    fingerprint,
+  } = input;
 
   const [tenant] = await schema.adminDb
     .select({ privateKeyEncrypted: tenants.privateKeyEncrypted })
@@ -412,7 +418,9 @@ export async function verifyMfaChallenge(
       userAgent: userAgent ?? null,
       fingerprint: fingerprint ?? null,
     };
-    await tenantDb.insert(riskLogs).values({ ...requestMeta, eventType: "mfa_success" });
+    await tenantDb
+      .insert(riskLogs)
+      .values({ ...requestMeta, eventType: "mfa_success" });
     await tenantDb.insert(riskLogs).values({
       ...requestMeta,
       eventType: "login_success",

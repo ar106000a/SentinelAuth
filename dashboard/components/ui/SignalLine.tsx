@@ -16,7 +16,11 @@ export interface SignalLineProps {
 export function SignalLine({ loading = false, className }: SignalLineProps) {
   return (
     <div
-      className={cn("gradient-signal h-[2px] w-full", loading && "animate-signal-sweep bg-[length:200%_100%]", className)}
+      className={cn(
+        "gradient-signal h-[2px] w-full",
+        loading && "animate-signal-sweep bg-[length:200%_100%]",
+        className
+      )}
       role={loading ? "progressbar" : undefined}
       aria-label={loading ? "Loading" : undefined}
     />

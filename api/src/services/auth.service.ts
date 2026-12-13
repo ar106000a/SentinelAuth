@@ -256,17 +256,28 @@ export async function loginUser(input: LoginInput): Promise<LoginOutput> {
       velocityAnomaly: hasVelocityAnomaly,
       recentFailedAttempts: Number(failedRecent),
       daysSinceLastLogin: previousLoginAt
-        ? Math.max(0, (now.getTime() - new Date(previousLoginAt).getTime()) / 86_400_000)
+        ? Math.max(
+            0,
+            (now.getTime() - new Date(previousLoginAt).getTime()) / 86_400_000
+          )
         : null,
     });
 
     const failOpen = (tenant.settings?.failOpen as boolean) ?? true;
     // Recorded with every scored event so the dashboard can tell a real
     // model score from the fallback used while the AI engine is down.
-    let scoreOutcome: RiskScoreOutcome = { source: "model", modelVersion: null };
-    const riskScore = await getRiskScore(featureVector, failOpen, traceId, (o) => {
-      scoreOutcome = o;
-    });
+    let scoreOutcome: RiskScoreOutcome = {
+      source: "model",
+      modelVersion: null,
+    };
+    const riskScore = await getRiskScore(
+      featureVector,
+      failOpen,
+      traceId,
+      (o) => {
+        scoreOutcome = o;
+      }
+    );
     const scoreMeta = {
       score_source: scoreOutcome.source,
       model_version: scoreOutcome.modelVersion,
@@ -639,6 +650,8 @@ export async function logFailedLogin(
     ipAddress,
     userAgent,
     fingerprint,
-    features: reason ? ({ reason } as unknown as Record<string, unknown>) : null,
+    features: reason
+      ? ({ reason } as unknown as Record<string, unknown>)
+      : null,
   });
 }

@@ -133,14 +133,15 @@ export class SentinelAuthMfaSetupElement extends HTMLElementBase {
 
     this.startBtn.addEventListener("click", () => void this.start());
     this.continueBtn.addEventListener("click", () => this.showStep("confirm"));
-    this.otpEl.addEventListener("sentinel-otp-submit", this.handleConfirm as EventListener);
+    this.otpEl.addEventListener(
+      "sentinel-otp-submit",
+      this.handleConfirm as EventListener
+    );
   }
 
   setSdk(sdk: SentinelAuth) {
     this.sdk = sdk;
   }
-
- 
 
   /**
    * Triggers setupMfa() and populates the QR code + secret.
@@ -153,7 +154,8 @@ export class SentinelAuthMfaSetupElement extends HTMLElementBase {
     this.errorEl.textContent = "";
     const accessToken = await this.sdk?.getValidAccessToken();
     if (!this.sdk || !accessToken) {
-      this.errorEl.textContent = "Please sign in again to set up two-factor authentication.";
+      this.errorEl.textContent =
+        "Please sign in again to set up two-factor authentication.";
       return;
     }
 
@@ -164,7 +166,8 @@ export class SentinelAuthMfaSetupElement extends HTMLElementBase {
       this.secretEl.textContent = result.secret;
       this.showStep("qr");
     } catch (err) {
-      const message = err instanceof Error ? err.message : "Failed to start MFA setup";
+      const message =
+        err instanceof Error ? err.message : "Failed to start MFA setup";
       this.errorEl.textContent = message;
     } finally {
       this.startBtn.disabled = false;
@@ -172,7 +175,7 @@ export class SentinelAuthMfaSetupElement extends HTMLElementBase {
   }
 
   private handleConfirm = async (e: Event) => {
-    const {code} = (e as CustomEvent<{ code: string }>).detail;
+    const { code } = (e as CustomEvent<{ code: string }>).detail;
     this.errorEl.textContent = "";
     const accessToken = await this.sdk?.getValidAccessToken();
 
@@ -182,7 +185,6 @@ export class SentinelAuthMfaSetupElement extends HTMLElementBase {
     }
 
     try {
-
       await this.sdk.enableMfa(accessToken, code);
 
       this.dispatchEvent(
@@ -205,7 +207,9 @@ export class SentinelAuthMfaSetupElement extends HTMLElementBase {
     this.confirmStep.classList.toggle("active", step === "confirm");
 
     if (step === "confirm") {
-      const firstInput = this.otpEl.shadowRoot?.querySelector("input.digit") as HTMLInputElement | null;
+      const firstInput = this.otpEl.shadowRoot?.querySelector(
+        "input.digit"
+      ) as HTMLInputElement | null;
       firstInput?.focus();
     }
   }

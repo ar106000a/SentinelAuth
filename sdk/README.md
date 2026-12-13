@@ -33,7 +33,9 @@ tenant **API key**.
 
   const login = document.getElementById("login");
   login.setSdk(auth);
-  login.addEventListener("sentinel-auth-complete", () => location.assign("/app"));
+  login.addEventListener("sentinel-auth-complete", () =>
+    location.assign("/app")
+  );
 
   // Restores a previous session silently on page load.
   await auth.ready;
@@ -48,9 +50,9 @@ user has an authenticator app.
 ## Session helpers
 
 ```js
-await auth.ready;                    // startup restore finished
-auth.isAuthenticated();              // boolean
-auth.getUser();                      // { id, email, tenantId, isVerified, expiresAt } | null
+await auth.ready; // startup restore finished
+auth.isAuthenticated(); // boolean
+auth.getUser(); // { id, email, tenantId, isVerified, expiresAt } | null
 const token = await auth.getValidAccessToken(); // refreshes if about to expire; null if signed out
 
 const stop = auth.onAuthChange((user) => {
@@ -72,14 +74,14 @@ Events on the `auth` instance: `auth-change`, `session-expired`, `signed-out`,
 
 Every element needs `element.setSdk(auth)`. Events bubble and are composed.
 
-| Element | Purpose | Main events |
-|---|---|---|
-| `<sentinel-auth-flow>` | Sign-in with MFA step-up | `sentinel-auth-complete`, `sentinel-login-error`, `sentinel-forgot-password-requested` |
-| `<sentinel-auth-register-flow>` | Sign-up + email verification | `sentinel-register-complete`, `sentinel-register-error` |
-| `<sentinel-auth-password-reset-flow>` | Forgot / reset password | `sentinel-reset-password-success`, `sentinel-reset-password-error` |
-| `<sentinel-auth-mfa-setup>` | Turn on an authenticator app (QR code) | `sentinel-mfa-setup-complete` |
-| `<sentinel-auth-mfa-disable>` | Turn two-factor off | `sentinel-mfa-disable-complete`, `sentinel-mfa-disable-error` |
-| `<sentinel-auth-logout-button label="Sign out">` | Sign out | `sentinel-logout-complete`, `sentinel-logout-error` |
+| Element                                          | Purpose                                | Main events                                                                            |
+| ------------------------------------------------ | -------------------------------------- | -------------------------------------------------------------------------------------- |
+| `<sentinel-auth-flow>`                           | Sign-in with MFA step-up               | `sentinel-auth-complete`, `sentinel-login-error`, `sentinel-forgot-password-requested` |
+| `<sentinel-auth-register-flow>`                  | Sign-up + email verification           | `sentinel-register-complete`, `sentinel-register-error`                                |
+| `<sentinel-auth-password-reset-flow>`            | Forgot / reset password                | `sentinel-reset-password-success`, `sentinel-reset-password-error`                     |
+| `<sentinel-auth-mfa-setup>`                      | Turn on an authenticator app (QR code) | `sentinel-mfa-setup-complete`                                                          |
+| `<sentinel-auth-mfa-disable>`                    | Turn two-factor off                    | `sentinel-mfa-disable-complete`, `sentinel-mfa-disable-error`                          |
+| `<sentinel-auth-logout-button label="Sign out">` | Sign out                               | `sentinel-logout-complete`, `sentinel-logout-error`                                    |
 
 Lower-level pieces (`<sentinel-auth-login>`, `<sentinel-auth-otp>`,
 `<sentinel-auth-register>`, `<sentinel-auth-forgot-password>`,

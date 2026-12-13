@@ -30,10 +30,7 @@ export async function getLoginVolume(
   toDate?: Date,
   granularity: "hour" | "day" | "week" | "month" = "day"
 ): Promise<LoginVolumeResult> {
-  const conditions = [
-    eq(riskLogs.tenantId, tenantId),
-    LOGIN_ATTEMPT_CONDITION,
-  ];
+  const conditions = [eq(riskLogs.tenantId, tenantId), LOGIN_ATTEMPT_CONDITION];
 
   if (fromDate) conditions.push(gte(riskLogs.createdAt, fromDate));
   if (toDate) conditions.push(lte(riskLogs.createdAt, toDate));

@@ -43,4 +43,3 @@ export const refreshTokenHistory = pgTable(
 
 export type RefreshTokenHistory = typeof refreshTokenHistory.$inferSelect;
 export type NewRefreshTokenHistory = typeof refreshTokenHistory.$inferInsert;
-

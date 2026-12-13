@@ -1,6 +1,11 @@
 "use client";
 
-import { createContext, useContext, useTransition, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useTransition,
+  type ReactNode,
+} from "react";
 import { useRouter } from "next/navigation";
 
 interface NavigationContextValue {
@@ -29,7 +34,9 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <NavigationContext.Provider value={{ isPending, navigate }}>{children}</NavigationContext.Provider>
+    <NavigationContext.Provider value={{ isPending, navigate }}>
+      {children}
+    </NavigationContext.Provider>
   );
 }
 

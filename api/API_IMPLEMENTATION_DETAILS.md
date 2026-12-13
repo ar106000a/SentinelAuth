@@ -5,6 +5,7 @@ This document provides a comprehensive, low-level technical specification of the
 ---
 
 ## Table of Contents
+
 1. [Technology Stack & System Dependencies](#1-technology-stack--system-dependencies)
 2. [Environment Configuration & Validation (`src/config/env.ts`)](#2-environment-configuration--validation)
 3. [Database Architecture & Multi-Tenancy Strategy](#3-database-architecture--multi-tenancy-strategy)
@@ -63,30 +64,30 @@ Environment variables are loaded from the workspace root `.env` using `dotenv`. 
 
 ### Schema Specification:
 
-| Variable | Type / Format | Default Value | Description |
-| :--- | :--- | :--- | :--- |
-| `DATABASE_URL` | `z.url()` | *Required* | PostgreSQL connection string for superuser/admin pool (bypasses RLS). |
-| `DATABASE_APP_URL` | `z.url()` | *Required* | PostgreSQL connection string for application pool (enforces RLS). |
-| `REDIS_URL` | `z.url()` | *Required* | Connection string for Redis instance. |
-| `PORT` | `number` | `3000` | HTTP listening port for Hono server. |
-| `NODE_ENV` | `enum("development", "test", "production")` | `"development"` | Runtime execution environment. |
-| `JWT_ACCESS_EXPIRY` | `string` | `"15m"` | Expiry duration for RS256 user access JWTs. |
-| `JWT_REFRESH_EXPIRY` | `string` | `"7d"` | Expiry duration for HS256 refresh tokens. |
-| `MFA_OTP_EXPIRY_MINUTES` | `number` | `10` | Expiry duration for email OTP tokens. |
-| `ARGON2_MEMORY_COST` | `number` | `65536` (64 MB) | Argon2id memory cost parameter. |
-| `ARGON2_TIME_COST` | `number` | `3` | Argon2id iterations time cost parameter. |
-| `HIBP_TIMEOUT_MS` | `number` | `5000` | Axios timeout for Have I Been Pwned API calls. |
-| `GMAIL_CLIENT_ID` | `string` | `undefined` (Optional) | OAuth2 Client ID for Gmail API. |
-| `GMAIL_CLIENT_SECRET` | `string` | `undefined` (Optional) | OAuth2 Client Secret for Gmail API. |
-| `GMAIL_REFRESH_TOKEN` | `string` | `undefined` (Optional) | OAuth2 Refresh Token for Gmail API. |
-| `GMAIL_SENDER` | `email` | `undefined` (Optional) | Sender email address for outgoing emails. |
-| `MASTER_ENCRYPTION_KEY` | `string` (min 64 hex chars) | Hex string (or `0` * 64 in `test`) | 32-byte hex key used for AES-256-OCB master encryption of tenant RSA private keys and user MFA TOTP secrets. |
-| `JWT_ISSUER` | `string` | `"sentinelauth"` | JWT `iss` claim issuer identifier. |
-| `JWT_REFRESH_SECRET` | `string` (min 64 chars) | *Required* | HMAC secret used to sign HS256 refresh tokens. |
-| `COOKIE_SECRET` | `string` (min 64 chars) | *Required* | Secret key for signed cookie verification. |
-| `COOKIE_DOMAIN` | `string` | `"localhost"` | Cookie domain scope. |
-| `AI_ENGINE_URL` | `z.url()` | `"http://localhost:8000"` | Base URL of external Python AI Risk Inference microservice. |
-| `AI_ENGINE_TIMEOUT_MS` | `number` | `5000` | Axios timeout for AI risk inference request. |
+| Variable                 | Type / Format                               | Default Value                       | Description                                                                                                  |
+| :----------------------- | :------------------------------------------ | :---------------------------------- | :----------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`           | `z.url()`                                   | _Required_                          | PostgreSQL connection string for superuser/admin pool (bypasses RLS).                                        |
+| `DATABASE_APP_URL`       | `z.url()`                                   | _Required_                          | PostgreSQL connection string for application pool (enforces RLS).                                            |
+| `REDIS_URL`              | `z.url()`                                   | _Required_                          | Connection string for Redis instance.                                                                        |
+| `PORT`                   | `number`                                    | `3000`                              | HTTP listening port for Hono server.                                                                         |
+| `NODE_ENV`               | `enum("development", "test", "production")` | `"development"`                     | Runtime execution environment.                                                                               |
+| `JWT_ACCESS_EXPIRY`      | `string`                                    | `"15m"`                             | Expiry duration for RS256 user access JWTs.                                                                  |
+| `JWT_REFRESH_EXPIRY`     | `string`                                    | `"7d"`                              | Expiry duration for HS256 refresh tokens.                                                                    |
+| `MFA_OTP_EXPIRY_MINUTES` | `number`                                    | `10`                                | Expiry duration for email OTP tokens.                                                                        |
+| `ARGON2_MEMORY_COST`     | `number`                                    | `65536` (64 MB)                     | Argon2id memory cost parameter.                                                                              |
+| `ARGON2_TIME_COST`       | `number`                                    | `3`                                 | Argon2id iterations time cost parameter.                                                                     |
+| `HIBP_TIMEOUT_MS`        | `number`                                    | `5000`                              | Axios timeout for Have I Been Pwned API calls.                                                               |
+| `GMAIL_CLIENT_ID`        | `string`                                    | `undefined` (Optional)              | OAuth2 Client ID for Gmail API.                                                                              |
+| `GMAIL_CLIENT_SECRET`    | `string`                                    | `undefined` (Optional)              | OAuth2 Client Secret for Gmail API.                                                                          |
+| `GMAIL_REFRESH_TOKEN`    | `string`                                    | `undefined` (Optional)              | OAuth2 Refresh Token for Gmail API.                                                                          |
+| `GMAIL_SENDER`           | `email`                                     | `undefined` (Optional)              | Sender email address for outgoing emails.                                                                    |
+| `MASTER_ENCRYPTION_KEY`  | `string` (min 64 hex chars)                 | Hex string (or `0` \* 64 in `test`) | 32-byte hex key used for AES-256-OCB master encryption of tenant RSA private keys and user MFA TOTP secrets. |
+| `JWT_ISSUER`             | `string`                                    | `"sentinelauth"`                    | JWT `iss` claim issuer identifier.                                                                           |
+| `JWT_REFRESH_SECRET`     | `string` (min 64 chars)                     | _Required_                          | HMAC secret used to sign HS256 refresh tokens.                                                               |
+| `COOKIE_SECRET`          | `string` (min 64 chars)                     | _Required_                          | Secret key for signed cookie verification.                                                                   |
+| `COOKIE_DOMAIN`          | `string`                                    | `"localhost"`                       | Cookie domain scope.                                                                                         |
+| `AI_ENGINE_URL`          | `z.url()`                                   | `"http://localhost:8000"`           | Base URL of external Python AI Risk Inference microservice.                                                  |
+| `AI_ENGINE_TIMEOUT_MS`   | `number`                                    | `5000`                              | Axios timeout for AI risk inference request.                                                                 |
 
 ---
 
@@ -113,9 +114,11 @@ Multi-tenancy isolation is enforced at the database layer via PostgreSQL RLS pol
 export async function withTenant<T>(
   tenantId: string,
   callback: (client: PoolClient) => Promise<T>
-): Promise<T>
+): Promise<T>;
 ```
+
 **Execution Lifecycle**:
+
 1. Checks out a client connection from `pool`.
 2. Issues `BEGIN` to start a PostgreSQL transaction.
 3. Executes `SELECT set_config('app.current_tenant', $1, true)` with `tenantId`. The `true` parameter sets `is_local = true`, scoping the configuration variable strictly to the duration of the current transaction. This prevents session context bleeding when the connection returns to the connection pool.
@@ -127,7 +130,9 @@ export async function withTenant<T>(
 ### Entity Schemas (`src/db/schema/`)
 
 #### 1. `tenants` (`src/db/schema/tenants.ts`)
+
 Stores tenant (organization/application owner) accounts.
+
 - `id` (`uuid`, Primary Key, `defaultRandom()`)
 - `name` (`text`, Not Null)
 - `adminEmail` (`text`, Not Null, Unique)
@@ -141,7 +146,9 @@ Stores tenant (organization/application owner) accounts.
 - `updatedAt` (`timestamp`, defaultNow())
 
 #### 2. `users` (`src/db/schema/users.ts`)
+
 Stores end-user accounts created under specific tenants.
+
 - `id` (`uuid`, Primary Key, `defaultRandom()`)
 - `tenantId` (`uuid`, Foreign Key -> `tenants.id`, `ON DELETE CASCADE`)
 - `email` (`text`, Not Null)
@@ -158,7 +165,9 @@ Stores end-user accounts created under specific tenants.
 - `updatedAt` (`timestamp`, defaultNow())
 
 #### 3. `sessions` (`src/db/schema/sessions.ts`)
+
 Active user JWT sessions.
+
 - `id` (`uuid`, Primary Key, `defaultRandom()`)
 - `tenantId` (`uuid`, Foreign Key -> `tenants.id`, `ON DELETE CASCADE`)
 - `userId` (`uuid`, Foreign Key -> `users.id`, `ON DELETE CASCADE`)
@@ -168,7 +177,9 @@ Active user JWT sessions.
 - `createdAt` (`timestamp`, defaultNow())
 
 #### 4. `tenant_sessions` (`src/db/schema/tenant-sessions.ts`)
+
 Active dashboard admin sessions.
+
 - `id` (`uuid`, Primary Key, `defaultRandom()`)
 - `tenantId` (`uuid`, Foreign Key -> `tenants.id`, `ON DELETE CASCADE`)
 - `tokenHash` (`text`, Not Null, Unique) — SHA-256 hash of the random 32-byte hex session token stored in cookie `dashboard_session`.
@@ -176,7 +187,9 @@ Active dashboard admin sessions.
 - `createdAt` (`timestamp`, defaultNow())
 
 #### 5. `device_fingerprints` (`src/db/schema/device-fingerprints.ts`)
+
 Registered user device fingerprints.
+
 - `id` (`uuid`, Primary Key, `defaultRandom()`)
 - `tenantId` (`uuid`, Foreign Key -> `tenants.id`, `ON DELETE CASCADE`)
 - `userId` (`uuid`, Foreign Key -> `users.id`, `ON DELETE CASCADE`)
@@ -185,7 +198,9 @@ Registered user device fingerprints.
 - `lastSeenAt` (`timestamp`, defaultNow())
 
 #### 6. `otp_tokens` (`src/db/schema/otp-tokens.ts`)
+
 One-time tokens for email verification, password resets, and MFA login challenges.
+
 - `id` (`uuid`, Primary Key, `defaultRandom()`)
 - `tenantId` (`uuid`, Foreign Key -> `tenants.id`, `ON DELETE CASCADE`)
 - `userId` (`uuid`, Foreign Key -> `users.id`, Nullable, `ON DELETE CASCADE`)
@@ -196,7 +211,9 @@ One-time tokens for email verification, password resets, and MFA login challenge
 - `createdAt` (`timestamp`, defaultNow())
 
 #### 7. `risk_logs` (`src/db/schema/risk-logs.ts`)
+
 Security audit log and risk telemetry repository.
+
 - `id` (`uuid`, Primary Key, `defaultRandom()`)
 - `tenantId` (`uuid`, Foreign Key -> `tenants.id`, `ON DELETE CASCADE`)
 - `userId` (`uuid`, Foreign Key -> `users.id`, Nullable, `ON DELETE SET NULL`) — Set to NULL on GDPR delete.
@@ -216,18 +233,22 @@ Security audit log and risk telemetry repository.
 ## 4. Cryptographic Architecture
 
 ### Password Hashing (Argon2id)
+
 Passwords for both tenant admins and end-users are hashed using Argon2id (`argon2.argon2id`):
+
 ```typescript
 argon2.hash(password, {
   type: argon2.argon2id,
   memoryCost: env.ARGON2_MEMORY_COST, // Default 65536 KB (64MB)
-  timeCost: env.ARGON2_TIME_COST,     // Default 3 iterations
+  timeCost: env.ARGON2_TIME_COST, // Default 3 iterations
   parallelism: 1,
 });
 ```
 
 ### RSA Keypair Generation & Master Key Encryption (AES-256-OCB)
-During tenant verification or key rotation, a 2048-bit RSA keypair is generated via `node-forge` (`e = 0x10001`). 
+
+During tenant verification or key rotation, a 2048-bit RSA keypair is generated via `node-forge` (`e = 0x10001`).
+
 - The **Public Key** is stored unencrypted in PEM format in `tenants.publicKey`.
 - The **Private Key** is encrypted before DB storage using AES-256-OCB authenticated encryption (`crypto.createCipheriv("aes-256-ocb", key, iv, { authTagLength: 16 })`):
   - Key: Derived from `env.MASTER_ENCRYPTION_KEY` (32 bytes hex decoded).
@@ -273,7 +294,9 @@ During tenant verification or key rotation, a 2048-bit RSA keypair is generated 
    - Delivered to clients via HttpOnly cookie `sentinel_refresh`.
 
 ### Have I Been Pwned (HIBP) Password Integration
+
 Before any password registration or reset (for both tenant admins and end-users), the password is evaluated against Have I Been Pwned using k-Anonymity:
+
 1. Calculates SHA-1 hash of password (`createHash("sha1").update(password).digest("hex").toUpperCase()`).
 2. Splices hash: `prefix = sha1.slice(0, 5)`, `suffix = sha1.slice(5)`.
 3. Sends HTTP GET to `https://api.pwnedpasswords.com/range/${prefix}` with headers `Add-Padding: true` and `User-Agent: SentinelAuth-HIBP-Check`.
@@ -285,24 +308,28 @@ Before any password registration or reset (for both tenant admins and end-users)
 ## 5. Risk Analysis, Anomaly Detection & MFA Engine
 
 ### Feature Vector Assembly
+
 During end-user login, a 10-dimensional feature vector is compiled:
+
 ```typescript
 export interface LoginFeatureVector {
   ip_address: string;
   user_agent: string;
-  login_hour: number;             // UTC hour 0-23
-  fingerprint: string | null;     // Client-supplied device fingerprint string
-  hour_frequency_score: number;   // Fraction of user's past logins occurring at this UTC hour
-  geo_lat: number | null;         // Latitude from geoip-lite lookup
-  geo_lng: number | null;         // Longitude from geoip-lite lookup
-  geo_velocity_kmh: number;       // Calculated speed relative to previous login
-  is_new_device: number;          // 1 if device fingerprint unseen for user, else 0
-  velocity_anomaly: number;       // 1 if user accessed > 3 distinct IPs in 5 min, else 0
+  login_hour: number; // UTC hour 0-23
+  fingerprint: string | null; // Client-supplied device fingerprint string
+  hour_frequency_score: number; // Fraction of user's past logins occurring at this UTC hour
+  geo_lat: number | null; // Latitude from geoip-lite lookup
+  geo_lng: number | null; // Longitude from geoip-lite lookup
+  geo_velocity_kmh: number; // Calculated speed relative to previous login
+  is_new_device: number; // 1 if device fingerprint unseen for user, else 0
+  velocity_anomaly: number; // 1 if user accessed > 3 distinct IPs in 5 min, else 0
 }
 ```
 
 ### AI Risk Engine Interface & Fail-Open Strategy
+
 The assembled feature vector is transmitted via POST to `${env.AI_ENGINE_URL}/infer` with a timeout of `env.AI_ENGINE_TIMEOUT_MS` (default 5000ms).
+
 - **Returned Body**: `{ risk_score: number, model_version: string }`.
 - Score is clamped to range `[0.0, 1.0]`.
 - **Fail-Open / Fail-Closed Logic**: If the AI Engine request fails or times out:
@@ -310,6 +337,7 @@ The assembled feature vector is transmitted via POST to `${env.AI_ENGINE_URL}/in
   - If tenant setting `failOpen === false`: Returns maximum risk score `1.0` (triggering step-up MFA or blocking access).
 
 ### Geo Velocity & Impossible Travel Detection
+
 - Uses `geoip-lite` to resolve client IP to `(lat, lng)`.
 - Calculates distance between current location and `lastLoginLat`/`lastLoginLng` using the Haversine formula ($R = 6371\text{ km}$):
   $$\Delta\sigma = 2 \arcsin\left(\sqrt{\sin^2\left(\frac{\Delta\phi}{2}\right) + \cos(\phi_1)\cos(\phi_2)\sin^2\left(\frac{\Delta\lambda}{2}\right)}\right)$$
@@ -318,17 +346,20 @@ The assembled feature vector is transmitted via POST to `${env.AI_ENGINE_URL}/in
 - If $v > 900\text{ km/h}$ (commercial jet speed limit), an `impossible_travel_detected` risk log is inserted with feature diagnostics.
 
 ### Velocity Anomaly & Multi-IP Flagging (`src/lib/velocity-anomaly.ts`)
+
 - Maintains a Redis Sorted Set at key `velocity:{tenantId}:{userId}`.
 - Members: `ip`, Score: Unix timestamp.
 - Sliding Window: 300 seconds (5 minutes). Old entries outside window are pruned via `zremrangebyscore`.
 - If distinct IP count in 5 minutes (`zcard`) exceeds `3`, a forced MFA flag key `mfa_forced:{tenantId}:{userId}` is set in Redis with a 24-hour TTL (86400 seconds).
 
 ### Device Fingerprinting (`src/services/device-fingerprint.service.ts`)
+
 - Evaluates `(tenantId, userId, fingerprintHash)` against `device_fingerprints` table.
 - If existing: Updates `lastSeenAt` to current timestamp, returns `isNewDevice = false`.
 - If non-existing: Inserts new record, returns `isNewDevice = true`.
 
 ### Credential Stuffing Guard (`src/lib/credential-stuffing.ts`)
+
 - Evaluates client IP against Redis key `stuffing:{ip}` (Sorted Set).
 - Member: `${timestamp}:${email}`, Score: Unix timestamp.
 - Sliding Window: 600 seconds (10 minutes).
@@ -343,6 +374,7 @@ The assembled feature vector is transmitted via POST to `${env.AI_ENGINE_URL}/in
 Per-tenant and per-IP rate limiting is executed via an atomic Lua script executed in Redis (`ratelimit:{key}`).
 
 ### Lua Script Algorithm:
+
 ```lua
 local key = KEYS[1]
 local now = tonumber(ARGV[1])
@@ -380,6 +412,7 @@ return { allowed, math.floor(tokens), reset_in }
 ```
 
 ### Preset Configurations:
+
 - **`DEFAULT_RATE_LIMIT`**: Applied to `/api/*`. `maxTokens: 100`, `refillRate: 10/sec`, `windowSeconds: 60`.
 - **`AUTH_RATE_LIMIT`**: Applied to `/api/auth/*`. `maxTokens: 40`, `refillRate: 2/sec`, `windowSeconds: 60`.
 - Key structure: `${apiKey}:${ip}`.
@@ -451,6 +484,7 @@ Requests flow through middleware in the following order:
 ### Health Route
 
 #### `GET /health`
+
 - **Auth**: None.
 - **Handler**: Pings Redis (`redis.ping()`) and PostgreSQL (`SELECT 1`).
 - **Response** (`200 OK` or `503 Service Unavailable`):
@@ -470,18 +504,22 @@ Requests flow through middleware in the following order:
 ### Tenant Management Routes (`/tenants`)
 
 #### `POST /tenants/register`
+
 - **Body**: `{ name: string, adminEmail: string, password: string (min 12) }`
 - **Flow**: Validates body schema -> Checks HIBP database -> Checks if `adminEmail` exists -> Hashes password with Argon2id -> Inserts `tenants` record (`isVerified: false`) -> Generates 6-digit numeric OTP -> Inserts `otp_tokens` record -> Sends verification email via Gmail OAuth2 API.
 - **Response** (`201 Created`):
   ```json
   {
     "success": true,
-    "data": { "message": "Registration successful. Check your email for a verification code." },
+    "data": {
+      "message": "Registration successful. Check your email for a verification code."
+    },
     "timestamp": "..."
   }
   ```
 
 #### `POST /tenants/verify-email`
+
 - **Body**: `{ adminEmail: string, otp: string (6 digits) }`
 - **Flow**: Fetches unverified tenant -> Matches SHA-256 hash of OTP against `otp_tokens` -> Marks token `usedAt = NOW()` -> Generates 2048-bit RSA keypair -> Encrypts RSA private key via AES-256-OCB -> Generates 32-byte hex raw API Secret Key and SHA-256 hash -> Updates tenant (`isVerified: true`, `publicKey`, `secretKeyHash`, `privateKeyEncrypted`).
 - **Response** (`200 OK`):
@@ -499,10 +537,12 @@ Requests flow through middleware in the following order:
   ```
 
 #### `POST /tenants/forgot-password`
+
 - **Body**: `{ adminEmail: string }`
 - **Flow**: Queries tenant by admin email. If exists and verified: invalidates prior unused password reset tokens, generates new 6-digit OTP, inserts `otp_tokens` entry, dispatches email. Returns generic message to prevent email enumeration.
 
 #### `POST /tenants/reset-password`
+
 - **Body**: `{ adminEmail: string, otp: string, newPassword: string (min 12) }`
 - **Flow**: Verifies OTP -> Performs HIBP check on `newPassword` -> Hashes new password with Argon2id -> Updates `tenants.passwordHash` -> Deletes all active `tenant_sessions` for tenant -> Logs `tenant_password_reset` event to `risk_logs`.
 
@@ -511,23 +551,28 @@ Requests flow through middleware in the following order:
 ### Dashboard Routes (`/dashboard`)
 
 #### `POST /dashboard/login`
+
 - **Body**: `{ adminEmail: string, password: string }`
 - **Flow**: Authenticates tenant admin credentials -> Generates random 32-byte hex session token -> Inserts SHA-256 hash into `tenant_sessions` (24h TTL) -> Sets HttpOnly, SameSite=Strict cookie `dashboard_session`.
 
 #### `POST /dashboard/logout`
+
 - **Middleware**: `dashboardAuth`
 - **Flow**: Deletes session record from `tenant_sessions` matching `dashboard_session` cookie hash -> Deletes cookie.
 
 #### `GET /dashboard/me`
+
 - **Middleware**: `dashboardAuth`
 - **Response**: `{ tenantId, tenantName, settings: { riskThreshold, failOpen } }`
 
 #### `GET /dashboard/settings` & `PUT /dashboard/settings`
+
 - **Middleware**: `dashboardAuth`
 - **PUT Body**: `{ riskThreshold?: number (0.0 - 1.0), failOpen?: boolean }`
 - **Flow**: Merges and validates settings object, updates `tenants.settings` JSONB column.
 
 #### Custom Domain & Verification Routes
+
 - `GET /dashboard/domain` returns the configured domain, domain status,
   verification instructions, effective transport mode, and transport version.
 - `POST /dashboard/domain` sets or updates a pending custom domain. Re-posting
@@ -551,6 +596,7 @@ Requests flow through middleware in the following order:
   `{ "service": "sentinelauth" }`.
 
 #### Background domain re-verification (Section 7.10)
+
 - `src/services/domain-recheck.service.ts`, started from `src/index.ts` next to
   the refresh cleanup job. A pass runs at startup and every 6 hours.
 - Checks every tenant whose `domain_status` is `verified`, `active` or
@@ -585,6 +631,7 @@ Requests flow through middleware in the following order:
 - Disabled entirely when `DEV_SKIP_DOMAIN_CHECKS=true`.
 
 #### `GET /internal/domain-allowed?domain=<hostname>` (edge only)
+
 - Mounted at `/internal`, outside `/api`: no `tenantContext`, no tenant CORS,
   no API key. Meant to be the on-demand TLS `ask` URL of the edge proxy.
 - `200 { allowed: true, domain }` when a tenant owns the domain with status
@@ -599,6 +646,7 @@ Requests flow through middleware in the following order:
   - Header missing or wrong: `401 EDGE_SECRET_INVALID`.
 
 #### Example: Caddy on-demand TLS (documentation only, not shipped)
+
 Caddy cannot add headers to its `ask` request, so the example asks a
 loopback-only site that forwards to the API with the shared secret. Not
 validated with a Caddy binary in this repository; check it with
@@ -645,29 +693,35 @@ https:// {
 32 characters).
 
 #### `POST /dashboard/keys/rotate`
+
 - **Middleware**: `dashboardAuth`
 - **Flow**: Generates new RSA 2048-bit keypair and new 32-byte API Secret Key -> Encrypts private key -> Updates tenant credentials in DB -> Revokes ALL active user sessions in `sessions` table (`isRevoked = true`) -> Logs `key_rotated` to `risk_logs` -> Returns new `publicKey` and `secretKey`.
 
 #### `GET /dashboard/audit-logs`
+
 - **Middleware**: `dashboardAuth`
 - **Query Params**: `eventType` (comma-separated list, each matching `^[a-z][a-z0-9_]{0,63}$`; unknown well-formed types return an empty page), `user` (email substring), `ip` (prefix), `minRisk` (0..1), `mfa` (`true`/`false`), `fromDate` (ISO), `toDate` (ISO), `page` (default 1), `limit` (1..100, default 20).
 - **Flow**: Queries `risk_logs` left-joined with `users` on `userId`, filtered by `tenantId` and the filters above (LIKE input is escaped). Returns `{ entries, total, page, limit, totalPages }`. Scored entries carry `features.score_source` (`model` or `fallback`), `features.model_version` and `features.risk_threshold`; `login_failed` carries `features.reason`; MFA-completed `login_success` carries `features.completed_via = "mfa"`.
 
 #### `GET /dashboard/audit-logs/event-types`
+
 - **Middleware**: `dashboardAuth`
 - **Flow**: Returns the event types present in the tenant's `risk_logs` with their counts (feeds the dashboard's grouped event select).
 
 #### `GET /dashboard/analytics/overview`
+
 - **Middleware**: `dashboardAuth`
 - **Query Params**: `days` (1..365, default 30).
 - **Flow**: Returns totals (attempts, successes, failures, MFA challenges and outcomes, average risk, active and new users, security alerts, fallback scores), daily and hourly series, ten risk bands of width 0.1 with the tenant threshold, risk-signal frequencies, MFA and failure reasons, and the most targeted accounts. A sign-in attempt is a `login_failed`, an `mfa_triggered`, or a direct `login_success` (`mfa_triggered = false`).
 
 #### `GET /dashboard/users`
+
 - **Middleware**: `dashboardAuth`
 - **Query Params**: `search` (email substring search), `page`, `limit`.
 - **Flow**: Returns paginated list of tenant users.
 
 #### `DELETE /dashboard/users/:id`
+
 - **Middleware**: `dashboardAuth`
 - **Flow**: GDPR compliance deletion. Revokes all user sessions -> Deletes user `otp_tokens` -> Nullifies `userId` column in `risk_logs` to maintain anonymized telemetry -> Deletes user row from `users` table -> Logs `gdpr_user_deleted` risk log.
 
@@ -675,17 +729,20 @@ https:// {
 
 ### End-User Authentication Routes (`/api/auth`)
 
-*All routes under `/api/auth` require `tenantContext` middleware (Bearer Secret Key).*
+_All routes under `/api/auth` require `tenantContext` middleware (Bearer Secret Key)._
 
 #### `POST /api/auth/register`
+
 - **Body**: `{ email: string, password: string (min 8) }`
 - **Flow**: Evaluates password against HIBP -> Checks user duplicate within tenant RLS context -> Hashes password with Argon2id -> Inserts user (`isVerified: false`) -> Generates 6-digit OTP -> Sends verification email.
 
 #### `POST /api/auth/verify-email`
+
 - **Body**: `{ email: string, otp: string (6 digits) }`
 - **Flow**: Validates OTP token hash in `otp_tokens` -> Updates `users.isVerified = true` -> Marks token `usedAt = NOW()`.
 
 #### `POST /api/auth/login`
+
 - **Middleware**: `credentialStuffingGuard`
 - **Body**: `{ email: string, password: string, fingerprint?: string }`
 - **Flow**:
@@ -703,36 +760,42 @@ https:// {
      - Logs `mfa_triggered` to `risk_logs`.
      - Returns `{ mfaRequired: true, sessionChallenge, userId }`.
   10. **Branch B: Authentication Successful**:
-     - Signs RS256 Access Token with tenant's private key.
-     - Inserts session into `sessions` table.
-     - Signs HS256 Refresh Token containing `sessionId`.
-     - Sets HttpOnly cookie `sentinel_refresh`.
-     - Updates user `lastLoginAt`, `lastLoginIp`, `lastLoginLat/Lng`, and updates `loginHourProfile` histogram.
-     - Clears velocity flags in Redis.
-     - Returns `{ accessToken, mfaRequired: false, userId }`.
+  - Signs RS256 Access Token with tenant's private key.
+  - Inserts session into `sessions` table.
+  - Signs HS256 Refresh Token containing `sessionId`.
+  - Sets HttpOnly cookie `sentinel_refresh`.
+  - Updates user `lastLoginAt`, `lastLoginIp`, `lastLoginLat/Lng`, and updates `loginHourProfile` histogram.
+  - Clears velocity flags in Redis.
+  - Returns `{ accessToken, mfaRequired: false, userId }`.
 
 #### `POST /api/auth/mfa/verify`
+
 - **Body**: `{ sessionChallenge: string (64 hex), code: string (6 digits TOTP), fingerprint?: string }`
 - **Flow**: Validates `sessionChallenge` hash in `otp_tokens` -> Decrypts user's `mfaSecret` (AES-256-OCB) -> Verifies TOTP code via `otplib` -> Marks challenge used -> Updates user login metadata & `loginHourProfile` histogram -> Issues RS256 Access Token & HS256 Refresh Token (cookie) -> Creates `sessions` entry -> Logs `mfa_success` to `risk_logs`.
 
 #### `POST /api/auth/mfa/setup`
+
 - **Middleware**: `userAuth`
 - **Flow**: Verifies MFA is not already enabled -> Generates 32-character Base32 secret via `otplib` -> Generates OTP URI -> Encrypts secret via AES-256-OCB and stores in `users.mfaSecret` -> Generates QR Code Data URI via `qrcode` -> Returns `{ secret, qrCodeDataUri }`.
 
 #### `POST /api/auth/mfa/enable`
+
 - **Middleware**: `userAuth`
 - **Body**: `{ code: string (6 digits) }`
 - **Flow**: Decrypts `users.mfaSecret` -> Verifies TOTP code -> Updates `users.mfaEnabled = true` -> Logs `mfa_enabled`.
 
 #### `POST /api/auth/mfa/disable`
+
 - **Middleware**: `userAuth`
 - **Body**: `{ password: string, code: string }`
 - **Flow**: Verifies user password -> Verifies TOTP code -> Sets `users.mfaEnabled = false` and `users.mfaSecret = null` -> Logs `mfa_disabled`.
 
 #### `POST /api/auth/refresh`
+
 - **Flow**: Reads `sentinel_refresh` cookie -> Verifies HS256 Refresh Token signature -> Checks `sessions` table for active/unrevoked session -> Issues new RS256 Access Token and rotated HS256 Refresh Token -> Updates session `tokenHash` and `expiresAt` in DB -> Updates cookie.
 
 #### `POST /api/auth/logout`
+
 - **Middleware**: `userAuth`
 - **Flow**: Hashes current `X-User-Token` -> Marks session `isRevoked = true` in `sessions` table -> Deletes `sentinel_refresh` cookie.
 
@@ -753,6 +816,7 @@ AppError (statusCode: 500, code: "INTERNAL_ERROR")
 ```
 
 ### Error Response Envelope Format:
+
 ```json
 {
   "success": false,
@@ -765,6 +829,7 @@ AppError (statusCode: 500, code: "INTERNAL_ERROR")
 ```
 
 ### Success Response Envelope Format:
+
 ```json
 {
   "success": true,
@@ -774,6 +839,7 @@ AppError (statusCode: 500, code: "INTERNAL_ERROR")
 ```
 
 ### Unhandled & PostgreSQL Errors:
+
 - PostgreSQL duplicate constraint error code `23505` is caught by `errorHandler` and mapped to `409 Conflict`.
 - Unhandled JavaScript exceptions are logged to stderr and return `500 Internal Server Error` without leaking stack traces.
 
@@ -857,10 +923,12 @@ export interface AuditLogPage {
 > The global `REQ_BODY_TOKENS` flag was removed. Transport is now chosen per tenant (`settings.tokenTransport`) and per request by `computeTransportContext` in `src/lib/transport.ts`; see `TENANT_TRANSPORT_PROGRESS.md` for the design and migration rules.
 
 SentinelAuth provides two refresh-token transport mechanisms:
+
 1. **Cookie Mode** (needs a verified custom domain that the request is served on): Stores refresh tokens in an `HttpOnly`, `SameSite=Strict` cookie (`sentinel_refresh`). Recommended for first-party, same-origin or custom-domain architectures.
 2. **Body/Storage Mode** (the default for every other tenant): Emits and consumes refresh tokens strictly via JSON request/response payloads. Designed for third-party, cross-origin SPAs where browser third-party cookie restrictions (Safari ITP, Chrome Privacy Sandbox) prevent credentialed cookies.
 
 ### 11.1 Configuration (`src/config/env.ts`)
+
 - Transport is not an environment setting: see the note at the top of this section.
 - `REFRESH_SUCCESSOR_ENC_KEY`: 64-hex-character AES-256-GCM symmetric key used to encrypt successor refresh tokens stored in `refresh_token_history`.
 - `REFRESH_IDLE_TTL`: Inactivity timeout string (default `"7d"`). Sliding window renewed on each refresh.
@@ -868,6 +936,7 @@ SentinelAuth provides two refresh-token transport mechanisms:
 - `REFRESH_GRACE_SECONDS`: Grace period window in seconds (default `10`).
 
 ### 11.2 Database Schema (`src/db/schema/refresh-token-history.ts` & `sessions.ts`)
+
 - **`refresh_token_history`**:
   - `id`: UUID primary key.
   - `tenant_id`: UUID foreign key references `tenants(id)` on delete cascade.
@@ -882,6 +951,7 @@ SentinelAuth provides two refresh-token transport mechanisms:
   - `refresh_absolute_expires_at`: Absolute session boundary timestamp.
 
 ### 11.3 Rotation, Grace Window & Successor Encryption (`src/services/refresh-issuance.service.ts`)
+
 - **Rotation with Single-Flight Serialisation**: Each refresh call acquires a row lock (`FOR UPDATE`) on the presented token's history row and its session.
 - **Grace Window Replay**: If a client replays an already-consumed refresh token within `REFRESH_GRACE_SECONDS`, the server decrypts and re-emits the existing `successor_ciphertext` idempotently without rotating. This protects against lost responses and network retries.
 - **Replay Outside Grace**: Replaying a consumed token past the grace period indicates token theft. The entire session family is instantly revoked (`sessions.is_revoked = true`).
@@ -891,6 +961,7 @@ SentinelAuth provides two refresh-token transport mechanisms:
   - If session has `NULL` expiries (session created in cookie mode): rejected with `401 TRANSPORT_MISMATCH`.
 
 ### 11.4 Route Behaviors in Body Mode
+
 - **`POST /api/auth/login` & `POST /api/auth/mfa/verify`**:
   - Return `{ ...result, refreshToken: "<token>" }` in the JSON response.
   - Sets **no** `Set-Cookie` header.
@@ -904,6 +975,7 @@ SentinelAuth provides two refresh-token transport mechanisms:
   - In body mode, validates session existence and revocation status from JWT claim `sessionId`, without requiring stored access token hash equality. This ensures Tab A's existing access token remains valid when Tab B refreshes.
 
 ### 11.5 Per-Tenant CORS & Origin Enforcement (`src/middleware/tenant-origin.ts`)
+
 - Non-browser clients without an `Origin` header are permitted.
 - Browser requests validate `Origin` against `tenantSettings.allowedOrigins`.
 - Allowed origins receive uncredentialed CORS headers (`Access-Control-Allow-Origin: <origin>`, `Access-Control-Allow-Credentials` omitted).
@@ -911,7 +983,7 @@ SentinelAuth provides two refresh-token transport mechanisms:
 - OPTIONS preflight on `/api/*` is handled prior to tenant authentication with `204 No Content`.
 
 ### 11.6 Maintenance Cleanup (`src/services/refresh-cleanup.service.ts`)
+
 - Background job running via `adminPool`:
   - Periodically nulls `successor_ciphertext` for consumed rows whose grace window has passed.
   - Deletes history rows for revoked sessions or sessions whose absolute expiry exceeded 1 day in the past.
-

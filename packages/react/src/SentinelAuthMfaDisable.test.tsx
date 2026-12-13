@@ -5,7 +5,14 @@ import { SentinelAuthProvider } from "./SentinelAuthProvider.js";
 import { SentinelAuthMfaDisable } from "./SentinelAuthMfaDisable.js";
 
 vi.mock("@sentinelauth/sdk", () => {
-  const mockInstance = { ready: Promise.resolve(), getUser: vi.fn(() => null), getValidAccessToken: vi.fn(), onAuthChange: vi.fn(() => () => {}),  disableMfa: vi.fn(), getAccessToken: vi.fn() };
+  const mockInstance = {
+    ready: Promise.resolve(),
+    getUser: vi.fn(() => null),
+    getValidAccessToken: vi.fn(),
+    onAuthChange: vi.fn(() => () => {}),
+    disableMfa: vi.fn(),
+    getAccessToken: vi.fn(),
+  };
   return { SentinelAuth: vi.fn().mockImplementation(() => mockInstance) };
 });
 
@@ -59,7 +66,9 @@ describe("SentinelAuthMfaDisable", () => {
       })
     );
 
-    expect(onSuccess).toHaveBeenCalledWith({ message: "MFA disabled successfully" });
+    expect(onSuccess).toHaveBeenCalledWith({
+      message: "MFA disabled successfully",
+    });
   });
 
   it("calls onError with the message on sentinel-mfa-disable-error — the first REAL error wiring in this package", async () => {
@@ -103,10 +112,14 @@ describe("SentinelAuthMfaDisable", () => {
     unmount();
 
     el!.dispatchEvent(
-      new CustomEvent("sentinel-mfa-disable-complete", { detail: { message: "x" } })
+      new CustomEvent("sentinel-mfa-disable-complete", {
+        detail: { message: "x" },
+      })
     );
     el!.dispatchEvent(
-      new CustomEvent("sentinel-mfa-disable-error", { detail: { message: "y" } })
+      new CustomEvent("sentinel-mfa-disable-error", {
+        detail: { message: "y" },
+      })
     );
 
     expect(onSuccess).not.toHaveBeenCalled();

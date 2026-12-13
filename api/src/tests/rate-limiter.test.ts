@@ -159,8 +159,16 @@ describe("Layered token bucket rate limiter (limit())", () => {
     expect(layerDefault.key).not.toBe(layerAuth.key);
 
     // Custom small config to exhaust
-    const smallA: RateLimitConfig = { name: "smallA", maxTokens: 1, refillRate: 1 };
-    const smallB: RateLimitConfig = { name: "smallB", maxTokens: 1, refillRate: 1 };
+    const smallA: RateLimitConfig = {
+      name: "smallA",
+      maxTokens: 1,
+      refillRate: 1,
+    };
+    const smallB: RateLimitConfig = {
+      name: "smallB",
+      maxTokens: 1,
+      refillRate: 1,
+    };
 
     const layerA = ipLayer(smallA, ip);
     const layerB = ipLayer(smallB, ip);

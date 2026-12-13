@@ -31,7 +31,7 @@ export interface RegisterTenantInput {
   password: string;
 }
 export interface RegisterTenantOutput {
-  message:string
+  message: string;
 }
 export async function registerTenant(
   input: RegisterTenantInput
@@ -105,7 +105,7 @@ export async function verifyTenantEmail(
   input: VerifyEmailInput
 ): Promise<VerifyEmailOutput> {
   const { adminEmail, otp } = input;
-  
+
   //checking if tenant exists
   const [tenant] = await adminDb
     .select()
@@ -177,7 +177,7 @@ export async function verifyTenantEmail(
     })
     .where(eq(tenants.id, tenant.id));
 
-    //public key is meant to be public here because it is used only to confirm that one specific JWT is signed by you.
+  //public key is meant to be public here because it is used only to confirm that one specific JWT is signed by you.
   return {
     tenantId: tenant.id,
     publicKey,

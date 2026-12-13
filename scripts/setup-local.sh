@@ -86,7 +86,7 @@ echo "✓ Model trained (ai/model/sentinel.ubj)"
 bold "7/7 Demo accounts"
 pnpm --filter @sentinelauth/api db:seed-demo
 
-bold "Done. Start everything (four terminals, or see VIVA.md):"
+bold "Done. Start everything (four terminals, or see docs/viva.md):"
 cat <<'EOF'
   cd ai && .venv/bin/uvicorn main:app --port 8000 --reload   # AI engine   :8000
   pnpm --filter @sentinelauth/api dev                          # API         :3000

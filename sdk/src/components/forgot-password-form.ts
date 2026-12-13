@@ -133,7 +133,8 @@ export class SentinelAuthForgotPasswordElement extends HTMLElementBase {
     this.clearStatus();
 
     if (!this.sdk) {
-      this.statusEl.textContent = "SentinelAuth SDK not connected to this component.";
+      this.statusEl.textContent =
+        "SentinelAuth SDK not connected to this component.";
       this.statusEl.classList.add("error");
       return;
     }
@@ -165,7 +166,10 @@ export class SentinelAuthForgotPasswordElement extends HTMLElementBase {
       // The only errors that can actually reach here are transport-level
       // (network failure) or malformed input (invalid email format) —
       // never "email not found", since the API doesn't distinguish that.
-      const message = err instanceof Error ? err.message : "Something went wrong. Please try again.";
+      const message =
+        err instanceof Error
+          ? err.message
+          : "Something went wrong. Please try again.";
 
       if (/email/i.test(message)) {
         this.emailInput.classList.add("invalid");

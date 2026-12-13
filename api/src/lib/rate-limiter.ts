@@ -1,12 +1,12 @@
-import { redis } from './redis';
-import { env } from '../config/env';
+import { redis } from "./redis";
+import { env } from "../config/env";
 
 /** Whether rate limiting is disabled (e.g. in test environments by default). */
 export function isRateLimitDisabled(): boolean {
   if (process.env.RATE_LIMIT_DISABLED !== undefined) {
-    return process.env.RATE_LIMIT_DISABLED === 'true';
+    return process.env.RATE_LIMIT_DISABLED === "true";
   }
-  return env.NODE_ENV === 'test';
+  return env.NODE_ENV === "test";
 }
 
 // ─── Config ──────────────────────────────────────────────────────────────────
@@ -21,25 +21,25 @@ export interface RateLimitConfig {
 }
 
 export const DEFAULT_RATE_LIMIT: RateLimitConfig = {
-  name: 'default',
+  name: "default",
   maxTokens: 100,
   refillRate: 10, // refills fully in 10 s
 };
 
 export const AUTH_RATE_LIMIT: RateLimitConfig = {
-  name: 'auth',
+  name: "auth",
   maxTokens: 40,
   refillRate: 2, // refills fully in 20 s
 };
 
 export const MAINT_RATE_LIMIT: RateLimitConfig = {
-  name: 'maint',
+  name: "maint",
   maxTokens: 200,
   refillRate: 15,
 };
 
 export const DOMAIN_VERIFY_RATE_LIMIT: RateLimitConfig = {
-  name: 'domain_verify',
+  name: "domain_verify",
   maxTokens: 10,
   refillRate: 0.2, // 10 burst, refills 1 every 5s
 };
@@ -150,7 +150,12 @@ return { 1, 0, math.floor(min_remaining), 0 }
  */
 export async function limit(layers: Layer[]): Promise<LimitResult> {
   if (layers.length === 0) {
-    return { allowed: true, failedIndex: null, remaining: Infinity, resetInSeconds: 0 };
+    return {
+      allowed: true,
+      failedIndex: null,
+      remaining: Infinity,
+      resetInSeconds: 0,
+    };
   }
 
   for (const layer of layers) {
@@ -170,16 +175,16 @@ export async function limit(layers: Layer[]): Promise<LimitResult> {
     argv.push(layer.cap.toString(), layer.refill.toString());
   }
 
-  const raw = (await redis.eval(
-    LUA_SCRIPT,
-    keys.length,
-    ...keys,
-    ...argv
-  )) as [number, number, number, number];
+  const raw = (await redis.eval(LUA_SCRIPT, keys.length, ...keys, ...argv)) as [
+    number,
+    number,
+    number,
+    number,
+  ];
 
   const [allowed, failedIdx, remaining, resetInSeconds] = raw;
   //BackLog: Failed index must go to observability
-  
+
   return {
     allowed: allowed === 1,
     failedIndex: allowed === 1 ? null : failedIdx,

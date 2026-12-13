@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { SentinelAuth, decodeAccessToken, type AuthChangeDetail } from "./index.js";
+import {
+  SentinelAuth,
+  decodeAccessToken,
+  type AuthChangeDetail,
+} from "./index.js";
 import { mfaPrompt } from "./components/auth-flow.js";
 import "./components/otp-input.js";
 
@@ -28,7 +32,13 @@ function jsonResponse(data: unknown, status = 200): Response {
     json: async () => ({ success: status < 400, data }),
   } as Response;
 }
-const bodyTransport = { mode: "body", carrier: "body", hostUrl: null, version: 1, migration: "none" };
+const bodyTransport = {
+  mode: "body",
+  carrier: "body",
+  hostUrl: null,
+  version: 1,
+  migration: "none",
+};
 
 describe("session helpers (0.2.0)", () => {
   beforeEach(() => {
@@ -40,7 +50,13 @@ describe("session helpers (0.2.0)", () => {
   });
 
   it("decodes user claims from an access token", () => {
-    const token = makeToken({ sub: "u1", email: "a@b.co", tenantId: "t1", isVerified: true, exp: 2000 });
+    const token = makeToken({
+      sub: "u1",
+      email: "a@b.co",
+      tenantId: "t1",
+      isVerified: true,
+      exp: 2000,
+    });
     expect(decodeAccessToken(token)).toEqual({
       id: "u1",
       email: "a@b.co",
@@ -54,14 +70,30 @@ describe("session helpers (0.2.0)", () => {
 
   it("emits auth-change on sign-in and sign-out, and getUser/isAuthenticated follow", async () => {
     const exp = Math.floor(Date.now() / 1000) + 900;
-    const token = makeToken({ sub: "u1", email: "a@b.co", tenantId: "t1", isVerified: true, exp });
+    const token = makeToken({
+      sub: "u1",
+      email: "a@b.co",
+      tenantId: "t1",
+      isVerified: true,
+      exp,
+    });
     const fetchMock = global.fetch as ReturnType<typeof vi.fn>;
     fetchMock.mockResolvedValueOnce(
-      jsonResponse({ accessToken: token, refreshToken: "rt", mfaRequired: false, userId: "u1", transport: bodyTransport })
+      jsonResponse({
+        accessToken: token,
+        refreshToken: "rt",
+        mfaRequired: false,
+        userId: "u1",
+        transport: bodyTransport,
+      })
     );
     fetchMock.mockResolvedValueOnce(jsonResponse({ message: "ok" }));
 
-    const sdk = new SentinelAuth({ apiUrl: API_URL, apiKey: API_KEY, storage: memoryStorage() });
+    const sdk = new SentinelAuth({
+      apiUrl: API_URL,
+      apiKey: API_KEY,
+      storage: memoryStorage(),
+    });
     await sdk.ready;
     const seen: Array<AuthChangeDetail> = [];
     const off = sdk.onAuthChange((d) => seen.push(d));
@@ -81,20 +113,42 @@ describe("session helpers (0.2.0)", () => {
 
   it("getValidAccessToken returns the current token, refreshes when near expiry, and is null when signed out", async () => {
     const fetchMock = global.fetch as ReturnType<typeof vi.fn>;
-    const sdk = new SentinelAuth({ apiUrl: API_URL, apiKey: API_KEY, storage: memoryStorage() });
+    const sdk = new SentinelAuth({
+      apiUrl: API_URL,
+      apiKey: API_KEY,
+      storage: memoryStorage(),
+    });
     await sdk.ready;
     expect(await sdk.getValidAccessToken()).toBeNull();
     expect(fetchMock).not.toHaveBeenCalled();
 
-    const fresh = makeToken({ sub: "u1", email: "a@b.co", exp: Math.floor(Date.now() / 1000) + 900 });
-    const stale = makeToken({ sub: "u1", email: "a@b.co", exp: Math.floor(Date.now() / 1000) + 5 });
+    const fresh = makeToken({
+      sub: "u1",
+      email: "a@b.co",
+      exp: Math.floor(Date.now() / 1000) + 900,
+    });
+    const stale = makeToken({
+      sub: "u1",
+      email: "a@b.co",
+      exp: Math.floor(Date.now() / 1000) + 5,
+    });
     fetchMock.mockResolvedValueOnce(
-      jsonResponse({ accessToken: stale, refreshToken: "rt1", mfaRequired: false, userId: "u1", transport: bodyTransport })
+      jsonResponse({
+        accessToken: stale,
+        refreshToken: "rt1",
+        mfaRequired: false,
+        userId: "u1",
+        transport: bodyTransport,
+      })
     );
     await sdk.login("a@b.co", "pw");
 
     fetchMock.mockResolvedValueOnce(
-      jsonResponse({ accessToken: fresh, refreshToken: "rt2", transport: bodyTransport })
+      jsonResponse({
+        accessToken: fresh,
+        refreshToken: "rt2",
+        transport: bodyTransport,
+      })
     );
     expect(await sdk.getValidAccessToken()).toBe(fresh);
     expect(fetchMock.mock.calls[1][0]).toBe(`${API_URL}/api/auth/refresh`);
@@ -113,11 +167,15 @@ describe("session helpers (0.2.0)", () => {
   it("spreads a whole code typed or autofilled into one box across all boxes", () => {
     const el = document.createElement("sentinel-auth-otp") as HTMLElement;
     document.body.appendChild(el);
-    const inputs = Array.from(el.shadowRoot!.querySelectorAll("input.digit")) as HTMLInputElement[];
+    const inputs = Array.from(
+      el.shadowRoot!.querySelectorAll("input.digit")
+    ) as HTMLInputElement[];
     inputs[0].value = "246810";
     inputs[0].dispatchEvent(new Event("input"));
     expect(inputs.map((i) => i.value).join("")).toBe("246810");
-    expect((el.shadowRoot!.querySelector("button") as HTMLButtonElement).disabled).toBe(false);
+    expect(
+      (el.shadowRoot!.querySelector("button") as HTMLButtonElement).disabled
+    ).toBe(false);
     el.remove();
   });
 });

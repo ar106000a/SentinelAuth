@@ -42,7 +42,13 @@ export const EVENT_GROUPS: { label: string; all: string; types: string[] }[] = [
   {
     label: "MFA",
     all: "All MFA events",
-    types: ["mfa_triggered", "mfa_success", "mfa_failed", "mfa_enabled", "mfa_disabled"],
+    types: [
+      "mfa_triggered",
+      "mfa_success",
+      "mfa_failed",
+      "mfa_enabled",
+      "mfa_disabled",
+    ],
   },
   {
     label: "Account",
@@ -68,12 +74,21 @@ export const EVENT_GROUPS: { label: string; all: string; types: string[] }[] = [
   {
     label: "Admin",
     all: "All admin events",
-    types: ["key_rotated", "settings_updated", "transport_changed", "tenant_password_reset"],
+    types: [
+      "key_rotated",
+      "settings_updated",
+      "transport_changed",
+      "tenant_password_reset",
+    ],
   },
 ];
 
 /** Events that carry a risk score: the moments the engine judged a sign-in. */
-export const SCORED_EVENT_TYPES = ["login_success", "mfa_triggered", "mfa_success"];
+export const SCORED_EVENT_TYPES = [
+  "login_success",
+  "mfa_triggered",
+  "mfa_success",
+];
 
 export const THREAT_EVENT_TYPES = new Set(EVENT_GROUPS[3].types);
 
@@ -82,7 +97,9 @@ export function formatEventType(eventType: string): string {
     EVENT_LABELS[eventType] ??
     eventType
       .split("_")
-      .map((word) => ACRONYMS[word] ?? word.charAt(0).toUpperCase() + word.slice(1))
+      .map(
+        (word) => ACRONYMS[word] ?? word.charAt(0).toUpperCase() + word.slice(1)
+      )
       .join(" ")
   );
 }

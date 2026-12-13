@@ -9,7 +9,8 @@ export async function dashboardAuth(c: Context, next: Next) {
   if (!rawToken) {
     throw new AuthenticationError("No session cookie found. Please log in.");
   }
-  const session:SessionValidationResult = await validateDashboardSession(rawToken);
+  const session: SessionValidationResult =
+    await validateDashboardSession(rawToken);
   //we arent validating anything regarding the token here because the validateService handles it all
 
   c.set("tenantId", session.tenantId);

@@ -92,10 +92,8 @@ function sha256Hex16(input: string): string {
       const w15 = w[i - 15],
         w2 = w[i - 2];
 
-      const s0 =
-        rightRotate(w15, 7) ^ rightRotate(w15, 18) ^ (w15 >>> 3);
-      const s1 =
-        rightRotate(w2, 17) ^ rightRotate(w2, 19) ^ (w2 >>> 10);
+      const s0 = rightRotate(w15, 7) ^ rightRotate(w15, 18) ^ (w15 >>> 3);
+      const s1 = rightRotate(w2, 17) ^ rightRotate(w2, 19) ^ (w2 >>> 10);
       const ch = (hash[4] & hash[5]) ^ (~hash[4] & hash[6]);
       const maj =
         (hash[0] & hash[1]) ^ (hash[0] & hash[2]) ^ (hash[1] & hash[2]);
@@ -106,10 +104,7 @@ function sha256Hex16(input: string): string {
           rightRotate(hash[4], 25)) +
         ch +
         k[i] +
-        (w[i] =
-          i < 16
-            ? w[i]
-            : (w[i - 16] + s0 + w[i - 7] + s1) | 0);
+        (w[i] = i < 16 ? w[i] : (w[i - 16] + s0 + w[i - 7] + s1) | 0);
       const temp2 =
         (rightRotate(hash[0], 2) ^
           rightRotate(hash[0], 13) ^
@@ -324,7 +319,10 @@ export class SessionManager {
   }
 
   private initStorageListener() {
-    if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+    if (
+      typeof window !== "undefined" &&
+      typeof window.addEventListener === "function"
+    ) {
       this.storageListener = (event: StorageEvent) => {
         if (event.key === this.metaKey || event.key === null) {
           void this.readMetaFromStorage().then((loaded) => {
@@ -824,7 +822,9 @@ export class SessionManager {
     }
   }
 
-  private async confirmForwardMigrationLocked(validHost: string): Promise<void> {
+  private async confirmForwardMigrationLocked(
+    validHost: string
+  ): Promise<void> {
     try {
       const confirmRes =
         await this.httpClient.postWithTarget<TransportConfirmResponse>(

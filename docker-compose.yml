@@ -85,7 +85,7 @@ services:
       target: reference-app
       args:
         NEXT_PUBLIC_SENTINEL_API_URL: http://localhost:3000
-        # From `pnpm --filter @sentinelauth/api db:seed-demo` (see VIVA.md).
+        # From `pnpm --filter @sentinelauth/api db:seed-demo` (see docs/viva.md).
         NEXT_PUBLIC_SENTINEL_API_KEY: ${REFERENCE_APP_API_KEY:-}
     ports:
       - "3002:3002"

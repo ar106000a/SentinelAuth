@@ -1,7 +1,10 @@
 import { and, eq, gte, sql } from "drizzle-orm";
 import { adminDb } from "../db";
 import { riskLogs, tenants, users } from "../db/schema";
-import { LOGIN_ATTEMPT_CONDITION, RISK_ASSESSMENT_CONDITION } from "./analytics.service";
+import {
+  LOGIN_ATTEMPT_CONDITION,
+  RISK_ASSESSMENT_CONDITION,
+} from "./analytics.service";
 
 /**
  * Everything the dashboard overview draws, for the last `days` days, in a
@@ -44,7 +47,8 @@ const SECURITY_ALERT_EVENTS = [
   "refresh_token_reuse_detected",
 ];
 
-const num = (path: string) => sql.raw(`nullif(features->>'${path}', '')::numeric`);
+const num = (path: string) =>
+  sql.raw(`nullif(features->>'${path}', '')::numeric`);
 
 export async function getAnalyticsOverview(
   tenantId: string,
@@ -53,7 +57,10 @@ export async function getAnalyticsOverview(
   const from = new Date();
   from.setUTCHours(0, 0, 0, 0);
   from.setUTCDate(from.getUTCDate() - (days - 1));
-  const inRange = and(eq(riskLogs.tenantId, tenantId), gte(riskLogs.createdAt, from));
+  const inRange = and(
+    eq(riskLogs.tenantId, tenantId),
+    gte(riskLogs.createdAt, from)
+  );
 
   const [tenant] = await adminDb
     .select({ settings: tenants.settings })
@@ -76,7 +83,9 @@ export async function getAnalyticsOverview(
       logouts: count(ev("logout")),
       newUsers: count(ev("user_registered")),
       activeUsers: sql<number>`count(distinct ${riskLogs.userId}) filter (where ${riskLogs.eventType} = 'login_success')::int`,
-      averageRisk: sql<number | null>`avg(${riskLogs.riskScore}) filter (where ${RISK_ASSESSMENT_CONDITION})::float`,
+      averageRisk: sql<
+        number | null
+      >`avg(${riskLogs.riskScore}) filter (where ${RISK_ASSESSMENT_CONDITION})::float`,
       highRiskAttempts: count(
         sql`${RISK_ASSESSMENT_CONDITION} and ${riskLogs.riskScore} >= ${riskThreshold}`
       ),
@@ -108,13 +117,18 @@ export async function getAnalyticsOverview(
   // Fill missing days so the chart has a continuous axis.
   const byDate = new Map(dailyRows.map((r) => [r.date, r]));
   const daily = Array.from({ length: days }, (_, i) => {
-    const d = new Date(from.getTime() + i * 86_400_000).toISOString().slice(0, 10);
+    const d = new Date(from.getTime() + i * 86_400_000)
+      .toISOString()
+      .slice(0, 10);
     return byDate.get(d) ?? { date: d, success: 0, failed: 0, mfa: 0 };
   });
 
   const hourExpr = sql`extract(hour from ${riskLogs.createdAt})::int`;
   const hourRows = await adminDb
-    .select({ hour: sql<number>`${hourExpr}`, count: sql<number>`count(*)::int` })
+    .select({
+      hour: sql<number>`${hourExpr}`,
+      count: sql<number>`count(*)::int`,
+    })
     .from(riskLogs)
     .where(and(inRange, ev("login_success")))
     .groupBy(hourExpr);
@@ -125,9 +139,18 @@ export async function getAnalyticsOverview(
 
   const bandExpr = sql`least(floor(${riskLogs.riskScore} * 10), 9)::int`;
   const bandRows = await adminDb
-    .select({ band: sql<number>`${bandExpr}`, count: sql<number>`count(*)::int` })
+    .select({
+      band: sql<number>`${bandExpr}`,
+      count: sql<number>`count(*)::int`,
+    })
     .from(riskLogs)
-    .where(and(inRange, RISK_ASSESSMENT_CONDITION, sql`${riskLogs.riskScore} is not null`))
+    .where(
+      and(
+        inRange,
+        RISK_ASSESSMENT_CONDITION,
+        sql`${riskLogs.riskScore} is not null`
+      )
+    )
     .groupBy(bandExpr);
   const riskBands = Array.from({ length: 10 }, (_, i) => ({
     min: i / 10,
@@ -142,9 +165,13 @@ export async function getAnalyticsOverview(
       failedBefore: count(sql`${num("recent_failed_attempts")} > 0`),
       impossibleTravel: count(sql`${num("geo_velocity_kmh")} > 900`),
       velocity: count(sql`${num("velocity_anomaly")} = 1`),
-      noFingerprint: count(sql`${riskLogs.features} ? 'fingerprint' and ${riskLogs.features}->'fingerprint' = 'null'::jsonb`),
+      noFingerprint: count(
+        sql`${riskLogs.features} ? 'fingerprint' and ${riskLogs.features}->'fingerprint' = 'null'::jsonb`
+      ),
       dormant: count(sql`${num("days_since_last_login")} > 30`),
-      firstLogin: count(sql`${riskLogs.features} ? 'days_since_last_login' and ${riskLogs.features}->'days_since_last_login' = 'null'::jsonb`),
+      firstLogin: count(
+        sql`${riskLogs.features} ? 'days_since_last_login' and ${riskLogs.features}->'days_since_last_login' = 'null'::jsonb`
+      ),
     })
     .from(riskLogs)
     .where(and(inRange, RISK_ASSESSMENT_CONDITION));
@@ -190,7 +217,8 @@ export async function getAnalyticsOverview(
     riskThreshold,
     totals: {
       ...totals,
-      averageRisk: totals.averageRisk === null ? null : Number(totals.averageRisk),
+      averageRisk:
+        totals.averageRisk === null ? null : Number(totals.averageRisk),
     },
     daily,
     hourly,

@@ -2,7 +2,14 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import app from "../index.js";
 import { adminDb } from "../db/index.js";
-import { tenants, users, sessions, refreshTokenHistory, otpTokens, riskLogs } from "../db/schema/index.js";
+import {
+  tenants,
+  users,
+  sessions,
+  refreshTokenHistory,
+  otpTokens,
+  riskLogs,
+} from "../db/schema/index.js";
 import { eq, and, desc } from "drizzle-orm";
 import { cleanupTenants, seedTenant } from "./utils/seed.js";
 import { generateOtp } from "../utils/crypto.js";
@@ -179,7 +186,9 @@ describe("Body-mode refresh-token transport", () => {
         data: { accessToken: string; refreshToken: string };
       };
       expect(refreshBody.data.refreshToken).toBeDefined();
-      expect(refreshBody.data.refreshToken).not.toBe(loginBody.data.refreshToken);
+      expect(refreshBody.data.refreshToken).not.toBe(
+        loginBody.data.refreshToken
+      );
       expect(refreshBody.data.accessToken).toBeDefined();
     });
 
@@ -622,7 +631,9 @@ describe("Body-mode refresh-token transport", () => {
       );
 
       expect(res.status).toBe(204);
-      expect(res.headers.get("access-control-allow-origin")).toBe("https://app.client.com");
+      expect(res.headers.get("access-control-allow-origin")).toBe(
+        "https://app.client.com"
+      );
       expect(res.headers.get("access-control-allow-credentials")).toBe("true");
       expect(res.headers.get("vary")).toBe("Origin");
     });
@@ -640,7 +651,9 @@ describe("Body-mode refresh-token transport", () => {
       );
 
       expect(res.status).toBe(200);
-      expect(res.headers.get("access-control-allow-origin")).toBe("https://app.client.com");
+      expect(res.headers.get("access-control-allow-origin")).toBe(
+        "https://app.client.com"
+      );
       expect(res.headers.get("access-control-allow-credentials")).toBeNull();
     });
 

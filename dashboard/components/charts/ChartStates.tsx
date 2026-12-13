@@ -16,7 +16,12 @@ const BAR_HEIGHTS = [40, 65, 30, 80, 55, 90, 45, 70, 35, 60];
 
 export function ChartSkeleton({ height = 240 }: ChartSkeletonProps) {
   return (
-    <div className="flex items-end gap-2 px-2" style={{ height }} role="status" aria-label="Loading chart">
+    <div
+      className="flex items-end gap-2 px-2"
+      style={{ height }}
+      role="status"
+      aria-label="Loading chart"
+    >
       {BAR_HEIGHTS.map((h, i) => (
         <Skeleton key={i} className="flex-1" style={{ height: `${h}%` }} />
       ))}
@@ -37,7 +42,11 @@ export function ChartEmptyState({
 }: ChartEmptyStateProps) {
   return (
     <div style={{ height }} className="flex items-center justify-center">
-      <EmptyState icon={<BarChart3 />} title={title} description={description} />
+      <EmptyState
+        icon={<BarChart3 />}
+        title={title}
+        description={description}
+      />
     </div>
   );
 }
@@ -47,7 +56,10 @@ interface ChartErrorStateProps {
   onRetry?: () => void;
 }
 
-export function ChartErrorState({ height = 240, onRetry }: ChartErrorStateProps) {
+export function ChartErrorState({
+  height = 240,
+  onRetry,
+}: ChartErrorStateProps) {
   return (
     <div style={{ height }} className="flex items-center justify-center">
       <EmptyState
