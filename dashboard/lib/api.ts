@@ -317,7 +317,7 @@ export interface AuditLogEntry {
   fingerprint: string | null;
   geoLat: string | null;
   geoLng: string | null;
-  features: Record<string, number> | null;
+  features: Record<string, unknown> | null;
   userEmail: string | null;
   createdAt: string;
 }
@@ -330,23 +330,75 @@ export interface AuditLogPage {
   totalPages: number;
 }
 
-export function fetchAuditLogs(
-  params: {
-    eventType?: string;
-    fromDate?: string;
-    toDate?: string;
-    page?: number;
-    limit?: number;
-  } = {}
-) {
+export interface AuditLogFilters {
+  /** One or more event types; empty means all. */
+  eventTypes?: string[];
+  /** "YYYY-MM-DD", read as a local calendar day. */
+  fromDate?: string;
+  toDate?: string;
+  user?: string;
+  ip?: string;
+  minRisk?: number;
+  mfa?: boolean;
+  page?: number;
+  limit?: number;
+}
+
+/** Local midnight (or end of day) of a YYYY-MM-DD date, as an ISO instant. */
+function dayBoundary(date: string, end: boolean): string {
+  return new Date(`${date}T${end ? "23:59:59.999" : "00:00:00.000"}`).toISOString();
+}
+
+export function fetchAuditLogs(params: AuditLogFilters = {}) {
   const query = new URLSearchParams();
-  if (params.eventType) query.set("eventType", params.eventType);
-  if (params.fromDate) query.set("fromDate", params.fromDate);
-  if (params.toDate) query.set("toDate", params.toDate);
+  if (params.eventTypes?.length) query.set("eventType", params.eventTypes.join(","));
+  if (params.fromDate) query.set("fromDate", dayBoundary(params.fromDate, false));
+  if (params.toDate) query.set("toDate", dayBoundary(params.toDate, true));
+  if (params.user) query.set("user", params.user);
+  if (params.ip) query.set("ip", params.ip);
+  if (params.minRisk !== undefined) query.set("minRisk", String(params.minRisk));
+  if (params.mfa !== undefined) query.set("mfa", String(params.mfa));
   if (params.page) query.set("page", String(params.page));
   if (params.limit) query.set("limit", String(params.limit));
   const qs = query.toString();
   return apiFetch<AuditLogPage>(`/dashboard/audit-logs${qs ? `?${qs}` : ""}`);
+}
+
+export function fetchAuditEventTypes() {
+  return apiFetch<{ types: { eventType: string; count: number }[] }>(
+    "/dashboard/audit-logs/event-types"
+  );
+}
+
+export interface AnalyticsOverview {
+  range: { days: number; from: string };
+  riskThreshold: number;
+  totals: {
+    attempts: number;
+    successfulLogins: number;
+    failedLogins: number;
+    mfaChallenges: number;
+    mfaPassed: number;
+    mfaFailed: number;
+    logouts: number;
+    newUsers: number;
+    activeUsers: number;
+    averageRisk: number | null;
+    highRiskAttempts: number;
+    fallbackScores: number;
+    securityAlerts: number;
+  };
+  daily: { date: string; success: number; failed: number; mfa: number }[];
+  hourly: { hour: number; count: number }[];
+  riskBands: { min: number; max: number; count: number }[];
+  signals: { key: string; label: string; count: number }[];
+  failureReasons: { reason: string; count: number }[];
+  mfaReasons: { reason: string; count: number }[];
+  targetedAccounts: { email: string; failed: number }[];
+}
+
+export function fetchAnalyticsOverview(days: number) {
+  return apiFetch<AnalyticsOverview>(`/dashboard/analytics/overview?days=${days}`);
 }
 
 export interface LoginVolumeBucket {
