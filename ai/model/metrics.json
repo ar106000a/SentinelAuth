@@ -1,11 +1,44 @@
 {
-  "auc_roc": 0.9999,
-  "fpr": 0.0011,
-  "fnr": 0.008,
-  "threshold": 0.7,
-  "true_positives": 1488,
-  "true_negatives": 8491,
-  "false_positives": 9,
-  "false_negatives": 12,
-  "best_iteration": 88
+  "auc_roc": 0.9661,
+  "fpr": 0.0148,
+  "fnr": 0.2744,
+  "threshold": 0.5,
+  "true_positives": 1306,
+  "true_negatives": 10049,
+  "false_positives": 151,
+  "false_negatives": 494,
+  "best_iteration": 179,
+  "features": [
+    "hour_familiarity",
+    "geo_velocity_normalized",
+    "is_new_device",
+    "velocity_anomaly",
+    "has_fingerprint",
+    "geo_available",
+    "recent_failed_norm",
+    "dormancy_norm",
+    "has_login_history"
+  ],
+  "feature_importance_gain": {
+    "velocity_anomaly": 178.079,
+    "geo_velocity_normalized": 139.836,
+    "is_new_device": 79.711,
+    "hour_familiarity": 38.577,
+    "has_fingerprint": 31.702,
+    "recent_failed_norm": 26.374,
+    "dormancy_norm": 10.321,
+    "geo_available": 7.321,
+    "has_login_history": 1.705
+  },
+  "scenario_scores": {
+    "routine login (usual device and hour)": 0.0001,
+    "first login after sign-up": 0.0095,
+    "usual hour, new device": 0.0037,
+    "odd hour, usual device": 0.0106,
+    "two typos then success": 0.0004,
+    "new device at an odd hour": 0.3408,
+    "impossible travel (5000 km/h)": 0.9862,
+    "brute force success (8 failures, new device)": 0.9782,
+    "credential stuffing (dormant, new device, no fingerprint, velocity)": 0.9914
+  }
 }

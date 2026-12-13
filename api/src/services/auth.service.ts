@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, count, eq, gte } from "drizzle-orm";
 import { adminDb } from "../db";
 import { tenants } from "../db/schema";
 import {
@@ -22,6 +22,7 @@ import {
   recordLoginAttempt,
 } from "../lib/velocity-anomaly";
 import { lookupIp } from "../lib/geoip";
+import { computeHourFamiliarity } from "../lib/hour-familiarity";
 import { computeGeoVelocity, isImpossibleTravel } from "../lib/geo-velocity";
 import { checkAndRecordDeviceFingerprint } from "./device-fingerprint.service.js";
 import {
@@ -206,21 +207,40 @@ export async function loginUser(input: LoginInput): Promise<LoginOutput> {
       });
     }
 
-    const loginHour = new Date().getUTCHours();
+    // Failed passwords on this account in the last hour (brute force /
+    // spraying that just succeeded). Counted before this attempt is logged.
+    const [{ failedRecent }] = await tenantDb
+      .select({ failedRecent: count() })
+      .from(schema.riskLogs)
+      .where(
+        and(
+          eq(schema.riskLogs.userId, user.id),
+          eq(schema.riskLogs.eventType, "login_failed"),
+          gte(schema.riskLogs.createdAt, new Date(Date.now() - 60 * 60 * 1000))
+        )
+      );
+
+    const now = new Date();
+    const loginHour = now.getUTCHours();
     const featureVector = assembleFeatureVector({
       ipAddress: ipAddress ?? "",
       userAgent: userAgent ?? "",
       fingerprint: fingerprint ?? null,
       loginHour,
-      hourFrequencyScore: computeHourFrequencyScore(
+      hourFrequencyScore: computeHourFamiliarity(
         user.loginHourProfile as number[] | null,
         loginHour
       ),
-      geoLat: user.lastLoginLat ? parseFloat(user.lastLoginLat) : null,
-      geoLng: user.lastLoginLng ? parseFloat(user.lastLoginLng) : null,
+      // Where this login comes from (the model uses it as "GeoIP resolved").
+      geoLat: currentLocation?.lat ?? null,
+      geoLng: currentLocation?.lng ?? null,
       geoVelocityKmh: geoVelocityKmh,
       isNewDevice,
       velocityAnomaly: hasVelocityAnomaly,
+      recentFailedAttempts: Number(failedRecent),
+      daysSinceLastLogin: previousLoginAt
+        ? Math.max(0, (now.getTime() - new Date(previousLoginAt).getTime()) / 86_400_000)
+        : null,
     });
 
     const failOpen = (tenant.settings?.failOpen as boolean) ?? true;
@@ -563,17 +583,4 @@ export async function logFailedLogin(
     ipAddress,
     userAgent,
   });
-}
-function computeHourFrequencyScore(
-  profile: number[] | null,
-  currentHour: number
-): number {
-  // Cold start — no login history yet
-  if (!profile || profile.length !== 24) return 0.5;
-
-  const total = profile.reduce((sum, count) => sum + count, 0);
-  if (total === 0) return 0.5;
-
-  // Frequency of logins at this hour as a fraction of all logins
-  return profile[currentHour] / total;
 }
