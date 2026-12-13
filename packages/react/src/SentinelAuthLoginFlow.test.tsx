@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, waitFor } from "@testing-library/react";
+import { act, render, waitFor } from "@testing-library/react";
 import { SentinelAuthProvider } from "./SentinelAuthProvider.js";
 import { SentinelAuthLoginFlow } from "./SentinelAuthLoginFlow.js";
 import { SentinelAuthFlowElement } from "@sentinelauth/sdk/components";
@@ -91,6 +91,8 @@ describe("SentinelAuthLoginFlow", () => {
       el = container.querySelector("sentinel-auth-flow");
       expect(el).toBeTruthy();
     });
+    // Let the wrapper's effect attach its listeners before dispatching.
+    await act(async () => {});
 
     el!.dispatchEvent(
       new CustomEvent("sentinel-auth-complete", {
@@ -112,6 +114,8 @@ describe("SentinelAuthLoginFlow", () => {
       el = container.querySelector("sentinel-auth-flow");
       expect(el).toBeTruthy();
     });
+    // Let the wrapper's effect attach its listeners before dispatching.
+    await act(async () => {});
 
     expect(() => {
       el!.dispatchEvent(
@@ -133,6 +137,8 @@ describe("SentinelAuthLoginFlow", () => {
       el = container.querySelector("sentinel-auth-flow");
       expect(el).toBeTruthy();
     });
+    // Let the wrapper's effect attach its listeners before dispatching.
+    await act(async () => {});
 
     unmount();
 

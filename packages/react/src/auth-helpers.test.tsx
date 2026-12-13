@@ -143,6 +143,8 @@ describe("appearance and component props", () => {
     });
     expect(el.getAttribute("class")).toBe("my-form");
     expect(el.style.getPropertyValue("--sentinel-primary-color")).toBe("rebeccapurple");
+    // Let the wrapper's effect attach its listeners before dispatching.
+    await act(async () => {});
     el.dispatchEvent(new CustomEvent("sentinel-forgot-password-requested", { bubbles: true, composed: true }));
     expect(onForgotPassword).toHaveBeenCalledTimes(1);
   });

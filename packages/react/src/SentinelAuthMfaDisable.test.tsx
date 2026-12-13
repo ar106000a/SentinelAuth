@@ -1,6 +1,6 @@
 // packages/react/src/SentinelAuthMfaDisable.test.tsx
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, waitFor } from "@testing-library/react";
+import { act, render, waitFor } from "@testing-library/react";
 import { SentinelAuthProvider } from "./SentinelAuthProvider.js";
 import { SentinelAuthMfaDisable } from "./SentinelAuthMfaDisable.js";
 
@@ -50,6 +50,8 @@ describe("SentinelAuthMfaDisable", () => {
       el = container.querySelector("sentinel-auth-mfa-disable");
       expect(el).toBeTruthy();
     });
+    // Let the wrapper's effect attach its listeners before dispatching.
+    await act(async () => {});
 
     el!.dispatchEvent(
       new CustomEvent("sentinel-mfa-disable-complete", {
@@ -71,6 +73,8 @@ describe("SentinelAuthMfaDisable", () => {
       el = container.querySelector("sentinel-auth-mfa-disable");
       expect(el).toBeTruthy();
     });
+    // Let the wrapper's effect attach its listeners before dispatching.
+    await act(async () => {});
 
     el!.dispatchEvent(
       new CustomEvent("sentinel-mfa-disable-error", {
@@ -93,6 +97,8 @@ describe("SentinelAuthMfaDisable", () => {
       el = container.querySelector("sentinel-auth-mfa-disable");
       expect(el).toBeTruthy();
     });
+    // Let the wrapper's effect attach its listeners before dispatching.
+    await act(async () => {});
 
     unmount();
 

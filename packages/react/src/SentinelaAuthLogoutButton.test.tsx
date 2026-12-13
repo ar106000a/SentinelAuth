@@ -1,6 +1,6 @@
 // packages/react/src/SentinelAuthLogoutButton.test.tsx
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, waitFor } from "@testing-library/react";
+import { act, render, waitFor } from "@testing-library/react";
 import { SentinelAuthProvider } from "./SentinelAuthProvider.js";
 import { SentinelAuthLogoutButton } from "./SentinelAuthLogoutButton.js";
 
@@ -52,6 +52,8 @@ describe("SentinelAuthLogoutButton", () => {
       el = container.querySelector("sentinel-auth-logout-button");
       expect(el).toBeTruthy();
     });
+    // Let the wrapper's effect attach its listeners before dispatching.
+    await act(async () => {});
 
     el!.dispatchEvent(
       new CustomEvent("sentinel-logout-complete", {
@@ -73,6 +75,8 @@ describe("SentinelAuthLogoutButton", () => {
       el = container.querySelector("sentinel-auth-logout-button");
       expect(el).toBeTruthy();
     });
+    // Let the wrapper's effect attach its listeners before dispatching.
+    await act(async () => {});
 
     el!.dispatchEvent(
       new CustomEvent("sentinel-logout-error", {
@@ -95,6 +99,8 @@ describe("SentinelAuthLogoutButton", () => {
       el = container.querySelector("sentinel-auth-logout-button");
       expect(el).toBeTruthy();
     });
+    // Let the wrapper's effect attach its listeners before dispatching.
+    await act(async () => {});
 
     unmount();
 
