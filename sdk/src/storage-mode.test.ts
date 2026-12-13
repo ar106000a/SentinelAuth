@@ -44,7 +44,10 @@ describe("SDK Storage Mode (tokenTransport: 'storage')", () => {
 
   describe("1. Key namespacing and storage adapter", () => {
     it("computes key matching sentinel_rt_<sha16>", () => {
-      const key = computeStorageKey("https://api.example.com", "test-api-key-12345");
+      const key = computeStorageKey(
+        "https://api.example.com",
+        "test-api-key-12345"
+      );
       expect(key).toMatch(/^sentinel_rt_[a-f0-9]{16}$/);
     });
 
@@ -99,7 +102,8 @@ describe("SDK Storage Mode (tokenTransport: 'storage')", () => {
 
       await client.post("/test", { hello: "world" });
 
-      const [, options] = (global.fetch as ReturnType<typeof vi.fn>).mock.calls[0];
+      const [, options] = (global.fetch as ReturnType<typeof vi.fn>).mock
+        .calls[0];
       expect(options.credentials).toBe("omit");
     });
 
@@ -117,7 +121,8 @@ describe("SDK Storage Mode (tokenTransport: 'storage')", () => {
         { hello: "world" }
       );
 
-      const [url, options] = (global.fetch as ReturnType<typeof vi.fn>).mock.calls[0];
+      const [url, options] = (global.fetch as ReturnType<typeof vi.fn>).mock
+        .calls[0];
       expect(url).toBe("https://auth.acme.com/test");
       expect(options.credentials).toBe("include");
     });
@@ -125,7 +130,10 @@ describe("SDK Storage Mode (tokenTransport: 'storage')", () => {
 
   describe("3. Silent restore on construction (ready promise)", () => {
     it("silently restores session if refresh token is present in storage", async () => {
-      const storageKey = computeStorageKey("https://api.example.com", "test-key");
+      const storageKey = computeStorageKey(
+        "https://api.example.com",
+        "test-key"
+      );
       const mockStorage = createTestStorage({
         [storageKey]: "stored-rt-123",
       });
@@ -155,7 +163,10 @@ describe("SDK Storage Mode (tokenTransport: 'storage')", () => {
     });
 
     it("clears storage and emits session-expired when silent restore fails", async () => {
-      const storageKey = computeStorageKey("https://api.example.com", "test-key");
+      const storageKey = computeStorageKey(
+        "https://api.example.com",
+        "test-key"
+      );
       const mockStorage = createTestStorage({
         [storageKey]: "expired-rt-123",
       });
@@ -164,7 +175,10 @@ describe("SDK Storage Mode (tokenTransport: 'storage')", () => {
       mockFetchJson(
         {
           success: false,
-          error: { message: "Invalid refresh token", code: "AUTHENTICATION_ERROR" },
+          error: {
+            message: "Invalid refresh token",
+            code: "AUTHENTICATION_ERROR",
+          },
         },
         401
       );
@@ -190,7 +204,10 @@ describe("SDK Storage Mode (tokenTransport: 'storage')", () => {
     });
 
     it("preserves the session on network and 5xx refresh failures", async () => {
-      const storageKey = computeStorageKey("https://api.example.com", "test-key");
+      const storageKey = computeStorageKey(
+        "https://api.example.com",
+        "test-key"
+      );
       const mockStorage = createTestStorage();
       const sdk = new SentinelAuth({
         apiUrl: "https://api.example.com",
@@ -224,34 +241,42 @@ describe("SDK Storage Mode (tokenTransport: 'storage')", () => {
       sdk.dispose();
     });
 
-    it.each([401, 403])("clears the session on refresh status %i", async (status) => {
-      const storageKey = computeStorageKey("https://api.example.com", "test-key");
-      const mockStorage = createTestStorage();
-      const sdk = new SentinelAuth({
-        apiUrl: "https://api.example.com",
-        apiKey: "test-key",
-        storage: mockStorage,
-      });
-      await sdk.ready;
-      mockStorage.raw.set(storageKey, "rt-invalid");
-      sdk.setAccessToken("at-invalid");
+    it.each([401, 403])(
+      "clears the session on refresh status %i",
+      async (status) => {
+        const storageKey = computeStorageKey(
+          "https://api.example.com",
+          "test-key"
+        );
+        const mockStorage = createTestStorage();
+        const sdk = new SentinelAuth({
+          apiUrl: "https://api.example.com",
+          apiKey: "test-key",
+          storage: mockStorage,
+        });
+        await sdk.ready;
+        mockStorage.raw.set(storageKey, "rt-invalid");
+        sdk.setAccessToken("at-invalid");
 
-      const expiredHandler = vi.fn();
-      const signedOutHandler = vi.fn();
-      sdk.addEventListener("session-expired", expiredHandler);
-      sdk.addEventListener("signed-out", signedOutHandler);
-      mockFetchJson(
-        { success: false, error: { message: "Invalid refresh token" } },
-        status
-      );
+        const expiredHandler = vi.fn();
+        const signedOutHandler = vi.fn();
+        sdk.addEventListener("session-expired", expiredHandler);
+        sdk.addEventListener("signed-out", signedOutHandler);
+        mockFetchJson(
+          { success: false, error: { message: "Invalid refresh token" } },
+          status
+        );
 
-      await expect(sdk.refresh()).rejects.toMatchObject({ statusCode: status });
-      expect(mockStorage.raw.has(storageKey)).toBe(false);
-      expect(sdk.getAccessToken()).toBeNull();
-      expect(expiredHandler).toHaveBeenCalledTimes(1);
-      expect(signedOutHandler).toHaveBeenCalledTimes(1);
-      sdk.dispose();
-    });
+        await expect(sdk.refresh()).rejects.toMatchObject({
+          statusCode: status,
+        });
+        expect(mockStorage.raw.has(storageKey)).toBe(false);
+        expect(sdk.getAccessToken()).toBeNull();
+        expect(expiredHandler).toHaveBeenCalledTimes(1);
+        expect(signedOutHandler).toHaveBeenCalledTimes(1);
+        sdk.dispose();
+      }
+    );
 
     it("retains cookie-mode state on transient refresh failures and expires it on 401", async () => {
       const hostUrl = "https://auth.example.com";
@@ -357,7 +382,10 @@ describe("SDK Storage Mode (tokenTransport: 'storage')", () => {
 
   describe("5. Refresh and 401 retry in storage mode", () => {
     it("sends refreshToken in JSON body on /api/auth/refresh", async () => {
-      const storageKey = computeStorageKey("https://api.example.com", "test-key");
+      const storageKey = computeStorageKey(
+        "https://api.example.com",
+        "test-key"
+      );
       const mockStorage = createTestStorage({
         [storageKey]: "current-rt-789",
       });
@@ -400,7 +428,10 @@ describe("SDK Storage Mode (tokenTransport: 'storage')", () => {
     });
 
     it("retries once after 401 and succeeds", async () => {
-      const storageKey = computeStorageKey("https://api.example.com", "test-key");
+      const storageKey = computeStorageKey(
+        "https://api.example.com",
+        "test-key"
+      );
       const mockStorage = createTestStorage({
         [storageKey]: "rt-before-call",
       });
@@ -456,7 +487,10 @@ describe("SDK Storage Mode (tokenTransport: 'storage')", () => {
 
   describe("6. Logout in storage mode", () => {
     it("passes refreshToken in JSON body to /api/auth/logout and clears storage", async () => {
-      const storageKey = computeStorageKey("https://api.example.com", "test-key");
+      const storageKey = computeStorageKey(
+        "https://api.example.com",
+        "test-key"
+      );
       const mockStorage = createTestStorage({
         [storageKey]: "rt-for-logout",
       });
@@ -493,7 +527,8 @@ describe("SDK Storage Mode (tokenTransport: 'storage')", () => {
       expect(mockStorage.removeItem).toHaveBeenCalled();
       expect(signedOutHandler).toHaveBeenCalledTimes(1);
 
-      const logoutCall = (global.fetch as ReturnType<typeof vi.fn>).mock.calls[1];
+      const logoutCall = (global.fetch as ReturnType<typeof vi.fn>).mock
+        .calls[1];
       expect(logoutCall[0]).toBe("https://api.example.com/api/auth/logout");
       expect(logoutCall[1].credentials).toBe("omit");
       expect(logoutCall[1].headers["X-User-Token"]).toBeUndefined();
@@ -536,7 +571,10 @@ describe("SDK Storage Mode (tokenTransport: 'storage')", () => {
 
       (global as any).BroadcastChannel = MockBroadcastChannel;
 
-      const storageKey = computeStorageKey("https://api.example.com", "test-api-key");
+      const storageKey = computeStorageKey(
+        "https://api.example.com",
+        "test-api-key"
+      );
       const sharedStore = createTestStorage({
         [storageKey]: "rt-shared-1",
       });
@@ -547,7 +585,11 @@ describe("SDK Storage Mode (tokenTransport: 'storage')", () => {
       });
 
       const sm1 = new SessionManager(
-        { post: initialMockPost, postWithTarget: initialMockPost, get: vi.fn() } as any,
+        {
+          post: initialMockPost,
+          postWithTarget: initialMockPost,
+          get: vi.fn(),
+        } as any,
         {
           apiUrl: "https://api.example.com",
           apiKey: "test-api-key",
@@ -557,7 +599,11 @@ describe("SDK Storage Mode (tokenTransport: 'storage')", () => {
       );
 
       const sm2 = new SessionManager(
-        { post: initialMockPost, postWithTarget: initialMockPost, get: vi.fn() } as any,
+        {
+          post: initialMockPost,
+          postWithTarget: initialMockPost,
+          get: vi.fn(),
+        } as any,
         {
           apiUrl: "https://api.example.com",
           apiKey: "test-api-key",
@@ -617,7 +663,8 @@ describe("SDK Storage Mode (tokenTransport: 'storage')", () => {
         await sdk.ready;
 
         sharedStorage.raw.delete(storageKey);
-        const channel = (sdk as any).sessionManager.broadcastChannel as MockBroadcastChannel;
+        const channel = (sdk as any).sessionManager
+          .broadcastChannel as MockBroadcastChannel;
         channel.onmessage?.({
           data: {
             type: "REFRESH_SUCCESS",
@@ -637,7 +684,8 @@ describe("SDK Storage Mode (tokenTransport: 'storage')", () => {
             originalDescriptor
           );
         } else {
-          delete (globalThis as { BroadcastChannel?: unknown }).BroadcastChannel;
+          delete (globalThis as { BroadcastChannel?: unknown })
+            .BroadcastChannel;
         }
       }
     });

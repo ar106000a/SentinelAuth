@@ -1,5 +1,5 @@
 import { hostProps, type SentinelAuthElementProps } from "./appearance.js";
-import {  useEffect, useRef } from "react";
+import { useEffect, useRef } from "react";
 import { useRegisterComponents } from "./useRegisterComponents.js";
 import type { LoginResponse, MfaVerifyResponse } from "@sentinelauth/types";
 import type { SentinelAuthFlowElement } from "@sentinelauth/sdk/components";
@@ -18,13 +18,15 @@ export interface SentinelAuthLoginFlowProps extends SentinelAuthElementProps {
 
 export function SentinelAuthLoginFlow({
   onSuccess,
-  onError, onForgotPassword, className, style, appearance,
+  onError,
+  onForgotPassword,
+  className,
+  style,
+  appearance,
 }: SentinelAuthLoginFlowProps) {
-  const {sdk} = useSentinelAuth();
+  const { sdk } = useSentinelAuth();
   const registered = useRegisterComponents();
   const elementRef = useRef<SentinelAuthFlowElement | null>(null);
-
-
 
   useEffect(() => {
     const el = elementRef.current;
@@ -58,7 +60,10 @@ export function SentinelAuthLoginFlow({
 
     return () => {
       el.removeEventListener("sentinel-auth-complete", handleComplete);
-      el.removeEventListener("sentinel-forgot-password-requested", handleForgot);
+      el.removeEventListener(
+        "sentinel-forgot-password-requested",
+        handleForgot
+      );
     };
   }, [registered, sdk, onSuccess, onError, onForgotPassword]);
 
@@ -66,8 +71,13 @@ export function SentinelAuthLoginFlow({
     return null;
   }
 
-  // @ts-expect-error custom element not in JSX.IntrinsicElements --
-  // suppressed HERE, once, inside the package. No tenant ever sees
-  // this comment or needs to write it themselves.
-  return <sentinel-auth-flow ref={elementRef} {...hostProps({ className, style, appearance })} />;
+  // The custom element is not in JSX.IntrinsicElements. The error is
+  // suppressed here, once, inside the package; no tenant ever sees it.
+  return (
+    // @ts-expect-error custom element not in JSX.IntrinsicElements
+    <sentinel-auth-flow
+      ref={elementRef}
+      {...hostProps({ className, style, appearance })}
+    />
+  );
 }

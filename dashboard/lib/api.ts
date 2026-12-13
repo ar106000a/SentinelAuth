@@ -159,7 +159,12 @@ export function resetTenantPassword(
  * the same reason as dashboardLogin above, rather than guessed.
  */
 export type TokenTransportChoice = "body" | "cookie";
-export type DomainStatus = "none" | "pending" | "verified" | "active" | "degraded";
+export type DomainStatus =
+  | "none"
+  | "pending"
+  | "verified"
+  | "active"
+  | "degraded";
 
 export interface OriginWarning {
   origin: string;
@@ -215,7 +220,11 @@ export interface DomainVerifyResult {
 }
 
 export function fetchTenantSettings() {
-  return apiFetch<TenantSettingsDetail>("/dashboard/settings", {}, { redirectOnAuthError: true });
+  return apiFetch<TenantSettingsDetail>(
+    "/dashboard/settings",
+    {},
+    { redirectOnAuthError: true }
+  );
 }
 
 export function updateTenantSettings(partial: {
@@ -346,17 +355,22 @@ export interface AuditLogFilters {
 
 /** Local midnight (or end of day) of a YYYY-MM-DD date, as an ISO instant. */
 function dayBoundary(date: string, end: boolean): string {
-  return new Date(`${date}T${end ? "23:59:59.999" : "00:00:00.000"}`).toISOString();
+  return new Date(
+    `${date}T${end ? "23:59:59.999" : "00:00:00.000"}`
+  ).toISOString();
 }
 
 export function fetchAuditLogs(params: AuditLogFilters = {}) {
   const query = new URLSearchParams();
-  if (params.eventTypes?.length) query.set("eventType", params.eventTypes.join(","));
-  if (params.fromDate) query.set("fromDate", dayBoundary(params.fromDate, false));
+  if (params.eventTypes?.length)
+    query.set("eventType", params.eventTypes.join(","));
+  if (params.fromDate)
+    query.set("fromDate", dayBoundary(params.fromDate, false));
   if (params.toDate) query.set("toDate", dayBoundary(params.toDate, true));
   if (params.user) query.set("user", params.user);
   if (params.ip) query.set("ip", params.ip);
-  if (params.minRisk !== undefined) query.set("minRisk", String(params.minRisk));
+  if (params.minRisk !== undefined)
+    query.set("minRisk", String(params.minRisk));
   if (params.mfa !== undefined) query.set("mfa", String(params.mfa));
   if (params.page) query.set("page", String(params.page));
   if (params.limit) query.set("limit", String(params.limit));
@@ -398,7 +412,9 @@ export interface AnalyticsOverview {
 }
 
 export function fetchAnalyticsOverview(days: number) {
-  return apiFetch<AnalyticsOverview>(`/dashboard/analytics/overview?days=${days}`);
+  return apiFetch<AnalyticsOverview>(
+    `/dashboard/analytics/overview?days=${days}`
+  );
 }
 
 export interface LoginVolumeBucket {

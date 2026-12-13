@@ -61,7 +61,9 @@ import {
  * One helper owns cookie attributes; no Domain attribute (host-only).
  */
 function isSecureCookie(hostUrl: string | null): boolean {
-  return env.NODE_ENV === "production" || Boolean(hostUrl?.startsWith("https://"));
+  return (
+    env.NODE_ENV === "production" || Boolean(hostUrl?.startsWith("https://"))
+  );
 }
 
 function setRefreshCookie(
@@ -92,10 +94,16 @@ function deleteRefreshCookie(c: Context, hostUrl: string | null): void {
 // Origin allowlist & no-Origin+cookie checks are enforced for all /api/* routes
 // by tenantOriginGuard before any route handler runs.
 
-async function readOptionalRefreshBodyToken(c: Context): Promise<string | undefined> {
+async function readOptionalRefreshBodyToken(
+  c: Context
+): Promise<string | undefined> {
   try {
     const body = (await c.req.json()) as { refreshToken?: unknown } | null;
-    if (body && typeof body.refreshToken === "string" && body.refreshToken.length > 0) {
+    if (
+      body &&
+      typeof body.refreshToken === "string" &&
+      body.refreshToken.length > 0
+    ) {
       return body.refreshToken;
     }
   } catch {
@@ -203,14 +211,11 @@ auth.post("/login", credentialStuffingGuard, async (c) => {
 
     if (carrier === "cookie") {
       if (cookieMaxAgeSeconds === undefined) {
-        throw new Error("cookieMaxAgeSeconds missing when refreshToken was issued");
+        throw new Error(
+          "cookieMaxAgeSeconds missing when refreshToken was issued"
+        );
       }
-      setRefreshCookie(
-        c,
-        refreshToken,
-        cookieMaxAgeSeconds,
-        transport.hostUrl
-      );
+      setRefreshCookie(c, refreshToken, cookieMaxAgeSeconds, transport.hostUrl);
       return successResponse(c, { ...result, transport }, 200);
     }
 
@@ -313,7 +318,10 @@ auth.post("/refresh", async (c) => {
     originHeader,
   });
 
-  if (matrix.responseCarrier === "cookie" || matrix.responseCarrier === "both") {
+  if (
+    matrix.responseCarrier === "cookie" ||
+    matrix.responseCarrier === "both"
+  ) {
     setRefreshCookie(
       c,
       result.refreshToken,
@@ -572,14 +580,15 @@ auth.post("/mfa/verify", async (c) => {
     );
   }
 
-  const { refreshToken, cookieMaxAgeSeconds, ...result } = await verifyMfaChallenge({
-    tenantId,
-    sessionChallenge: parsed.data.sessionChallenge,
-    code: parsed.data.code,
-    ipAddress: ip ?? undefined,
-    userAgent: c.req.header("user-agent") ?? null,
-    fingerprint: parsed.data.fingerprint ?? null,
-  });
+  const { refreshToken, cookieMaxAgeSeconds, ...result } =
+    await verifyMfaChallenge({
+      tenantId,
+      sessionChallenge: parsed.data.sessionChallenge,
+      code: parsed.data.code,
+      ipAddress: ip ?? undefined,
+      userAgent: c.req.header("user-agent") ?? null,
+      fingerprint: parsed.data.fingerprint ?? null,
+    });
 
   const tCtx = c.get("transportContext");
   const originHeader = c.req.header("Origin");

@@ -59,13 +59,18 @@ export function useSentinelAuth() {
   );
 
   const resetPassword = useCallback(
-    (email: string, otp: string, newPassword: string): Promise<ResetPasswordResponse> =>
+    (
+      email: string,
+      otp: string,
+      newPassword: string
+    ): Promise<ResetPasswordResponse> =>
       sdk.resetPassword(email, otp, newPassword),
     [sdk]
   );
 
   const setupMfa = useCallback(
-    (accessToken?: string): Promise<MfaSetupResponse> => sdk.setupMfa(accessToken),
+    (accessToken?: string): Promise<MfaSetupResponse> =>
+      sdk.setupMfa(accessToken),
     [sdk]
   );
 
@@ -90,7 +95,10 @@ export function useSentinelAuth() {
   const getAccessToken = useCallback(() => sdk.getAccessToken(), [sdk]);
   const getTransportState = useCallback(() => sdk.getTransportState(), [sdk]);
   const getUser = useCallback(() => sdk.getUser(), [sdk]);
-  const getValidAccessToken = useCallback(() => sdk.getValidAccessToken(), [sdk]);
+  const getValidAccessToken = useCallback(
+    () => sdk.getValidAccessToken(),
+    [sdk]
+  );
 
   return {
     register,

@@ -90,7 +90,10 @@ describe("useAuth and guards", () => {
   it("RequireAuth shows the fallback, then calls onUnauthenticated once when signed out", async () => {
     const onUnauthenticated = vi.fn();
     const { queryByText, rerender } = render(
-      <RequireAuth fallback={<p>loading</p>} onUnauthenticated={onUnauthenticated}>
+      <RequireAuth
+        fallback={<p>loading</p>}
+        onUnauthenticated={onUnauthenticated}
+      >
         <p>secret</p>
       </RequireAuth>,
       { wrapper }
@@ -99,7 +102,10 @@ describe("useAuth and guards", () => {
     await waitFor(() => expect(onUnauthenticated).toHaveBeenCalledTimes(1));
     // A new inline callback on re-render must not trigger another redirect.
     rerender(
-      <RequireAuth fallback={<p>loading</p>} onUnauthenticated={() => onUnauthenticated()}>
+      <RequireAuth
+        fallback={<p>loading</p>}
+        onUnauthenticated={() => onUnauthenticated()}
+      >
         <p>secret</p>
       </RequireAuth>
     );
@@ -122,8 +128,17 @@ describe("useAuth and guards", () => {
 describe("appearance and component props", () => {
   it("maps appearance variables to --sentinel-* custom properties", () => {
     expect(
-      appearanceToStyle({ variables: { primaryColor: "#0f766e", borderRadius: "10px", padding: "" } })
-    ).toEqual({ "--sentinel-primary-color": "#0f766e", "--sentinel-border-radius": "10px" });
+      appearanceToStyle({
+        variables: {
+          primaryColor: "#0f766e",
+          borderRadius: "10px",
+          padding: "",
+        },
+      })
+    ).toEqual({
+      "--sentinel-primary-color": "#0f766e",
+      "--sentinel-border-radius": "10px",
+    });
   });
 
   it("applies appearance, className and onForgotPassword to the login flow", async () => {
@@ -137,15 +152,24 @@ describe("appearance and component props", () => {
       { wrapper }
     );
     const el = await waitFor(() => {
-      const found = container.querySelector("sentinel-auth-flow") as HTMLElement | null;
+      const found = container.querySelector(
+        "sentinel-auth-flow"
+      ) as HTMLElement | null;
       expect(found).toBeTruthy();
       return found!;
     });
     expect(el.getAttribute("class")).toBe("my-form");
-    expect(el.style.getPropertyValue("--sentinel-primary-color")).toBe("rebeccapurple");
+    expect(el.style.getPropertyValue("--sentinel-primary-color")).toBe(
+      "rebeccapurple"
+    );
     // Let the wrapper's effect attach its listeners before dispatching.
     await act(async () => {});
-    el.dispatchEvent(new CustomEvent("sentinel-forgot-password-requested", { bubbles: true, composed: true }));
+    el.dispatchEvent(
+      new CustomEvent("sentinel-forgot-password-requested", {
+        bubbles: true,
+        composed: true,
+      })
+    );
     expect(onForgotPassword).toHaveBeenCalledTimes(1);
   });
 });

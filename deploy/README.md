@@ -6,14 +6,14 @@ Let's Encrypt certificates.
 
 ## What runs
 
-| Service | Image | Public |
-|---|---|---|
-| caddy | `caddy:2-alpine` | 80, 443 |
-| api | root `Dockerfile`, target `api` | via `https://API_DOMAIN` |
-| dashboard | root `Dockerfile`, target `dashboard` | via `https://DASHBOARD_DOMAIN` |
-| reference-app (optional, `--profile demo`) | root `Dockerfile`, target `reference-app` | via `https://DEMO_DOMAIN` |
-| ai | `ai/Dockerfile` (trains the model at build) | internal |
-| postgres, redis | official images, persistent volumes | internal |
+| Service                                    | Image                                       | Public                         |
+| ------------------------------------------ | ------------------------------------------- | ------------------------------ |
+| caddy                                      | `caddy:2-alpine`                            | 80, 443                        |
+| api                                        | root `Dockerfile`, target `api`             | via `https://API_DOMAIN`       |
+| dashboard                                  | root `Dockerfile`, target `dashboard`       | via `https://DASHBOARD_DOMAIN` |
+| reference-app (optional, `--profile demo`) | root `Dockerfile`, target `reference-app`   | via `https://DEMO_DOMAIN`      |
+| ai                                         | `ai/Dockerfile` (trains the model at build) | internal                       |
+| postgres, redis                            | official images, persistent volumes         | internal                       |
 
 The API container runs `db:setup` on every start (migrations, application
 role, row-level security; all idempotent), then serves.
@@ -58,7 +58,7 @@ role, row-level security; all idempotent), then serves.
   `EDGE_CNAME_TARGET` (defaults to `API_DOMAIN`) and verify it in the
   dashboard. Serving those hosts needs an edge proxy with on-demand TLS that
   asks `GET /internal/domain-allowed?domain=…` (header `X-Edge-Secret:
-  EDGE_SHARED_SECRET`) before issuing a certificate. Body transport, the
+EDGE_SHARED_SECRET`) before issuing a certificate. Body transport, the
   default, needs none of this.
 
 ## Notes

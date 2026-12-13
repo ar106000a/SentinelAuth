@@ -1,9 +1,4 @@
-export type TraceWorkspace =
-  | "sdk"
-  | "packages"
-  | "ai"
-  | "api"
-  | "dashboard";
+export type TraceWorkspace = "sdk" | "packages" | "ai" | "api" | "dashboard";
 
 export type TraceDirection = "enter" | "exit" | "call" | "error";
 
@@ -18,8 +13,10 @@ export interface FlowTraceEvent {
   metadata: Record<string, string | number | boolean>;
 }
 
-export interface FlowTraceInput
-  extends Omit<FlowTraceEvent, "timestamp" | "metadata"> {
+export interface FlowTraceInput extends Omit<
+  FlowTraceEvent,
+  "timestamp" | "metadata"
+> {
   metadata?: Record<string, unknown>;
 }
 
@@ -80,7 +77,9 @@ export function setFlowTraceLogging(enabled: boolean): void {
 }
 
 export function getFlowTraceEvents(traceId?: string): FlowTraceEvent[] {
-  return recordedEvents.filter((event) => !traceId || event.traceId === traceId);
+  return recordedEvents.filter(
+    (event) => !traceId || event.traceId === traceId
+  );
 }
 
 export function clearFlowTraceEvents(): void {
@@ -90,7 +89,15 @@ export function clearFlowTraceEvents(): void {
 export function printFlowTraceSummary(events: readonly FlowTraceEvent[]): void {
   console.table(
     events.map(
-      ({ timestamp, traceId, workspace, fnOrRoute, direction, durationMs, metadata }) => ({
+      ({
+        timestamp,
+        traceId,
+        workspace,
+        fnOrRoute,
+        direction,
+        durationMs,
+        metadata,
+      }) => ({
         timestamp,
         traceId,
         workspace,

@@ -1,4 +1,12 @@
-import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from "vitest";
+import {
+  describe,
+  it,
+  expect,
+  beforeAll,
+  afterAll,
+  beforeEach,
+  vi,
+} from "vitest";
 import app from "../index.js";
 import { adminDb } from "../db/index.js";
 import { tenants, users, otpTokens } from "../db/schema/index.js";
@@ -79,14 +87,19 @@ describe("Layered Rate Limiting Integration Tests", () => {
       new Request("http://localhost/api/auth/register", {
         method: "POST",
         headers: authHeaders(),
-        body: JSON.stringify({ email: TARGET_USER_EMAIL, password: USER_PASSWORD }),
+        body: JSON.stringify({
+          email: TARGET_USER_EMAIL,
+          password: USER_PASSWORD,
+        }),
       })
     );
 
     const [user] = await adminDb
       .select({ id: users.id })
       .from(users)
-      .where(and(eq(users.tenantId, tenantId), eq(users.email, TARGET_USER_EMAIL)));
+      .where(
+        and(eq(users.tenantId, tenantId), eq(users.email, TARGET_USER_EMAIL))
+      );
     userId = user.id;
 
     await adminDb
@@ -177,7 +190,9 @@ describe("Layered Rate Limiting Integration Tests", () => {
             headers: authHeaders({
               "x-forwarded-for": sharedIp,
             }),
-            body: JSON.stringify({ email: `attacker-victim-${i + 1}@example.com` }),
+            body: JSON.stringify({
+              email: `attacker-victim-${i + 1}@example.com`,
+            }),
           })
         )
       )
@@ -188,7 +203,10 @@ describe("Layered Rate Limiting Integration Tests", () => {
         allowedCount++;
       } else if (res.status === 429) {
         rateLimitedCount++;
-        const body = (await res.json()) as { error: string; retryAfter: number };
+        const body = (await res.json()) as {
+          error: string;
+          retryAfter: number;
+        };
         expect(body.error).toBe("Too many requests");
         expect(res.headers.get("Retry-After")).toBeDefined();
       }

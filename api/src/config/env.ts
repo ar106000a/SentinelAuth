@@ -67,7 +67,9 @@ const envSchema = z.object({
   // dashboard cookie. Comma-separated.
   DASHBOARD_ORIGINS: z
     .string()
-    .default("http://localhost:3001,http://localhost:3002,http://localhost:3003")
+    .default(
+      "http://localhost:3001,http://localhost:3002,http://localhost:3003"
+    )
     .transform((v) =>
       v
         .split(",")
@@ -185,7 +187,9 @@ data.EMAIL_TRANSPORT ??= data.NODE_ENV === "production" ? "gmail" : "console";
 
 if (data.NODE_ENV === "production" && data.EMAIL_TRANSPORT === "console") {
   console.error("Invalid environment variables:");
-  console.error("  EMAIL_TRANSPORT: 'console' is not allowed when NODE_ENV=production");
+  console.error(
+    "  EMAIL_TRANSPORT: 'console' is not allowed when NODE_ENV=production"
+  );
   process.exit(1);
 }
 

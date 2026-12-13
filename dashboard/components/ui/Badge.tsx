@@ -16,7 +16,11 @@ export interface RiskBadgeProps {
  * different buckets. The tier word exists only for screen readers and
  * filter UIs, never as the visible label.
  */
-export function RiskBadge({ score, showValue = true, className }: RiskBadgeProps) {
+export function RiskBadge({
+  score,
+  showValue = true,
+  className,
+}: RiskBadgeProps) {
   const color = riskColor(score);
   const tier = riskTier(score);
 
@@ -32,7 +36,9 @@ export function RiskBadge({ score, showValue = true, className }: RiskBadgeProps
         aria-hidden="true"
       />
       {showValue && (
-        <span className="text-data text-xs text-[var(--color-text-secondary)]">{score.toFixed(2)}</span>
+        <span className="text-data text-xs text-[var(--color-text-secondary)]">
+          {score.toFixed(2)}
+        </span>
       )}
     </span>
   );

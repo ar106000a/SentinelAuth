@@ -1,11 +1,30 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
-import { Card, PageHeader, StatusBadge, buttonPrimary, buttonSecondary, inputClass } from "../../components/ui";
+import {
+  Card,
+  PageHeader,
+  StatusBadge,
+  buttonPrimary,
+  buttonSecondary,
+  inputClass,
+} from "../../components/ui";
 import { useAuth } from "@sentinelauth/react";
-import { byNewest, money, shortDate, useWorkspace, type InvoiceStatus } from "../../lib/store";
+import {
+  byNewest,
+  money,
+  shortDate,
+  useWorkspace,
+  type InvoiceStatus,
+} from "../../lib/store";
 
-const filters: Array<InvoiceStatus | "all"> = ["all", "draft", "sent", "overdue", "paid"];
+const filters: Array<InvoiceStatus | "all"> = [
+  "all",
+  "draft",
+  "sent",
+  "overdue",
+  "paid",
+];
 
 export default function InvoicesPage() {
   const { user } = useAuth();
@@ -23,15 +42,22 @@ export default function InvoicesPage() {
   }, []);
 
   if (!data) return null;
-  const clientName = (id: string) => data.clients.find((c) => c.id === id)?.name ?? "Unknown client";
-  const rows = data.invoices.filter((i) => filter === "all" || i.status === filter).sort(byNewest);
+  const clientName = (id: string) =>
+    data.clients.find((c) => c.id === id)?.name ?? "Unknown client";
+  const rows = data.invoices
+    .filter((i) => filter === "all" || i.status === filter)
+    .sort(byNewest);
 
   return (
     <>
       <PageHeader
         title="Invoices"
         subtitle={`${data.invoices.length} invoices · ${money(data.invoices.reduce((t, i) => t + i.amount, 0))} billed`}
-        action={<button className={buttonPrimary} onClick={() => setCreating(true)}>New invoice</button>}
+        action={
+          <button className={buttonPrimary} onClick={() => setCreating(true)}>
+            New invoice
+          </button>
+        }
       />
 
       {creating && (
@@ -52,7 +78,9 @@ export default function InvoicesPage() {
             key={f}
             onClick={() => setFilter(f)}
             className={`rounded-full px-3 py-1 text-sm capitalize ${
-              filter === f ? "bg-foreground text-white" : "border border-line bg-white text-stone-600 hover:border-stone-300"
+              filter === f
+                ? "bg-foreground text-white"
+                : "border border-line bg-white text-stone-600 hover:border-stone-300"
             }`}
           >
             {f}
@@ -81,21 +109,37 @@ export default function InvoicesPage() {
                 </td>
                 <td className="px-5 py-3">{clientName(i.clientId)}</td>
                 <td className="px-5 py-3 text-muted">{shortDate(i.dueOn)}</td>
-                <td className="px-5 py-3 text-right font-medium tabular-nums">{money(i.amount)}</td>
-                <td className="px-5 py-3"><StatusBadge status={i.status} /></td>
+                <td className="px-5 py-3 text-right font-medium tabular-nums">
+                  {money(i.amount)}
+                </td>
+                <td className="px-5 py-3">
+                  <StatusBadge status={i.status} />
+                </td>
                 <td className="px-5 py-3 text-right">
                   {i.status === "draft" && (
-                    <button className="text-brand hover:underline" onClick={() => setInvoiceStatus(i.id, "sent")}>Send</button>
+                    <button
+                      className="text-brand hover:underline"
+                      onClick={() => setInvoiceStatus(i.id, "sent")}
+                    >
+                      Send
+                    </button>
                   )}
                   {(i.status === "sent" || i.status === "overdue") && (
-                    <button className="text-brand hover:underline" onClick={() => setInvoiceStatus(i.id, "paid")}>Mark paid</button>
+                    <button
+                      className="text-brand hover:underline"
+                      onClick={() => setInvoiceStatus(i.id, "paid")}
+                    >
+                      Mark paid
+                    </button>
                   )}
                 </td>
               </tr>
             ))}
             {rows.length === 0 && (
               <tr>
-                <td colSpan={6} className="px-5 py-10 text-center text-muted">No {filter} invoices.</td>
+                <td colSpan={6} className="px-5 py-10 text-center text-muted">
+                  No {filter} invoices.
+                </td>
               </tr>
             )}
           </tbody>
@@ -111,7 +155,14 @@ function NewInvoiceForm({
   onCancel,
 }: {
   clients: { id: string; name: string }[];
-  onCreate: (inv: { clientId: string; description: string; amount: number; issuedOn: string; dueOn: string; status: InvoiceStatus }) => void;
+  onCreate: (inv: {
+    clientId: string;
+    description: string;
+    amount: number;
+    issuedOn: string;
+    dueOn: string;
+    status: InvoiceStatus;
+  }) => void;
   onCancel: () => void;
 }) {
   const [{ today, in30 }] = useState(() => {
@@ -141,28 +192,61 @@ function NewInvoiceForm({
         <label className="text-sm">
           <span className="mb-1 block text-muted">Client</span>
           <select name="clientId" required className={inputClass}>
-            {clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            {clients.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
           </select>
         </label>
         <label className="text-sm">
           <span className="mb-1 block text-muted">Amount (USD)</span>
-          <input name="amount" type="number" min="1" step="1" required placeholder="2500" className={inputClass} />
+          <input
+            name="amount"
+            type="number"
+            min="1"
+            step="1"
+            required
+            placeholder="2500"
+            className={inputClass}
+          />
         </label>
         <label className="text-sm sm:col-span-2">
           <span className="mb-1 block text-muted">Description</span>
-          <input name="description" required placeholder="Design sprint — week 1" className={inputClass} />
+          <input
+            name="description"
+            required
+            placeholder="Design sprint — week 1"
+            className={inputClass}
+          />
         </label>
         <label className="text-sm">
           <span className="mb-1 block text-muted">Due date</span>
-          <input name="dueOn" type="date" required defaultValue={in30} min={today} className={inputClass} />
+          <input
+            name="dueOn"
+            type="date"
+            required
+            defaultValue={in30}
+            min={today}
+            className={inputClass}
+          />
         </label>
         <label className="flex items-center gap-2 self-end pb-2 text-sm">
-          <input name="send" type="checkbox" defaultChecked className="accent-[var(--brand)]" />
+          <input
+            name="send"
+            type="checkbox"
+            defaultChecked
+            className="accent-[var(--brand)]"
+          />
           Send to client now
         </label>
         <div className="flex gap-3 sm:col-span-2">
-          <button type="submit" className={buttonPrimary}>Create invoice</button>
-          <button type="button" className={buttonSecondary} onClick={onCancel}>Cancel</button>
+          <button type="submit" className={buttonPrimary}>
+            Create invoice
+          </button>
+          <button type="button" className={buttonSecondary} onClick={onCancel}>
+            Cancel
+          </button>
         </div>
       </form>
     </Card>

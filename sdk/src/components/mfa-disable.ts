@@ -123,7 +123,6 @@ export class SentinelAuthMfaDisableElement extends HTMLElementBase {
   setSdk(sdk: SentinelAuth) {
     this.sdk = sdk;
   }
-  
 
   handleSubmit = async () => {
     const accessToken = await this.sdk?.getValidAccessToken();
@@ -151,11 +150,7 @@ export class SentinelAuthMfaDisableElement extends HTMLElementBase {
     this.submitBtn.textContent = "Disabling...";
     this.passwordField.classList.remove("invalid");
     try {
-      const result = await this.sdk.disableMfa(
-        accessToken,
-        password,
-        code
-      );
+      const result = await this.sdk.disableMfa(accessToken, password, code);
 
       this.dispatchEvent(
         new CustomEvent("sentinel-mfa-disable-complete", {
@@ -166,15 +161,13 @@ export class SentinelAuthMfaDisableElement extends HTMLElementBase {
       );
     } catch (err: unknown) {
       const message =
-        err instanceof Error
-          ? err.message
-          : "Something went wrong!";
-          if (message.toLowerCase() === "invalid password!") {
-            this.errorEl.textContent = message;
-            this.passwordField.classList.add("invalid");
-          }else{
-          this.otpEl.showError(message);
-          }
+        err instanceof Error ? err.message : "Something went wrong!";
+      if (message.toLowerCase() === "invalid password!") {
+        this.errorEl.textContent = message;
+        this.passwordField.classList.add("invalid");
+      } else {
+        this.otpEl.showError(message);
+      }
 
       this.dispatchEvent(
         new CustomEvent("sentinel-mfa-disable-error", {
@@ -198,7 +191,4 @@ export class SentinelAuthMfaDisableElement extends HTMLElementBase {
     this.errorEl.textContent = error;
   }
 }
-defineCustomElement(
-  "sentinel-auth-mfa-disable",
-  SentinelAuthMfaDisableElement
-);
+defineCustomElement("sentinel-auth-mfa-disable", SentinelAuthMfaDisableElement);

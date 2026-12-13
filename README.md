@@ -40,7 +40,7 @@ Built from the ground up as a real product — not a proof of concept — with t
 | 🕵️ **Active Threat Detection**           | Redis-backed credential stuffing detection (sliding window, IP-level) and login velocity anomaly detection (distributed account-targeting, account-level) — two independent, complementary detectors. |
 | 🧩 **Drop-in, Themeable UI**             | Framework-agnostic Web Components (Shadow DOM + CSS custom properties) for login, registration, OTP, and MFA — restyle to match any brand without fighting encapsulation.                             |
 | ⚛️ **First-Class React/Next.js Support** | A dedicated `@sentinelauth/react` wrapper — not just "technically works in React," but idiomatic hooks and components with SSR handled correctly out of the box.                                      |
-| 🔄 **Dual Refresh Token Transport**     | Supports both HttpOnly cookies for first-party domains and body/storage transport with family rotation, grace-window recovery, and cross-tab Web Locks synchronization for cross-origin SPAs.         |
+| 🔄 **Dual Refresh Token Transport**      | Supports both HttpOnly cookies for first-party domains and body/storage transport with family rotation, grace-window recovery, and cross-tab Web Locks synchronization for cross-origin SPAs.         |
 | 🛡️ **Compromised Password Prevention**   | Have I Been Pwned integration via k-anonymity — checked at registration and every password change, without ever transmitting the real password or full hash.                                          |
 
 Refresh-token transport is selected by tenant settings and reconciled by the
@@ -144,7 +144,11 @@ SentinelAuth/
 │   ├── types/                # Shared TypeScript types across all packages
 │   └── react/                  # React/Next.js wrapper (hooks + components)
 ├── dashboard/               # Tenant management dashboard (Next.js)
-└── sample-app/                # Reference integration app
+├── reference-app/           # Ledgerline, a complete demo app using the SDK
+├── sample-app/              # Minimal integration test bed
+├── deploy/                  # Production stack: compose file, Caddy, guide
+├── scripts/                 # Local setup and demo seeding
+└── docs/                    # Final documentation, demo guide, history
 ```
 
 ---
@@ -167,7 +171,7 @@ cd SentinelAuth
 
 It creates `.env` with generated secrets, starts Postgres and Redis, installs
 and builds everything, migrates the database with row-level security, trains
-the AI model and creates demo accounts. **[VIVA.md](VIVA.md)** has the full
+the AI model and creates demo accounts. **[docs/viva.md](docs/viva.md)** has the full
 walkthrough: starting the services, the console/Gmail email switch, a demo
 script and troubleshooting. Production: **[deploy/README.md](deploy/README.md)**
 (Docker + Caddy, any host).
@@ -183,20 +187,12 @@ See [packages/react/README.md](packages/react/README.md) and
 [sdk/README.md](sdk/README.md). [reference-app](reference-app) (Ledgerline) is a
 complete example.
 
-### Run the test suite before opening a PR
+### Contributing workflow
 
-```bash
-pnpm --filter @sentinelauth/api test     # Core API
-pnpm --filter @sentinelauth/sdk test     # SDK
-cd ai && pytest tests/ -v                # AI Engine
-```
-
-### Workflow
-
-1. Fork the repo and branch off `main`
-2. Keep changes scoped — one concern per PR
-3. Every new endpoint/service/component should ship with tests; CI must be green
-4. Open a PR with a clear description of what changed and why
+Branch from `staging`, open pull requests into `staging`, and keep CI green.
+**[CONTRIBUTING.md](CONTRIBUTING.md)** covers the branch flow, the checks to
+run, commit and file-naming conventions, and the security rules. Report
+vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
 
 ---
 
@@ -208,9 +204,10 @@ cd ai && pytest tests/ -v                # AI Engine
 - [x] GeoIP + impossible travel detection
 - [x] Credential stuffing & login velocity anomaly detection
 - [x] SDK — themeable Web Components for every end-user auth flow
-- [ ] `@sentinelauth/react` — full hook + component coverage
-- [ ] Tenant management dashboard (Next.js)
-- [ ] Production deployment hardening
+- [x] `@sentinelauth/react` — hooks, auth guards and component wrappers
+- [x] Tenant management dashboard (Next.js)
+- [x] Docker images and a production stack behind Caddy
+- [ ] Production deployment hardening (load testing, monitoring, backups)
 - [ ] OAuth social login providers
 - [ ] SAML/SSO for enterprise tenants
 
@@ -218,7 +215,7 @@ cd ai && pytest tests/ -v                # AI Engine
 
 ## 📄 License
 
-MIT
+[MIT](LICENSE)
 
 ---
 

@@ -342,9 +342,9 @@ describe("Phase 3 — CORS & allowedOrigins (Section 7.7)", () => {
     expect(allowedOriginSchema.safeParse("http://app.acme.com").success).toBe(
       false
     );
-    expect(
-      allowedOriginSchema.safeParse("https://*.acme.com").success
-    ).toBe(false);
+    expect(allowedOriginSchema.safeParse("https://*.acme.com").success).toBe(
+      false
+    );
     expect(
       allowedOriginSchema.safeParse("https://app.acme.com/path").success
     ).toBe(false);
@@ -366,9 +366,7 @@ describe("Phase 3 — CORS & allowedOrigins (Section 7.7)", () => {
     );
 
     expect(res.status).toBe(401);
-    expect(res.headers.get("access-control-allow-origin")).toBe(
-      ALLOWED_ORIGIN
-    );
+    expect(res.headers.get("access-control-allow-origin")).toBe(ALLOWED_ORIGIN);
     expect(res.headers.get("access-control-allow-credentials")).toBe("true");
     expect(res.headers.get("vary")).toBe("Origin");
   });

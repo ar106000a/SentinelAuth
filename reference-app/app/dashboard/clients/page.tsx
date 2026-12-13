@@ -1,7 +1,13 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { Card, PageHeader, buttonPrimary, buttonSecondary, inputClass } from "../../components/ui";
+import {
+  Card,
+  PageHeader,
+  buttonPrimary,
+  buttonSecondary,
+  inputClass,
+} from "../../components/ui";
 import { useAuth } from "@sentinelauth/react";
 import { money, useWorkspace } from "../../lib/store";
 
@@ -14,7 +20,11 @@ export default function ClientsPage() {
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
-    addClient({ name: String(f.get("name")), contact: String(f.get("contact")), email: String(f.get("email")) });
+    addClient({
+      name: String(f.get("name")),
+      contact: String(f.get("contact")),
+      email: String(f.get("email")),
+    });
     setAdding(false);
   }
 
@@ -23,18 +33,46 @@ export default function ClientsPage() {
       <PageHeader
         title="Clients"
         subtitle="Everyone you bill, and what they've paid you."
-        action={<button className={buttonPrimary} onClick={() => setAdding(true)}>Add client</button>}
+        action={
+          <button className={buttonPrimary} onClick={() => setAdding(true)}>
+            Add client
+          </button>
+        }
       />
 
       {adding && (
         <Card className="mb-6 p-5">
           <form onSubmit={submit} className="grid gap-4 sm:grid-cols-3">
-            <input name="name" required placeholder="Company name" className={inputClass} />
-            <input name="contact" required placeholder="Contact person" className={inputClass} />
-            <input name="email" type="email" required placeholder="billing@company.com" className={inputClass} />
+            <input
+              name="name"
+              required
+              placeholder="Company name"
+              className={inputClass}
+            />
+            <input
+              name="contact"
+              required
+              placeholder="Contact person"
+              className={inputClass}
+            />
+            <input
+              name="email"
+              type="email"
+              required
+              placeholder="billing@company.com"
+              className={inputClass}
+            />
             <div className="flex gap-3 sm:col-span-3">
-              <button type="submit" className={buttonPrimary}>Save client</button>
-              <button type="button" className={buttonSecondary} onClick={() => setAdding(false)}>Cancel</button>
+              <button type="submit" className={buttonPrimary}>
+                Save client
+              </button>
+              <button
+                type="button"
+                className={buttonSecondary}
+                onClick={() => setAdding(false)}
+              >
+                Cancel
+              </button>
             </div>
           </form>
         </Card>
@@ -43,8 +81,12 @@ export default function ClientsPage() {
       <div className="grid gap-4 sm:grid-cols-2">
         {data.clients.map((c) => {
           const theirs = data.invoices.filter((i) => i.clientId === c.id);
-          const paid = theirs.filter((i) => i.status === "paid").reduce((t, i) => t + i.amount, 0);
-          const open = theirs.filter((i) => i.status === "sent" || i.status === "overdue").reduce((t, i) => t + i.amount, 0);
+          const paid = theirs
+            .filter((i) => i.status === "paid")
+            .reduce((t, i) => t + i.amount, 0);
+          const open = theirs
+            .filter((i) => i.status === "sent" || i.status === "overdue")
+            .reduce((t, i) => t + i.amount, 0);
           return (
             <Card key={c.id} className="p-5">
               <div className="flex items-start gap-3">
@@ -53,7 +95,9 @@ export default function ClientsPage() {
                 </span>
                 <div className="min-w-0">
                   <p className="truncate font-medium">{c.name}</p>
-                  <p className="truncate text-sm text-muted">{c.contact} · {c.email}</p>
+                  <p className="truncate text-sm text-muted">
+                    {c.contact} · {c.email}
+                  </p>
                 </div>
               </div>
               <div className="mt-5 grid grid-cols-3 gap-2 border-t border-line pt-4 text-sm">

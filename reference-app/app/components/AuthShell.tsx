@@ -27,9 +27,12 @@ export function AuthShell({
         <Logo light />
         <div className="relative mt-auto max-w-md">
           <p className="text-3xl font-semibold leading-tight tracking-tight">
-            “We send 40 invoices a month. Ledgerline gets us paid nine days faster.”
+            “We send 40 invoices a month. Ledgerline gets us paid nine days
+            faster.”
           </p>
-          <p className="mt-5 text-sm text-white/60">Rafa Mendes · Founder, Little Lantern Design</p>
+          <p className="mt-5 text-sm text-white/60">
+            Rafa Mendes · Founder, Little Lantern Design
+          </p>
           <div className="mt-12 grid grid-cols-3 gap-6 border-t border-white/10 pt-8 text-sm">
             <Stat value="9 days" label="faster payment" />
             <Stat value="2FA" label="for every team" />
@@ -64,13 +67,23 @@ function Stat({ value, label }: { value: string; label: string }) {
   );
 }
 
-export function Notice({ tone = "info", children }: { tone?: "info" | "success" | "warn"; children: ReactNode }) {
+export function Notice({
+  tone = "info",
+  children,
+}: {
+  tone?: "info" | "success" | "warn";
+  children: ReactNode;
+}) {
   const styles = {
     info: "border-brand/20 bg-brand-soft/50 text-brand-strong",
     success: "border-emerald-200 bg-emerald-50 text-emerald-800",
     warn: "border-amber-200 bg-amber-50 text-amber-900",
   }[tone];
-  return <div className={`rounded-lg border px-3.5 py-2.5 text-sm ${styles}`}>{children}</div>;
+  return (
+    <div className={`rounded-lg border px-3.5 py-2.5 text-sm ${styles}`}>
+      {children}
+    </div>
+  );
 }
 
 export function FormSkeleton() {

@@ -1,6 +1,6 @@
 # SentinelAuth Dashboard — Handoff (post Week D)
 
-This supersedes `WEEK_A_DAY_1_NOTES.md`, which only covers early Week A and
+This supersedes `docs/history/dashboard-week-a-day-1.md`, which only covers early Week A and
 was never kept current past that. This is the real state of the dashboard
 as of the end of the planned 4-week build. Delete the old notes file once
 this is read.
@@ -22,6 +22,7 @@ credentials.
 ---
 
 ## 2. Route map
+
 /marketing landing page (marketing) group
 /login (marketing) group
 /register (marketing) group
@@ -36,7 +37,6 @@ credentials.
 /app/audit-logs Audit Log } session-gated by app/app/layout.tsx
 /app/settings Settings }
 /app/api-keys API Keys /
-
 
 The shell used to live at bare `/` — it moved to `/app` in Week B once the
 marketing page needed the root. If you're looking for the Overview page

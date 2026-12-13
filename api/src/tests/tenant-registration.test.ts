@@ -113,8 +113,9 @@ describe("POST /tenants/register", () => {
       .where(inArray(tenants.adminEmail, TEST_EMAILS.slice(4)));
 
     expect(pendingTenants).toHaveLength(2);
-    expect(new Set(pendingTenants.map(({ secretKeyHash }) => secretKeyHash)).size)
-      .toBe(2);
+    expect(
+      new Set(pendingTenants.map(({ secretKeyHash }) => secretKeyHash)).size
+    ).toBe(2);
   });
 
   it("rejects short password with 400", async () => {

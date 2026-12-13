@@ -11,10 +11,16 @@ import {
 } from "../services/tenant-settings.service";
 import { updateSettingsSchema } from "../validators/settings.validator";
 import { RotateTenantKeys } from "../services/key-rotation.service";
-import { getAuditEventTypes, getAuditLogs } from "../services/audit-log.service";
+import {
+  getAuditEventTypes,
+  getAuditLogs,
+} from "../services/audit-log.service";
 import { getAnalyticsOverview } from "../services/analytics-overview.service";
 import { auditLogQuerySchema } from "../validators/audit-log.validator";
-import { gdprDeleteUser, listTenantUsers } from "../services/user-management.service";
+import {
+  gdprDeleteUser,
+  listTenantUsers,
+} from "../services/user-management.service";
 import { userListQuerySchema } from "../validators/user-management.validator";
 import {
   getLoginVolume,
@@ -39,7 +45,6 @@ import {
 } from "../services/domain.service";
 
 const dashboard = new Hono();
-
 
 dashboard.post("/login", async (c) => {
   const body = await c.req.json().catch(() => {
@@ -258,7 +263,10 @@ dashboard.get("/analytics/overview", dashboardAuth, async (c) => {
       parsed.error.issues.map((i) => i.message).join(", ")
     );
   }
-  const result = await getAnalyticsOverview(c.get("tenantId"), parsed.data.days);
+  const result = await getAnalyticsOverview(
+    c.get("tenantId"),
+    parsed.data.days
+  );
   return successResponse(c, result, 200);
 });
 

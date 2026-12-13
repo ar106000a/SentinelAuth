@@ -357,7 +357,12 @@ describe("POST /api/auth/mfa/verify", () => {
     const [challenge] = await adminDb
       .select({ riskScore: riskLogs.riskScore })
       .from(riskLogs)
-      .where(and(eq(riskLogs.tenantId, tenantId), eq(riskLogs.eventType, "mfa_triggered")))
+      .where(
+        and(
+          eq(riskLogs.tenantId, tenantId),
+          eq(riskLogs.eventType, "mfa_triggered")
+        )
+      )
       .orderBy(desc(riskLogs.createdAt))
       .limit(1);
     const code = await generate({ secret: totpSecret });
@@ -374,7 +379,12 @@ describe("POST /api/auth/mfa/verify", () => {
     const [row] = await adminDb
       .select()
       .from(riskLogs)
-      .where(and(eq(riskLogs.tenantId, tenantId), eq(riskLogs.eventType, "login_success")))
+      .where(
+        and(
+          eq(riskLogs.tenantId, tenantId),
+          eq(riskLogs.eventType, "login_success")
+        )
+      )
       .orderBy(desc(riskLogs.createdAt))
       .limit(1);
     expect(row.mfaTriggered).toBe(true);

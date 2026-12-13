@@ -32,13 +32,17 @@ export interface SentinelAuthAppearance {
   };
 }
 
-const toKebab = (k: string) => k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
+const toKebab = (k: string) =>
+  k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
 
 /** Converts an appearance object to inline style with --sentinel-* variables. */
-export function appearanceToStyle(appearance?: SentinelAuthAppearance): CSSProperties {
+export function appearanceToStyle(
+  appearance?: SentinelAuthAppearance
+): CSSProperties {
   const style: Record<string, string> = {};
   for (const [key, value] of Object.entries(appearance?.variables ?? {})) {
-    if (value !== undefined && value !== "") style[`--sentinel-${toKebab(key)}`] = value;
+    if (value !== undefined && value !== "")
+      style[`--sentinel-${toKebab(key)}`] = value;
   }
   return style as CSSProperties;
 }
@@ -50,7 +54,11 @@ export interface SentinelAuthElementProps {
   appearance?: SentinelAuthAppearance;
 }
 
-export function hostProps({ className, style, appearance }: SentinelAuthElementProps): {
+export function hostProps({
+  className,
+  style,
+  appearance,
+}: SentinelAuthElementProps): {
   class: string | undefined;
   style: CSSProperties;
 } {

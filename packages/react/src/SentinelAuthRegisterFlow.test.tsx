@@ -4,7 +4,14 @@ import { SentinelAuthProvider } from "./SentinelAuthProvider.js";
 import { SentinelAuthRegisterFlow } from "./SentinelAuthRegisterFlow.js";
 
 vi.mock("@sentinelauth/sdk", () => {
-  const mockInstance = { ready: Promise.resolve(), getUser: vi.fn(() => null), getValidAccessToken: vi.fn(), onAuthChange: vi.fn(() => () => {}),  register: vi.fn(), verifyEmail: vi.fn() };
+  const mockInstance = {
+    ready: Promise.resolve(),
+    getUser: vi.fn(() => null),
+    getValidAccessToken: vi.fn(),
+    onAuthChange: vi.fn(() => () => {}),
+    register: vi.fn(),
+    verifyEmail: vi.fn(),
+  };
   return { SentinelAuth: vi.fn().mockImplementation(() => mockInstance) };
 });
 
@@ -42,7 +49,9 @@ describe("SentinelAuthRegisterFlow", () => {
   it("renders the underlying custom element once registered", async () => {
     const { container } = renderWithProvider(<SentinelAuthRegisterFlow />);
     await waitFor(() => {
-      expect(container.querySelector("sentinel-auth-register-flow")).toBeTruthy();
+      expect(
+        container.querySelector("sentinel-auth-register-flow")
+      ).toBeTruthy();
     });
   });
 
@@ -111,7 +120,10 @@ describe("SentinelAuthRegisterFlow", () => {
     expect(() => {
       el!.dispatchEvent(
         new CustomEvent("sentinel-register-complete", {
-          detail: { email: "new@example.com", response: { message: "verified" } },
+          detail: {
+            email: "new@example.com",
+            response: { message: "verified" },
+          },
         })
       );
     }).not.toThrow();

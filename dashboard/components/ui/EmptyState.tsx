@@ -9,16 +9,32 @@ export interface EmptyStateProps {
   className?: string;
 }
 
-export function EmptyState({ icon, title, description, action, className }: EmptyStateProps) {
+export function EmptyState({
+  icon,
+  title,
+  description,
+  action,
+  className,
+}: EmptyStateProps) {
   return (
-    <div className={cn("flex flex-col items-center justify-center gap-3 px-6 py-16 text-center", className)}>
+    <div
+      className={cn(
+        "flex flex-col items-center justify-center gap-3 px-6 py-16 text-center",
+        className
+      )}
+    >
       {icon && (
-        <div className="text-[var(--color-text-tertiary)] [&>svg]:h-8 [&>svg]:w-8" aria-hidden="true">
+        <div
+          className="text-[var(--color-text-tertiary)] [&>svg]:h-8 [&>svg]:w-8"
+          aria-hidden="true"
+        >
           {icon}
         </div>
       )}
       <div className="space-y-1">
-        <p className="text-body font-medium text-[var(--color-text-primary)]">{title}</p>
+        <p className="text-body font-medium text-[var(--color-text-primary)]">
+          {title}
+        </p>
         {description && <p className="text-caption max-w-sm">{description}</p>}
       </div>
       {action}

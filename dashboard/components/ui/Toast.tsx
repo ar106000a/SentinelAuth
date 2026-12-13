@@ -4,7 +4,10 @@ import { CheckCircle2, AlertCircle, Info, X } from "lucide-react";
 import { useToast, type ToastItem, type ToastVariant } from "@/lib/toast";
 import { cn } from "@/lib/cn";
 
-const VARIANT_CONFIG: Record<ToastVariant, { icon: typeof Info; accentClass: string }> = {
+const VARIANT_CONFIG: Record<
+  ToastVariant,
+  { icon: typeof Info; accentClass: string }
+> = {
   // Reuses the risk-gradient endpoints rather than introducing new hues —
   // same reasoning as the Button danger variant: this product already has
   // a green and a red with meaning, no need for a third pair.
@@ -22,9 +25,14 @@ function ToastCard({ item }: { item: ToastItem }) {
       role="status"
       className="animate-toast-in flex w-80 items-start gap-3 rounded-[var(--radius-md)] border border-[var(--color-border-strong)] bg-[var(--color-surface-raised)] p-4 shadow-lg"
     >
-      <Icon className={cn("h-5 w-5 shrink-0", accentClass)} aria-hidden="true" />
+      <Icon
+        className={cn("h-5 w-5 shrink-0", accentClass)}
+        aria-hidden="true"
+      />
       <div className="min-w-0 flex-1 space-y-0.5">
-        <p className="text-body font-medium text-[var(--color-text-primary)]">{item.title}</p>
+        <p className="text-body font-medium text-[var(--color-text-primary)]">
+          {item.title}
+        </p>
         {item.description && <p className="text-caption">{item.description}</p>}
       </div>
       <button

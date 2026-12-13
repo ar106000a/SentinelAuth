@@ -36,7 +36,8 @@ const TEMPLATE = /* html */ `
 
 /** The MFA step's instruction, matched to how the code is delivered. */
 export function mfaPrompt(method: "totp" | "email" | undefined): string {
-  if (method === "totp") return "Enter the 6-digit code from your authenticator app.";
+  if (method === "totp")
+    return "Enter the 6-digit code from your authenticator app.";
   if (method === "email") {
     return "For your security, we emailed you a 6-digit code. Enter it to finish signing in.";
   }
@@ -63,8 +64,14 @@ export class SentinelAuthFlowElement extends HTMLElementBase {
     this.loginEl = shadow.querySelector("sentinel-auth-login")!;
     this.otpEl = shadow.querySelector("sentinel-auth-otp")!;
 
-    this.loginEl.addEventListener("sentinel-login-success", this.handleLoginResult as EventListener);
-    this.otpEl.addEventListener("sentinel-otp-submit", this.handleOtpSubmit as EventListener);
+    this.loginEl.addEventListener(
+      "sentinel-login-success",
+      this.handleLoginResult as EventListener
+    );
+    this.otpEl.addEventListener(
+      "sentinel-otp-submit",
+      this.handleOtpSubmit as EventListener
+    );
   }
 
   setSdk(sdk: SentinelAuth) {
@@ -115,7 +122,8 @@ export class SentinelAuthFlowElement extends HTMLElementBase {
         })
       );
     } catch (err) {
-      const message = err instanceof Error ? err.message : "Verification failed";
+      const message =
+        err instanceof Error ? err.message : "Verification failed";
       this.otpEl.showError(message);
     } finally {
       this.otpEl.finishSubmitting();
@@ -128,7 +136,9 @@ export class SentinelAuthFlowElement extends HTMLElementBase {
 
     if (step === "mfa") {
       // Give focus to the first OTP box for immediate typing
-      const firstInput = this.otpEl.shadowRoot?.querySelector("input.digit") as HTMLInputElement | null;
+      const firstInput = this.otpEl.shadowRoot?.querySelector(
+        "input.digit"
+      ) as HTMLInputElement | null;
       firstInput?.focus();
     }
   }

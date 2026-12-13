@@ -51,7 +51,8 @@ export function RequireAuth({
   useEffect(() => {
     if (status !== "unauthenticated") return;
     if (onUnauthRef.current) onUnauthRef.current();
-    else if (redirectTo && typeof window !== "undefined") window.location.assign(redirectTo);
+    else if (redirectTo && typeof window !== "undefined")
+      window.location.assign(redirectTo);
   }, [status, redirectTo]);
 
   return status === "authenticated" ? <>{children}</> : <>{fallback}</>;

@@ -8,12 +8,12 @@ This document provides a comprehensive technical specification of the `sentinela
 >
 > 1. **Train/serve skew fixed.** v1 was trained on `hour_frequency_score` values around
 >    0.77, but the API sent `count_at_hour / total_logins`, which is rarely above 0.3,
->    so ordinary logins looked unusual. The API now sends *hour familiarity*
+>    so ordinary logins looked unusual. The API now sends _hour familiarity_
 >    (`api/src/lib/hour-familiarity.ts`): smoothed over neighbouring hours, relative to
 >    the user's own busiest hour, blended toward 0.5 until ~10 logins. The generator
 >    produces exactly that distribution.
 > 2. **Raw UTC hour dropped.** Users live in different time zones; "3am UTC" carries no
->    signal on its own. Familiarity already says whether the hour is unusual *for this user*.
+>    signal on its own. Familiarity already says whether the hour is unusual _for this user_.
 > 3. **Two new API signals:** `recent_failed_attempts` (failed passwords on the account in
 >    the last hour) and `days_since_last_login` (null on first login). Both default, so an
 >    older API still gets a score.
@@ -33,29 +33,29 @@ This document provides a comprehensive technical specification of the `sentinela
 > false-positive rate 0.0148, false-negative rate 0.2744. Most misses are the
 > deliberately hard "stealthy takeover" scenario (attacker on a known device, nearby).
 >
-> | Reference login | v2 score |
-> |---|---|
-> | routine login (usual device and hour) | 0.000 |
-> | first login after sign-up | 0.009 |
-> | usual hour, new device | 0.004 |
-> | odd hour, usual device | 0.011 |
-> | two typos then success | 0.000 |
-> | new device at an odd hour | 0.341 |
-> | impossible travel (5000 km/h) | 0.986 |
-> | brute force success (8 failures, new device) | 0.978 |
-> | credential stuffing (dormant, new device, no fingerprint, velocity) | 0.991 |
+> | Reference login                                                     | v2 score |
+> | ------------------------------------------------------------------- | -------- |
+> | routine login (usual device and hour)                               | 0.000    |
+> | first login after sign-up                                           | 0.009    |
+> | usual hour, new device                                              | 0.004    |
+> | odd hour, usual device                                              | 0.011    |
+> | two typos then success                                              | 0.000    |
+> | new device at an odd hour                                           | 0.341    |
+> | impossible travel (5000 km/h)                                       | 0.986    |
+> | brute force success (8 failures, new device)                        | 0.978    |
+> | credential stuffing (dormant, new device, no fingerprint, velocity) | 0.991    |
 >
-> | Feature | Importance (gain) |
-> |---|---|
-> | `velocity_anomaly` | 178.079 |
-> | `geo_velocity_normalized` | 139.836 |
-> | `is_new_device` | 79.711 |
-> | `hour_familiarity` | 38.577 |
-> | `has_fingerprint` | 31.702 |
-> | `recent_failed_norm` | 26.374 |
-> | `dormancy_norm` | 10.321 |
-> | `geo_available` | 7.321 |
-> | `has_login_history` | 1.705 |
+> | Feature                   | Importance (gain) |
+> | ------------------------- | ----------------- |
+> | `velocity_anomaly`        | 178.079           |
+> | `geo_velocity_normalized` | 139.836           |
+> | `is_new_device`           | 79.711            |
+> | `hour_familiarity`        | 38.577            |
+> | `has_fingerprint`         | 31.702            |
+> | `recent_failed_norm`      | 26.374            |
+> | `dormancy_norm`           | 10.321            |
+> | `geo_available`           | 7.321             |
+> | `has_login_history`       | 1.705             |
 >
 > Retrain: `python model/train.py` (writes `model/sentinel.ubj`, gitignored, and
 > `model/metrics.json`). The Docker image trains at build time.
@@ -63,6 +63,7 @@ This document provides a comprehensive technical specification of the `sentinela
 ---
 
 ## Table of Contents
+
 1. [Service Architecture & Technology Stack](#1-service-architecture--technology-stack)
 2. [Feature Schema & Engineering Pipeline (`features.py`)](#2-feature-schema--engineering-pipeline)
    - [Input Contract (`LoginFeatures`)](#input-contract-loginfeatures)
@@ -144,12 +145,14 @@ Raw input features are transformed into an 8-element 1D NumPy array (`float32`) 
 To train the risk model, `generate_dataset()` synthesizes 50,000 realistic login attempts with a 15% malicious label ratio (`malicious_ratio = 0.15`).
 
 ### Legitimate Login Distributions (`label = 0` — 85% of samples)
+
 - **Login Hours**: Clustered around daytime/evening hours (6–23 UTC) using empirical hour probability distribution.
 - **Hour Frequency Score**: Drawn from a $\text{Beta}(5, 1.5)$ distribution (skewed high toward 1.0).
 - **Geo Velocity**: 95% drawn from $\text{Exponential}(\lambda=0.01)$ capped at $0.3$ (same city/region); 5% drawn from $\text{Uniform}(0.05, 0.25)$ (legitimate flight travel).
 - **Device & Threat Signals**: `is_new_device` is 1 for only 8% of attempts; `velocity_anomaly` is 1 for 3%; `has_fingerprint` is 1 for 95%.
 
 ### Malicious Threat Pattern Modeling (`label = 1` — 15% of samples)
+
 Synthesizes three distinct attack vectors:
 
 1. **Pattern A — Credential Stuffing (40% of attacks)**:
@@ -189,11 +192,13 @@ params = {
 ```
 
 ### Class Imbalance Compensation (`scale_pos_weight`)
+
 To account for class imbalance (15% malicious vs 85% legitimate), `scale_pos_weight` is dynamically set to:
 $$\text{scale\_pos\_weight} = \frac{N_{\text{legitimate}}}{N_{\text{malicious}}} \approx 5.67$$
 This ensures the loss function penalizes false negatives (missed attacks) appropriately.
 
 ### Evaluation Metrics & Threshold Calibration
+
 - **Validation Split**: Stratified 80/20 train/validation split (`train_test_split(stratify=y)`).
 - **Early Stopping**: `early_stopping_rounds = 20` monitoring validation logloss and AUC.
 - **Threshold Tuning**: Evaluates classification thresholds ($0.3, 0.5, 0.7$) to maximize validation F1-score.
@@ -209,12 +214,15 @@ This ensures the loss function penalizes false negatives (missed attacks) approp
 ## 5. Inference Microservice API (`main.py`)
 
 ### Model Lifecycle & Startup (`lifespan`)
+
 At service startup, `load_model()` checks for `model/sentinel.ubj`. If present and non-empty:
+
 - Loads the trained XGBoost model using `xgb.Booster().load_model(path)`.
 - Sets `MODEL_VERSION = "xgboost-v1"`.
 - If missing or corrupted, logs a warning and initializes in **heuristic placeholder mode** (`MODEL_VERSION = "placeholder-v0"`).
 
 ### Inference Endpoint (`POST /infer`)
+
 - **Request Body**: `LoginFeatures` JSON object.
 - **Response**: `InferenceResult` (`{ risk_score: float, model_version: str }`).
 - Execution Sequence:
@@ -224,6 +232,7 @@ At service startup, `load_model()` checks for `model/sentinel.ubj`. If present a
   4. Clamps score to range $[0.0, 1.0]$.
 
 ### Rule-Based Heuristic Fallback (`_heuristic_score`)
+
 If no trained model file exists on disk, `POST /infer` uses additive heuristic scoring:
 
 ```python
@@ -243,7 +252,9 @@ def _heuristic_score(features: LoginFeatures) -> float:
 ```
 
 ### Health Monitoring Endpoint (`GET /health`)
+
 Returns microservice status:
+
 ```json
 {
   "status": "ok",

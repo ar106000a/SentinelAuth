@@ -11,7 +11,10 @@ export interface SentinelAuthMfaDisableProps extends SentinelAuthElementProps {
 
 export function SentinelAuthMfaDisable({
   onSuccess,
-  onError, className, style, appearance,
+  onError,
+  className,
+  style,
+  appearance,
 }: SentinelAuthMfaDisableProps) {
   const { sdk } = useSentinelAuth();
   const registered = useRegisterComponents();
@@ -49,6 +52,11 @@ export function SentinelAuthMfaDisable({
     return null;
   }
 
-  // @ts-expect-error custom element not in JSX.IntrinsicElements
-  return <sentinel-auth-mfa-disable ref={elementRef} {...hostProps({ className, style, appearance })} />;
+  return (
+    // @ts-expect-error custom element not in JSX.IntrinsicElements
+    <sentinel-auth-mfa-disable
+      ref={elementRef}
+      {...hostProps({ className, style, appearance })}
+    />
+  );
 }

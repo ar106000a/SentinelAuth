@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import app from "../index.js";
 import { adminDb } from "../db/index.js";
-import { tenants, users, otpTokens} from "../db/schema/index.js";
+import { tenants, users, otpTokens } from "../db/schema/index.js";
 import { eq, and, sql } from "drizzle-orm";
 import { cleanupTenants } from "./utils/seed.js";
 import {
@@ -138,7 +138,7 @@ describe("POST /api/auth/forgot-password", () => {
     );
 
     expect(res.status).toBe(200);
-    const body = await res.json() as ApiSuccessResponse<{ message: string }>;
+    const body = (await res.json()) as ApiSuccessResponse<{ message: string }>;
     expect(body.data.message).toContain("reset code has been sent");
   });
 
@@ -280,7 +280,7 @@ describe("POST /api/auth/reset-password", () => {
       })
     );
 
-    const loginBody = await loginRes.json() as {
+    const loginBody = (await loginRes.json()) as {
       data: { accessToken: string };
     };
     const accessToken = loginBody.data.accessToken;

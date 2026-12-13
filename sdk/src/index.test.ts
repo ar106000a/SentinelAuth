@@ -41,8 +41,7 @@ describe("SentinelAuth", () => {
 
   it("throws if apiKey is missing", () => {
     expect(
-      () =>
-        new SentinelAuth({ apiUrl: "https://api.example.com", apiKey: "" })
+      () => new SentinelAuth({ apiUrl: "https://api.example.com", apiKey: "" })
     ).toThrow("apiKey is required");
   });
 

@@ -100,16 +100,16 @@ describe("Phase 4 — Domain endpoints, settings, /health, and transport_changed
       url: "https://mixed.example.com/health",
     },
   ])("blocks at connect time with $name", async ({ answers, url }) => {
-    const lookupSpy = vi
-      .spyOn(dnsCallback, "lookup")
-      .mockImplementation(
-        ((_hostname: string, _options: unknown, callback: unknown) => {
-          (callback as (err: null, addresses: typeof answers) => void)(
-            null,
-            answers
-          );
-        }) as never
+    const lookupSpy = vi.spyOn(dnsCallback, "lookup").mockImplementation(((
+      _hostname: string,
+      _options: unknown,
+      callback: unknown
+    ) => {
+      (callback as (err: null, addresses: typeof answers) => void)(
+        null,
+        answers
       );
+    }) as never);
 
     try {
       await expect(executeSecureProbe(url)).rejects.toMatchObject({
@@ -131,15 +131,14 @@ describe("Phase 4 — Domain endpoints, settings, /health, and transport_changed
     const timeoutSpy = vi
       .spyOn(AbortSignal, "timeout")
       .mockReturnValue(abortSignal);
-    const requestSpy = vi
-      .spyOn(https, "request")
-      .mockImplementation(
-        ((_url: URL, options: https.RequestOptions) => {
-          expect(options.signal).toBe(abortSignal);
-          expect(options.agent).toBe(false);
-          return request;
-        }) as never
-      );
+    const requestSpy = vi.spyOn(https, "request").mockImplementation(((
+      _url: URL,
+      options: https.RequestOptions
+    ) => {
+      expect(options.signal).toBe(abortSignal);
+      expect(options.agent).toBe(false);
+      return request;
+    }) as never);
 
     const probe = executeSecureProbe("https://example.com/health");
     request.emit("error", new Error("test request termination"));
@@ -196,14 +195,21 @@ describe("Phase 4 — Domain endpoints, settings, /health, and transport_changed
       data: {
         domain: string;
         status: string;
-        instructions: { cname: { host: string; value: string }; txt: { host: string; value: string } };
+        instructions: {
+          cname: { host: string; value: string };
+          txt: { host: string; value: string };
+        };
       };
     };
     expect(bodyA.data.domain).toBe("auth.acme-phase4.com");
     expect(bodyA.data.status).toBe("pending");
     expect(bodyA.data.instructions.cname.value).toBe("edge.sentinelauth.com");
-    expect(bodyA.data.instructions.txt.host).toBe("_sentinel-verify.auth.acme-phase4.com");
-    expect(bodyA.data.instructions.txt.value).toMatch(/^sentinel-verify=[0-9a-f]{64}$/);
+    expect(bodyA.data.instructions.txt.host).toBe(
+      "_sentinel-verify.auth.acme-phase4.com"
+    );
+    expect(bodyA.data.instructions.txt.value).toMatch(
+      /^sentinel-verify=[0-9a-f]{64}$/
+    );
 
     const claimB = (domain: string) =>
       app.fetch(
@@ -219,7 +225,9 @@ describe("Phase 4 — Domain endpoints, settings, /health, and transport_changed
     expect(resB.status).toBe(200);
     const bodyB = (await resB.json()) as typeof bodyA;
     expect(bodyB.data.status).toBe("pending");
-    expect(bodyB.data.instructions.txt.value).not.toBe(bodyA.data.instructions.txt.value);
+    expect(bodyB.data.instructions.txt.value).not.toBe(
+      bodyA.data.instructions.txt.value
+    );
 
     // Once A proves ownership, nobody else can claim it...
     await adminDb
@@ -229,7 +237,9 @@ describe("Phase 4 — Domain endpoints, settings, /health, and transport_changed
     await claimB("auth.other-phase4.com");
     const resB2 = await claimB("auth.acme-phase4.com");
     expect(resB2.status).toBe(409);
-    expect(await resB2.json()).toMatchObject({ error: { code: "DOMAIN_IN_USE" } });
+    expect(await resB2.json()).toMatchObject({
+      error: { code: "DOMAIN_IN_USE" },
+    });
 
     // ...and the database refuses a second verified owner outright.
     const [b] = await adminDb
@@ -250,7 +260,11 @@ describe("Phase 4 — Domain endpoints, settings, /health, and transport_changed
       .where(eq(tenants.id, tenantAId));
     await adminDb
       .update(tenants)
-      .set({ customDomain: null, domainStatus: "none", domainVerificationToken: null })
+      .set({
+        customDomain: null,
+        domainStatus: "none",
+        domainVerificationToken: null,
+      })
       .where(eq(tenants.id, b.id));
   });
 
@@ -285,7 +299,9 @@ describe("Phase 4 — Domain endpoints, settings, /health, and transport_changed
       data: { status: string; checks: Array<{ name: string; ok: boolean }> };
     };
     expect(cnameFailBody.data.status).toBe("pending");
-    expect(cnameFailBody.data.checks.find((c) => c.name === "cname")?.ok).toBe(false);
+    expect(cnameFailBody.data.checks.find((c) => c.name === "cname")?.ok).toBe(
+      false
+    );
 
     // 2. TXT mismatch
     vi.spyOn(dns, "resolveCname").mockResolvedValue(["edge.sentinelauth.com."]);
@@ -300,7 +316,9 @@ describe("Phase 4 — Domain endpoints, settings, /health, and transport_changed
       data: { status: string; checks: Array<{ name: string; ok: boolean }> };
     };
     expect(txtFailBody.data.status).toBe("pending");
-    expect(txtFailBody.data.checks.find((c) => c.name === "txt")?.ok).toBe(false);
+    expect(txtFailBody.data.checks.find((c) => c.name === "txt")?.ok).toBe(
+      false
+    );
 
     // 3. CNAME + TXT pass, probe fails -> verified
     vi.spyOn(dns, "resolveTxt").mockResolvedValue([[expectedTxt]]);
@@ -318,7 +336,9 @@ describe("Phase 4 — Domain endpoints, settings, /health, and transport_changed
       data: { status: string; checks: Array<{ name: string; ok: boolean }> };
     };
     expect(probeFailBody.data.status).toBe("verified");
-    expect(probeFailBody.data.checks.find((c) => c.name === "probe")?.ok).toBe(false);
+    expect(probeFailBody.data.checks.find((c) => c.name === "probe")?.ok).toBe(
+      false
+    );
 
     // 4. All three pass -> active
     probeSpy.mockResolvedValueOnce({
@@ -403,7 +423,12 @@ describe("Phase 4 — Domain endpoints, settings, /health, and transport_changed
     );
     expect(logsRes.status).toBe(200);
     const logsBody = (await logsRes.json()) as {
-      data: { entries: Array<{ eventType: string; features: { from: string; to: string } }> };
+      data: {
+        entries: Array<{
+          eventType: string;
+          features: { from: string; to: string };
+        }>;
+      };
     };
     expect(logsBody.data.entries.length).toBeGreaterThanOrEqual(1);
     expect(logsBody.data.entries[0].features).toEqual({

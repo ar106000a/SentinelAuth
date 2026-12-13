@@ -69,7 +69,10 @@ export async function getRiskScore(
         riskScore: Math.max(0.0, Math.min(1.0, score)),
       },
     });
-    onOutcome?.({ source: "model", modelVersion: res.data.model_version ?? null });
+    onOutcome?.({
+      source: "model",
+      modelVersion: res.data.model_version ?? null,
+    });
     return Math.max(0.0, Math.min(1.0, score));
   } catch (error) {
     traceFlowEvent({
@@ -121,7 +124,10 @@ export function assembleFeatureVector(params: {
     geo_velocity_kmh: params.geoVelocityKmh,
     is_new_device: params.isNewDevice ? 1 : 0,
     velocity_anomaly: params.velocityAnomaly ? 1 : 0,
-    recent_failed_attempts: Math.max(0, Math.floor(params.recentFailedAttempts ?? 0)),
+    recent_failed_attempts: Math.max(
+      0,
+      Math.floor(params.recentFailedAttempts ?? 0)
+    ),
     days_since_last_login:
       params.daysSinceLastLogin == null
         ? null

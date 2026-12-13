@@ -18,7 +18,13 @@ import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { env } from "../config/env";
 
 const MIGRATIONS_DIR = path.resolve(__dirname, "../db/migrations");
-const RLS_TABLES = ["users", "sessions", "otp_tokens", "risk_logs", "device_fingerprints"];
+const RLS_TABLES = [
+  "users",
+  "sessions",
+  "otp_tokens",
+  "risk_logs",
+  "device_fingerprints",
+];
 
 async function main() {
   const client = new Client({ connectionString: env.DATABASE_URL });
@@ -31,20 +37,34 @@ async function main() {
     const role = decodeURIComponent(appUrl.username);
     const password = decodeURIComponent(appUrl.password);
     const dbName = decodeURIComponent(appUrl.pathname.replace(/^\//, ""));
-    if (!role || !password) throw new Error("DATABASE_APP_URL must include a user and password");
+    if (!role || !password)
+      throw new Error("DATABASE_APP_URL must include a user and password");
     const roleId = client.escapeIdentifier(role);
 
     console.log(`• Ensuring application role ${role}…`);
-    const { rowCount } = await client.query("SELECT 1 FROM pg_roles WHERE rolname = $1", [role]);
+    const { rowCount } = await client.query(
+      "SELECT 1 FROM pg_roles WHERE rolname = $1",
+      [role]
+    );
     await client.query(
       `${rowCount ? "ALTER" : "CREATE"} ROLE ${roleId} WITH LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD ${client.escapeLiteral(password)}`
     );
-    await client.query(`GRANT CONNECT ON DATABASE ${client.escapeIdentifier(dbName)} TO ${roleId}`);
+    await client.query(
+      `GRANT CONNECT ON DATABASE ${client.escapeIdentifier(dbName)} TO ${roleId}`
+    );
     await client.query(`GRANT USAGE ON SCHEMA public TO ${roleId}`);
-    await client.query(`GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO ${roleId}`);
-    await client.query(`GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO ${roleId}`);
-    await client.query(`ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO ${roleId}`);
-    await client.query(`ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO ${roleId}`);
+    await client.query(
+      `GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO ${roleId}`
+    );
+    await client.query(
+      `GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO ${roleId}`
+    );
+    await client.query(
+      `ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO ${roleId}`
+    );
+    await client.query(
+      `ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO ${roleId}`
+    );
 
     console.log("• Ensuring row-level security…");
     const { rows } = await client.query(
@@ -52,7 +72,9 @@ async function main() {
       [RLS_TABLES]
     );
     if (rows.length === 0) {
-      await client.query(fs.readFileSync(path.join(MIGRATIONS_DIR, "rls-policies.sql"), "utf8"));
+      await client.query(
+        fs.readFileSync(path.join(MIGRATIONS_DIR, "rls-policies.sql"), "utf8")
+      );
     } else if (rows.length !== RLS_TABLES.length) {
       throw new Error(
         `Partial RLS setup found (${rows.map((r) => r.tablename).join(", ")}). Fix by hand: see rls-policies.sql`
@@ -70,6 +92,9 @@ async function main() {
 }
 
 main().catch((err) => {
-  console.error("✗ Database setup failed:", err instanceof Error ? err.message : err);
+  console.error(
+    "✗ Database setup failed:",
+    err instanceof Error ? err.message : err
+  );
   process.exit(1);
 });

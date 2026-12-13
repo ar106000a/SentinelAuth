@@ -24,13 +24,16 @@ function base64UrlDecode(input: string): string {
   return new TextDecoder().decode(bytes);
 }
 
-export function decodeAccessToken(token: string | null): SentinelAuthUser | null {
+export function decodeAccessToken(
+  token: string | null
+): SentinelAuthUser | null {
   if (!token) return null;
   try {
     const part = token.split(".")[1];
     if (!part) return null;
     const claims = JSON.parse(base64UrlDecode(part)) as Record<string, unknown>;
-    if (typeof claims.sub !== "string" || typeof claims.email !== "string") return null;
+    if (typeof claims.sub !== "string" || typeof claims.email !== "string")
+      return null;
     return {
       id: claims.sub,
       email: claims.email,

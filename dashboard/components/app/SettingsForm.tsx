@@ -1,7 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { CheckCircle2, XCircle, AlertTriangle, Plus, Trash2 } from "lucide-react";
+import {
+  CheckCircle2,
+  XCircle,
+  AlertTriangle,
+  Plus,
+  Trash2,
+} from "lucide-react";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Switch } from "@/components/ui/Switch";
@@ -299,15 +305,17 @@ export function SettingsForm({
                 Body (localStorage)
               </p>
               <p className="text-caption text-[var(--color-text-secondary)]">
-                Refresh tokens are returned in JSON and managed by the SDK. Works
-                from any origin.
+                Refresh tokens are returned in JSON and managed by the SDK.
+                Works from any origin.
               </p>
             </div>
           </label>
 
           <label
             className={`flex items-start gap-3 rounded-[var(--radius-md)] border border-[var(--color-border-subtle)] p-3 ${
-              cookieAllowedByDomain ? "cursor-pointer" : "cursor-not-allowed opacity-60"
+              cookieAllowedByDomain
+                ? "cursor-pointer"
+                : "cursor-not-allowed opacity-60"
             }`}
           >
             <input

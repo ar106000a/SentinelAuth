@@ -144,7 +144,9 @@ describe("Per-token OTP Attempt Cap & Verification Paths", () => {
         ),
       ]);
 
-      const successCount = [res1.status, res2.status].filter((s) => s === 200).length;
+      const successCount = [res1.status, res2.status].filter(
+        (s) => s === 200
+      ).length;
       expect(successCount).toBe(1);
 
       const failedStatus = [res1.status, res2.status].find((s) => s !== 200);
@@ -271,7 +273,9 @@ describe("Per-token OTP Attempt Cap & Verification Paths", () => {
           }),
         })
       );
-      const unknownBody = (await unknownRes.json()) as { error: { message: string } };
+      const unknownBody = (await unknownRes.json()) as {
+        error: { message: string };
+      };
 
       // 2. Wrong code
       const wrongRes = await app.fetch(
@@ -285,7 +289,9 @@ describe("Per-token OTP Attempt Cap & Verification Paths", () => {
           }),
         })
       );
-      const wrongBody = (await wrongRes.json()) as { error: { message: string } };
+      const wrongBody = (await wrongRes.json()) as {
+        error: { message: string };
+      };
 
       // Expire the token
       await adminDb
@@ -305,7 +311,9 @@ describe("Per-token OTP Attempt Cap & Verification Paths", () => {
           }),
         })
       );
-      const expiredBody = (await expiredRes.json()) as { error: { message: string } };
+      const expiredBody = (await expiredRes.json()) as {
+        error: { message: string };
+      };
 
       expect(unknownRes.status).toBe(401);
       expect(wrongRes.status).toBe(401);
@@ -454,7 +462,9 @@ describe("Per-token OTP Attempt Cap & Verification Paths", () => {
           }),
         })
       );
-      const unknownBody = (await unknownRes.json()) as { error: { message: string } };
+      const unknownBody = (await unknownRes.json()) as {
+        error: { message: string };
+      };
 
       // 2. Wrong code
       const wrongRes = await app.fetch(
@@ -468,7 +478,9 @@ describe("Per-token OTP Attempt Cap & Verification Paths", () => {
           }),
         })
       );
-      const wrongBody = (await wrongRes.json()) as { error: { message: string } };
+      const wrongBody = (await wrongRes.json()) as {
+        error: { message: string };
+      };
 
       // Expire token
       await adminDb
@@ -488,7 +500,9 @@ describe("Per-token OTP Attempt Cap & Verification Paths", () => {
           }),
         })
       );
-      const expiredBody = (await expiredRes.json()) as { error: { message: string } };
+      const expiredBody = (await expiredRes.json()) as {
+        error: { message: string };
+      };
 
       expect(unknownRes.status).toBe(401);
       expect(wrongRes.status).toBe(401);

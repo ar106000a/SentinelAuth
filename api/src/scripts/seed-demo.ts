@@ -43,7 +43,10 @@ async function replaceLatestOtp(where: ReturnType<typeof and>, otp: string) {
     .orderBy(otpTokens.createdAt)
     .limit(1);
   if (!token) throw new Error("Verification code was not created");
-  await adminDb.update(otpTokens).set({ tokenHash: sha256(otp) }).where(eq(otpTokens.id, token.id));
+  await adminDb
+    .update(otpTokens)
+    .set({ tokenHash: sha256(otp) })
+    .where(eq(otpTokens.id, token.id));
 }
 
 async function main() {
@@ -51,31 +54,53 @@ async function main() {
   const apiUrl = process.env.SEED_API_URL ?? `http://localhost:${env.PORT}`;
 
   // ── Tenant ────────────────────────────────────────────────────────────────
-  let [tenant] = await adminDb.select().from(tenants).where(eq(tenants.adminEmail, TENANT_EMAIL));
+  let [tenant] = await adminDb
+    .select()
+    .from(tenants)
+    .where(eq(tenants.adminEmail, TENANT_EMAIL));
   let apiKey: string | null = null;
   let publicKey: string | undefined;
   if (!tenant) {
     const tenantPassword = password();
-    await registerTenant({ name: TENANT_NAME, adminEmail: TENANT_EMAIL, password: tenantPassword });
-    [tenant] = await adminDb.select().from(tenants).where(eq(tenants.adminEmail, TENANT_EMAIL));
+    await registerTenant({
+      name: TENANT_NAME,
+      adminEmail: TENANT_EMAIL,
+      password: tenantPassword,
+    });
+    [tenant] = await adminDb
+      .select()
+      .from(tenants)
+      .where(eq(tenants.adminEmail, TENANT_EMAIL));
     const otp = knownOtp();
     await replaceLatestOtp(
-      and(eq(otpTokens.tenantId, tenant.id), isNull(otpTokens.userId), eq(otpTokens.type, "email_verification")),
+      and(
+        eq(otpTokens.tenantId, tenant.id),
+        isNull(otpTokens.userId),
+        eq(otpTokens.type, "email_verification")
+      ),
       otp
     );
-    ({ secretKey: apiKey, publicKey } = await verifyTenantEmail({ adminEmail: TENANT_EMAIL, otp }));
+    ({ secretKey: apiKey, publicKey } = await verifyTenantEmail({
+      adminEmail: TENANT_EMAIL,
+      otp,
+    }));
     lines.push(
       "Dashboard (tenant admin)",
       `  email:    ${TENANT_EMAIL}`,
       `  password: ${tenantPassword}`,
       `  API key:  ${apiKey}`,
       "  Public key (verify access tokens on your backend):",
-      ...String(publicKey).trim().split("\n").map((l) => `    ${l}`),
+      ...String(publicKey)
+        .trim()
+        .split("\n")
+        .map((l) => `    ${l}`),
       ""
     );
     console.log(`✓ Created tenant "${TENANT_NAME}"`);
   } else {
-    console.log(`• Tenant ${TENANT_EMAIL} already exists (sign-in details were shown when it was created)`);
+    console.log(
+      `• Tenant ${TENANT_EMAIL} already exists (sign-in details were shown when it was created)`
+    );
   }
 
   // ── End user ──────────────────────────────────────────────────────────────
@@ -85,18 +110,30 @@ async function main() {
     .where(and(eq(users.tenantId, tenant.id), eq(users.email, USER_EMAIL)));
   if (!existingUser) {
     const userPassword = password();
-    await registerUser({ tenantId: tenant.id, email: USER_EMAIL, password: userPassword });
+    await registerUser({
+      tenantId: tenant.id,
+      email: USER_EMAIL,
+      password: userPassword,
+    });
     const [user] = await adminDb
       .select({ id: users.id })
       .from(users)
       .where(and(eq(users.tenantId, tenant.id), eq(users.email, USER_EMAIL)));
     const otp = knownOtp();
     await replaceLatestOtp(
-      and(eq(otpTokens.userId, user.id), eq(otpTokens.type, "email_verification")),
+      and(
+        eq(otpTokens.userId, user.id),
+        eq(otpTokens.type, "email_verification")
+      ),
       otp
     );
     await verifyUserEmail({ tenantId: tenant.id, email: USER_EMAIL, otp });
-    lines.push("Ledgerline reference app (end user)", `  email:    ${USER_EMAIL}`, `  password: ${userPassword}`, "");
+    lines.push(
+      "Ledgerline reference app (end user)",
+      `  email:    ${USER_EMAIL}`,
+      `  password: ${userPassword}`,
+      ""
+    );
     console.log(`✓ Created end user ${USER_EMAIL}`);
   } else {
     console.log(`• End user ${USER_EMAIL} already exists`);
@@ -105,7 +142,9 @@ async function main() {
   // ── Reference app config ──────────────────────────────────────────────────
   if (apiKey) {
     if (fs.existsSync(REFERENCE_ENV)) {
-      console.log(`• ${path.relative(REPO_ROOT, REFERENCE_ENV)} exists; not changed. Use the API key below.`);
+      console.log(
+        `• ${path.relative(REPO_ROOT, REFERENCE_ENV)} exists; not changed. Use the API key below.`
+      );
     } else {
       fs.writeFileSync(
         REFERENCE_ENV,
@@ -117,16 +156,25 @@ async function main() {
   }
 
   if (lines.length > 0) {
-    const text = [`SentinelAuth demo accounts (local only, created ${new Date().toISOString()})`, "", ...lines].join("\n");
+    const text = [
+      `SentinelAuth demo accounts (local only, created ${new Date().toISOString()})`,
+      "",
+      ...lines,
+    ].join("\n");
     fs.appendFileSync(CREDENTIALS_FILE, text + "\n", { mode: 0o600 });
-    console.log(`\n${text}\nSaved to ${path.relative(REPO_ROOT, CREDENTIALS_FILE)} (gitignored).`);
+    console.log(
+      `\n${text}\nSaved to ${path.relative(REPO_ROOT, CREDENTIALS_FILE)} (gitignored).`
+    );
   }
 }
 
 main()
   .then(() => 0)
   .catch((err) => {
-    console.error("✗ Demo seed failed:", err instanceof Error ? err.message : err);
+    console.error(
+      "✗ Demo seed failed:",
+      err instanceof Error ? err.message : err
+    );
     return 1;
   })
   .then(async (code) => {

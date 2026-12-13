@@ -215,7 +215,7 @@ export class SentinelAuthRegisterElement extends HTMLElementBase {
 
     const email = this.emailInput.value;
     const password = this.passwordInput.value;
-    const confirmPassword=this.confirmPasswordInput.value;
+    const confirmPassword = this.confirmPasswordInput.value;
 
     if (password !== confirmPassword) {
       this.confirmPasswordInput.classList.add("invalid");

@@ -6,12 +6,12 @@ the first time (downloads), under a minute after that.
 
 ## Prerequisites
 
-| Tool | Version | Check |
-|---|---|---|
-| Node.js | 20+ (22 recommended) | `node -v` |
-| pnpm | 10 (comes with Node through corepack) | `pnpm -v` |
-| Docker Desktop | running | `docker info` |
-| Python | 3.11+ | `python3 --version` |
+| Tool           | Version                               | Check               |
+| -------------- | ------------------------------------- | ------------------- |
+| Node.js        | 20+ (22 recommended)                  | `node -v`           |
+| pnpm           | 10 (comes with Node through corepack) | `pnpm -v`           |
+| Docker Desktop | running                               | `docker info`       |
+| Python         | 3.11+                                 | `python3 --version` |
 
 ## 1. One-time setup
 
@@ -52,12 +52,12 @@ pnpm --filter @sentinelauth/dashboard dev
 pnpm --filter reference-app dev
 ```
 
-| What | URL |
-|---|---|
-| API health | http://localhost:3000/health |
-| AI engine health | http://localhost:8000/health (shows `xgboost-v2`) |
-| Dashboard | http://localhost:3001 |
-| Ledgerline demo app | http://localhost:3002 |
+| What                | URL                                               |
+| ------------------- | ------------------------------------------------- |
+| API health          | http://localhost:3000/health                      |
+| AI engine health    | http://localhost:8000/health (shows `xgboost-v2`) |
+| Dashboard           | http://localhost:3001                             |
+| Ledgerline demo app | http://localhost:3002                             |
 
 Alternative, everything in Docker (slower to build, no hot reload):
 
@@ -93,7 +93,7 @@ To switch for a demo, edit the line in `.env` and restart the API terminal.
    0.7 threshold, so the form asks for the emailed code: copy it from the API
    terminal (console mode) or the inbox (Gmail mode). For a guaranteed step-up
    every time, lower the risk threshold on the dashboard's Settings page.
-3. **Authenticator app.** Ledgerline → Settings → *Set up authenticator app*,
+3. **Authenticator app.** Ledgerline → Settings → _Set up authenticator app_,
    scan the QR code, confirm a code. The next sign-in asks for the app code.
 4. **Dashboard** (http://localhost:3001) as the tenant admin: risk logs with the
    score and features of each login, analytics, settings (risk threshold,
@@ -103,7 +103,7 @@ To switch for a demo, edit the line in `.env` and restart the API terminal.
 
 ### Risk engine at a glance
 
-The engine scores how unusual a sign-in is for *this* user: how familiar the
+The engine scores how unusual a sign-in is for _this_ user: how familiar the
 hour is (relative to their own habits, so time zones don't matter), new
 device, travel speed since the last login (impossible travel), failed
 passwords in the last hour, many IPs hitting the account, missing device
@@ -129,7 +129,7 @@ pnpm --filter @sentinelauth/react test      # React bindings
   browser profile at the same time. Deliberate: it is the behaviour users
   expect from a single app, and it avoids token races between tabs. Use a
   second browser profile to show two users side by side.
-- **Custom domains can't be squatted.** Any number of tenants may *claim* a
+- **Custom domains can't be squatted.** Any number of tenants may _claim_ a
   domain; only the one that publishes its DNS TXT record gets it, and from then
   on nobody else can claim it.
 - **Row-level security.** Every tenant query runs as a non-superuser role with
@@ -137,11 +137,11 @@ pnpm --filter @sentinelauth/react test      # React bindings
 
 ## Troubleshooting
 
-| Symptom | Fix |
-|---|---|
-| API exits with `Invalid environment variables` | Compare `.env` with `.env.example`; re-run the setup script for a fresh `.env` (move the old one away first). |
-| `FATAL: RLS is not enforced` | `pnpm --filter @sentinelauth/api db:setup` |
-| Every login asks for a code | Is the AI engine running? If it is down the API fails open with a score of 0.5, which is above some thresholds. Check http://localhost:8000/health. |
-| Ledgerline says "SentinelAuth is not configured" | `reference-app/.env.local` is missing: copy `reference-app/.env.example` and paste the API key from `.demo-credentials`. |
-| Port already in use | Stop the other process, or change the port in the matching `dev` script. |
-| Start from scratch | `pnpm db:reset`, then `./scripts/setup-local.sh` (delete `.demo-credentials` first). |
+| Symptom                                          | Fix                                                                                                                                                 |
+| ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| API exits with `Invalid environment variables`   | Compare `.env` with `.env.example`; re-run the setup script for a fresh `.env` (move the old one away first).                                       |
+| `FATAL: RLS is not enforced`                     | `pnpm --filter @sentinelauth/api db:setup`                                                                                                          |
+| Every login asks for a code                      | Is the AI engine running? If it is down the API fails open with a score of 0.5, which is above some thresholds. Check http://localhost:8000/health. |
+| Ledgerline says "SentinelAuth is not configured" | `reference-app/.env.local` is missing: copy `reference-app/.env.example` and paste the API key from `.demo-credentials`.                            |
+| Port already in use                              | Stop the other process, or change the port in the matching `dev` script.                                                                            |
+| Start from scratch                               | `pnpm db:reset`, then `./scripts/setup-local.sh` (delete `.demo-credentials` first).                                                                |

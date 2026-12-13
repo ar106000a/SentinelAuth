@@ -56,13 +56,17 @@ describe("Phase 5 — SDK transport state, reconcile, forward & reverse migratio
     expect(validateHostUrl("https://auth.acme.com", "https:")).toBe(
       "https://auth.acme.com"
     );
-    expect(validateHostUrl("http://auth.sentinel.test:3000", "https:")).toBeNull();
+    expect(
+      validateHostUrl("http://auth.sentinel.test:3000", "https:")
+    ).toBeNull();
     expect(validateHostUrl("http://auth.sentinel.test:3000", "http:")).toBe(
       "http://auth.sentinel.test:3000"
     );
     expect(validateHostUrl("https://auth.acme.com/path", "https:")).toBeNull();
     expect(validateHostUrl("https://auth.acme.com?x=1", "https:")).toBeNull();
-    expect(validateHostUrl("https://user:pass@auth.acme.com", "https:")).toBeNull();
+    expect(
+      validateHostUrl("https://user:pass@auth.acme.com", "https:")
+    ).toBeNull();
     expect(validateHostUrl("not-a-url", "https:")).toBeNull();
   });
 
@@ -671,7 +675,9 @@ describe("Phase 5 — SDK transport state, reconcile, forward & reverse migratio
     );
     expect(persistIdx).toBeGreaterThan(-1);
     expect(confirmIdx).toBeGreaterThan(persistIdx);
-    expect(callOrder).toContain(`fetch:${HOST_URL}/api/auth/cookie-clear:include`);
+    expect(callOrder).toContain(
+      `fetch:${HOST_URL}/api/auth/cookie-clear:include`
+    );
     expect(sdk.getTransportState().marker).toBe("body");
     expect(sdk.getTransportState().hostUrl).toBeNull();
     expect(storage.store.get(storageKey)).toBe("rt-rev");
@@ -708,9 +714,10 @@ describe("Phase 5 — SDK transport state, reconcile, forward & reverse migratio
         );
       }
       if (url === `${API_URL}/api/auth/transport-confirm`) {
-        const successful = fetchMock.mock.calls.filter(
-          (call) => call[0] === `${API_URL}/api/auth/transport-confirm`
-        ).length > 1;
+        const successful =
+          fetchMock.mock.calls.filter(
+            (call) => call[0] === `${API_URL}/api/auth/transport-confirm`
+          ).length > 1;
         return Promise.resolve(
           jsonResponse({
             transport: {
@@ -903,8 +910,16 @@ describe("Phase 5 — SDK transport state, reconcile, forward & reverse migratio
         throw new Error(`Unexpected: ${url}`);
       });
 
-      const tabA = new SentinelAuth({ apiUrl: API_URL, apiKey: API_KEY, storage });
-      const tabB = new SentinelAuth({ apiUrl: API_URL, apiKey: API_KEY, storage });
+      const tabA = new SentinelAuth({
+        apiUrl: API_URL,
+        apiKey: API_KEY,
+        storage,
+      });
+      const tabB = new SentinelAuth({
+        apiUrl: API_URL,
+        apiKey: API_KEY,
+        storage,
+      });
       await Promise.all([tabA.ready, tabB.ready]);
 
       const transport = {

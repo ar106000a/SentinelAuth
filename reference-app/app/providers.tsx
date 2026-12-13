@@ -10,12 +10,20 @@ const apiKey = process.env.NEXT_PUBLIC_SENTINEL_API_KEY;
 export function Providers({ children }: { children: React.ReactNode }) {
   if (!apiUrl || !apiKey) {
     return (
-      <main style={{ maxWidth: 560, margin: "4rem auto", fontFamily: "system-ui", lineHeight: 1.6 }}>
+      <main
+        style={{
+          maxWidth: 560,
+          margin: "4rem auto",
+          fontFamily: "system-ui",
+          lineHeight: 1.6,
+        }}
+      >
         <h1>SentinelAuth is not configured</h1>
         <p>
-          Copy <code>reference-app/.env.example</code> to <code>.env.local</code>, set{" "}
-          <code>NEXT_PUBLIC_SENTINEL_API_URL</code> and <code>NEXT_PUBLIC_SENTINEL_API_KEY</code>, then
-          restart the dev server.
+          Copy <code>reference-app/.env.example</code> to{" "}
+          <code>.env.local</code>, set <code>NEXT_PUBLIC_SENTINEL_API_URL</code>{" "}
+          and <code>NEXT_PUBLIC_SENTINEL_API_KEY</code>, then restart the dev
+          server.
         </p>
       </main>
     );

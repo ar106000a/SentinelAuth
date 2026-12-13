@@ -159,8 +159,20 @@ export async function tenantForgotPassword(adminEmail: string): Promise<void> {
     const scope = "tenant-admin";
     const otpLimitResult = await limit([
       otpLayer("otp-gen-min:password-reset", scope, normalizedEmail, 1, 1 / 60),
-      otpLayer("otp-gen-hour:password-reset", scope, normalizedEmail, 5, 5 / 3600),
-      otpLayer("otp-gen-day:password-reset", scope, normalizedEmail, 10, 10 / 86400),
+      otpLayer(
+        "otp-gen-hour:password-reset",
+        scope,
+        normalizedEmail,
+        5,
+        5 / 3600
+      ),
+      otpLayer(
+        "otp-gen-day:password-reset",
+        scope,
+        normalizedEmail,
+        10,
+        10 / 86400
+      ),
     ]);
 
     if (!otpLimitResult.allowed) {

@@ -13,7 +13,11 @@ export interface SentinelAuthLogoutButtonProps extends SentinelAuthElementProps 
 
 export function SentinelAuthLogoutButton({
   onSuccess,
-  onError, label, className, style, appearance,
+  onError,
+  label,
+  className,
+  style,
+  appearance,
 }: SentinelAuthLogoutButtonProps) {
   const { sdk } = useSentinelAuth();
   const registered = useRegisterComponents();
@@ -51,6 +55,12 @@ export function SentinelAuthLogoutButton({
     return null;
   }
 
-  // @ts-expect-error custom element not in JSX.IntrinsicElements
-  return <sentinel-auth-logout-button ref={elementRef} label={label} {...hostProps({ className, style, appearance })} />;
+  return (
+    // @ts-expect-error custom element not in JSX.IntrinsicElements
+    <sentinel-auth-logout-button
+      ref={elementRef}
+      label={label}
+      {...hostProps({ className, style, appearance })}
+    />
+  );
 }

@@ -218,14 +218,20 @@ describe("sentinel-auth-mfa-setup", () => {
     document.body.appendChild(el);
     el.setSdk(sdk);
 
-    expect(el.shadowRoot.querySelector(".idle-step").classList.contains("active")).toBe(true);
-    expect(el.shadowRoot.querySelector(".qr-step").classList.contains("active")).toBe(false);
+    expect(
+      el.shadowRoot.querySelector(".idle-step").classList.contains("active")
+    ).toBe(true);
+    expect(
+      el.shadowRoot.querySelector(".qr-step").classList.contains("active")
+    ).toBe(false);
 
     el.shadowRoot.querySelector(".start-btn").click();
     await new Promise((r) => setTimeout(r, 0));
     await new Promise((r) => setTimeout(r, 0));
 
     expect(sdk.setupMfa).toHaveBeenCalledWith("token123");
-    expect(el.shadowRoot.querySelector(".qr-step").classList.contains("active")).toBe(true);
+    expect(
+      el.shadowRoot.querySelector(".qr-step").classList.contains("active")
+    ).toBe(true);
   });
 });

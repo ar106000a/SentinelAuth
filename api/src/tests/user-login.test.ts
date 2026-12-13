@@ -1,11 +1,19 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import app from "../index.js";
 import { adminDb } from "../db/index.js";
-import { users, otpTokens, riskLogs, deviceFingerprints } from "../db/schema/index.js";
+import {
+  users,
+  otpTokens,
+  riskLogs,
+  deviceFingerprints,
+} from "../db/schema/index.js";
 import { eq, and, desc } from "drizzle-orm";
 import { seedTenant, cleanupTenants } from "./utils/seed.js";
 import { generateOtp } from "../utils/crypto.js";
-import type { LoginSuccessResponse, LoginMfaResponse } from "@sentinelauth/types";
+import type {
+  LoginSuccessResponse,
+  LoginMfaResponse,
+} from "@sentinelauth/types";
 import type { ApiSuccessResponse } from "@sentinelauth/types";
 import { getRiskScore } from "../services/risk.service.js";
 
@@ -18,7 +26,8 @@ vi.mock("../services/hibp.service.js", () => ({
 }));
 
 vi.mock("../services/risk.service.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../services/risk.service.js")>();
+  const actual =
+    await importOriginal<typeof import("../services/risk.service.js")>();
   return {
     ...actual,
     getRiskScore: vi.fn(async (features, failOpen) => {
@@ -162,7 +171,12 @@ describe("POST /api/auth/login", () => {
     const before = await adminDb
       .select({ id: riskLogs.id })
       .from(riskLogs)
-      .where(and(eq(riskLogs.tenantId, tenantId), eq(riskLogs.eventType, "login_failed")));
+      .where(
+        and(
+          eq(riskLogs.tenantId, tenantId),
+          eq(riskLogs.eventType, "login_failed")
+        )
+      );
 
     await app.fetch(
       new Request("http://localhost/api/auth/login", {
@@ -178,12 +192,19 @@ describe("POST /api/auth/login", () => {
     const rows = await adminDb
       .select()
       .from(riskLogs)
-      .where(and(eq(riskLogs.tenantId, tenantId), eq(riskLogs.eventType, "login_failed")))
+      .where(
+        and(
+          eq(riskLogs.tenantId, tenantId),
+          eq(riskLogs.eventType, "login_failed")
+        )
+      )
       .orderBy(desc(riskLogs.createdAt));
     expect(rows.length).toBe(before.length + 1);
     expect(rows[0].userId).not.toBeNull();
     expect(rows[0].userAgent).toBe("reason-test");
-    expect((rows[0].features as Record<string, unknown>).reason).toBe("wrong_password");
+    expect((rows[0].features as Record<string, unknown>).reason).toBe(
+      "wrong_password"
+    );
   });
 
   it("rejects unverified user with 403", async () => {
@@ -606,7 +627,7 @@ describe("POST /api/auth/login", () => {
     const body = (await res.json()) as ApiSuccessResponse<LoginMfaResponse>;
     expect(res.status).toBe(200);
     expect(body.success).toBe(true);
-    
+
     // MFA should be required
     expect(body.data.mfaRequired).toBe(true);
     expect(body.data.sessionChallenge).toBeTruthy();
@@ -628,14 +649,11 @@ describe("POST /api/auth/login", () => {
       .select()
       .from(otpTokens)
       .where(
-        and(
-          eq(otpTokens.userId, user.id),
-          eq(otpTokens.type, "mfa_fallback")
-        )
+        and(eq(otpTokens.userId, user.id), eq(otpTokens.type, "mfa_fallback"))
       )
       .orderBy(desc(otpTokens.createdAt))
       .limit(1);
-      
+
     expect(fallbackTokens).toHaveLength(1);
 
     // Verify that the risk log contains mfa_reason: 'risk_threshold'
@@ -666,7 +684,11 @@ describe("risk feature vector sent to the AI engine", () => {
       new Request("http://localhost/api/auth/login", {
         method: "POST",
         headers: authHeaders(),
-        body: JSON.stringify({ email: EMAIL, password, fingerprint: "features-fp" }),
+        body: JSON.stringify({
+          email: EMAIL,
+          password,
+          fingerprint: "features-fp",
+        }),
       })
     );
   const lastFeatures = () => vi.mocked(getRiskScore).mock.calls.at(-1)![0];

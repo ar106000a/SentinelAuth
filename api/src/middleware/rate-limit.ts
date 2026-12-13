@@ -1,12 +1,12 @@
-import { Context, Next } from 'hono';
-import { clientIp } from '../lib/client-ip';
+import { Context, Next } from "hono";
+import { clientIp } from "../lib/client-ip";
 import {
   limit,
   ipLayer,
   tenantLayer,
   RateLimitConfig,
   isRateLimitDisabled,
-} from '../lib/rate-limiter';
+} from "../lib/rate-limiter";
 
 /** Write the standard rate-limit response headers. */
 function setHeaders(
@@ -15,9 +15,9 @@ function setHeaders(
   remaining: number,
   resetInSeconds: number
 ): void {
-  c.header('X-RateLimit-Limit', config.maxTokens.toString());
-  c.header('X-RateLimit-Remaining', Math.max(0, remaining).toString());
-  c.header('X-RateLimit-Reset', resetInSeconds.toString());
+  c.header("X-RateLimit-Limit", config.maxTokens.toString());
+  c.header("X-RateLimit-Remaining", Math.max(0, remaining).toString());
+  c.header("X-RateLimit-Reset", resetInSeconds.toString());
 }
 
 // ─── Layer 3: IP (pre-auth) ───────────────────────────────────────────────────
@@ -33,9 +33,9 @@ function setHeaders(
 export function preAuthRateLimit(config: RateLimitConfig) {
   return async (c: Context, next: Next): Promise<Response | void> => {
     if (isRateLimitDisabled()) {
-      c.header('X-RateLimit-Limit', 'Not implied');
-      c.header('X-RateLimit-Remaining', 'Not implied');
-      c.header('X-RateLimit-Reset', 'Not implied');
+      c.header("X-RateLimit-Limit", "Not implied");
+      c.header("X-RateLimit-Remaining", "Not implied");
+      c.header("X-RateLimit-Reset", "Not implied");
       await next();
       return;
     }
@@ -48,14 +48,14 @@ export function preAuthRateLimit(config: RateLimitConfig) {
       // TRUSTED_PROXY_HOPS is configured correctly.
       console.warn(
         JSON.stringify({
-          signal: 'null_client_ip',
+          signal: "null_client_ip",
           path: c.req.path,
           method: c.req.method,
-          requestId: c.get('requestId') ?? null,
+          requestId: c.get("requestId") ?? null,
         })
       );
       //Backlog: We need to add this to observability
-      
+
       await next();
       return;
     }
@@ -66,9 +66,9 @@ export function preAuthRateLimit(config: RateLimitConfig) {
     setHeaders(c, config, result.remaining, result.resetInSeconds);
 
     if (!result.allowed) {
-      c.header('Retry-After', result.resetInSeconds.toString());
+      c.header("Retry-After", result.resetInSeconds.toString());
       return c.json(
-        { error: 'Too many requests', retryAfter: result.resetInSeconds },
+        { error: "Too many requests", retryAfter: result.resetInSeconds },
         429
       );
     }
@@ -93,11 +93,11 @@ export function tenantRateLimit(config: RateLimitConfig) {
       return;
     }
 
-    const tenantId = c.get('tenantId') as string | undefined;
+    const tenantId = c.get("tenantId") as string | undefined;
     if (!tenantId) {
       throw new Error(
-        'tenantRateLimit: tenantId is not set. ' +
-          'Ensure tenantContext middleware runs before tenantRateLimit.'
+        "tenantRateLimit: tenantId is not set. " +
+          "Ensure tenantContext middleware runs before tenantRateLimit."
       );
     }
 
@@ -107,9 +107,9 @@ export function tenantRateLimit(config: RateLimitConfig) {
     setHeaders(c, config, result.remaining, result.resetInSeconds);
 
     if (!result.allowed) {
-      c.header('Retry-After', result.resetInSeconds.toString());
+      c.header("Retry-After", result.resetInSeconds.toString());
       return c.json(
-        { error: 'Too many requests', retryAfter: result.resetInSeconds },
+        { error: "Too many requests", retryAfter: result.resetInSeconds },
         429
       );
     }
