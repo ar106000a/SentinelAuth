@@ -66,6 +66,15 @@ export async function sendOtpEmail(
     `,
   };
 
+  if (env.EMAIL_TRANSPORT === "console") {
+    // Local development / offline demo: show the code in the API log.
+    // env.ts refuses this transport when NODE_ENV=production.
+    console.warn(
+      `[email:console] ${purpose} code for ${to}: ${otp} (set EMAIL_TRANSPORT=gmail to send real email)`
+    );
+    return;
+  }
+
   const gmail = createGmailClient();
   const raw = buildEmailRaw(to, subjects[purpose], bodies[purpose]);
 

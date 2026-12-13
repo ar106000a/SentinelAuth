@@ -1,7 +1,12 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { SentinelAuth } from "./index.js";
 import { HttpClient } from "./client.js";
-import { SessionManager, InMemoryStorage, computeStorageKey } from "./session-manager.js";
+import {
+  SessionManager,
+  InMemoryStorage,
+  computeMetaKey,
+  computeStorageKey,
+} from "./session-manager.js";
 
 const originalFetch = global.fetch;
 
@@ -51,22 +56,30 @@ describe("SDK Storage Mode (tokenTransport: 'storage')", () => {
       expect(storage.getItem("test-key")).toBeNull();
     });
 
-    it("persists refresh token in custom storage adapter on setRefreshToken", async () => {
+    it("persists refresh token in custom storage adapter on reconcile", async () => {
       const mockStorage = createTestStorage();
 
       const sm = new SessionManager(
-        { post: vi.fn(), get: vi.fn() } as any,
+        { post: vi.fn(), get: vi.fn(), postWithTarget: vi.fn() } as any,
         {
           apiUrl: "https://api.example.com",
           apiKey: "test-api-key",
-          tokenTransport: "storage",
           storage: mockStorage,
           onSessionExpired: vi.fn(),
         }
       );
 
       await sm.ready;
-      await sm.setRefreshToken("rt-initial-123");
+      await sm.reconcile({
+        transport: {
+          mode: "body",
+          carrier: "body",
+          hostUrl: null,
+          version: 1,
+          migration: "none",
+        },
+        refreshToken: "rt-initial-123",
+      });
 
       expect(mockStorage.setItem).toHaveBeenCalledWith(
         expect.stringMatching(/^sentinel_rt_[a-f0-9]{16}$/),
@@ -76,13 +89,12 @@ describe("SDK Storage Mode (tokenTransport: 'storage')", () => {
   });
 
   describe("2. Credentials header per transport", () => {
-    it("sends credentials: 'omit' in storage mode", async () => {
+    it("sends credentials: 'omit' by default (body marker)", async () => {
       mockFetchJson({ success: true, data: { ok: true } });
 
       const client = new HttpClient({
         apiUrl: "https://api.example.com",
         apiKey: "test-key",
-        tokenTransport: "storage",
       });
 
       await client.post("/test", { hello: "world" });
@@ -91,18 +103,22 @@ describe("SDK Storage Mode (tokenTransport: 'storage')", () => {
       expect(options.credentials).toBe("omit");
     });
 
-    it("sends credentials: 'include' in cookie mode", async () => {
+    it("sends credentials: 'include' when targetOverride specifies include", async () => {
       mockFetchJson({ success: true, data: { ok: true } });
 
       const client = new HttpClient({
         apiUrl: "https://api.example.com",
         apiKey: "test-key",
-        tokenTransport: "cookie",
       });
 
-      await client.post("/test", { hello: "world" });
+      await client.postWithTarget(
+        { baseUrl: "https://auth.acme.com", credentials: "include" },
+        "/test",
+        { hello: "world" }
+      );
 
-      const [, options] = (global.fetch as ReturnType<typeof vi.fn>).mock.calls[0];
+      const [url, options] = (global.fetch as ReturnType<typeof vi.fn>).mock.calls[0];
+      expect(url).toBe("https://auth.acme.com/test");
       expect(options.credentials).toBe("include");
     });
   });
@@ -126,7 +142,6 @@ describe("SDK Storage Mode (tokenTransport: 'storage')", () => {
       const sdk = new SentinelAuth({
         apiUrl: "https://api.example.com",
         apiKey: "test-key",
-        tokenTransport: "storage",
         storage: mockStorage,
       });
 
@@ -160,7 +175,6 @@ describe("SDK Storage Mode (tokenTransport: 'storage')", () => {
       const sdk = new SentinelAuth({
         apiUrl: "https://api.example.com",
         apiKey: "test-key",
-        tokenTransport: "storage",
         storage: mockStorage,
       });
 
@@ -173,6 +187,128 @@ describe("SDK Storage Mode (tokenTransport: 'storage')", () => {
       expect(mockStorage.removeItem).toHaveBeenCalled();
       expect(expiredHandler).toHaveBeenCalledTimes(1);
       expect(signedOutHandler).toHaveBeenCalledTimes(1);
+    });
+
+    it("preserves the session on network and 5xx refresh failures", async () => {
+      const storageKey = computeStorageKey("https://api.example.com", "test-key");
+      const mockStorage = createTestStorage();
+      const sdk = new SentinelAuth({
+        apiUrl: "https://api.example.com",
+        apiKey: "test-key",
+        storage: mockStorage,
+      });
+      await sdk.ready;
+      mockStorage.raw.set(storageKey, "rt-still-valid");
+      sdk.setAccessToken("at-still-valid");
+
+      const expiredHandler = vi.fn();
+      const signedOutHandler = vi.fn();
+      sdk.addEventListener("session-expired", expiredHandler);
+      sdk.addEventListener("signed-out", signedOutHandler);
+
+      (global.fetch as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
+        new TypeError("Failed to fetch")
+      );
+      await expect(sdk.refresh()).rejects.toThrow("Failed to fetch");
+
+      mockFetchJson(
+        { success: false, error: { message: "Server unavailable" } },
+        503
+      );
+      await expect(sdk.refresh()).rejects.toMatchObject({ statusCode: 503 });
+
+      expect(mockStorage.raw.get(storageKey)).toBe("rt-still-valid");
+      expect(sdk.getAccessToken()).toBe("at-still-valid");
+      expect(expiredHandler).not.toHaveBeenCalled();
+      expect(signedOutHandler).not.toHaveBeenCalled();
+      sdk.dispose();
+    });
+
+    it.each([401, 403])("clears the session on refresh status %i", async (status) => {
+      const storageKey = computeStorageKey("https://api.example.com", "test-key");
+      const mockStorage = createTestStorage();
+      const sdk = new SentinelAuth({
+        apiUrl: "https://api.example.com",
+        apiKey: "test-key",
+        storage: mockStorage,
+      });
+      await sdk.ready;
+      mockStorage.raw.set(storageKey, "rt-invalid");
+      sdk.setAccessToken("at-invalid");
+
+      const expiredHandler = vi.fn();
+      const signedOutHandler = vi.fn();
+      sdk.addEventListener("session-expired", expiredHandler);
+      sdk.addEventListener("signed-out", signedOutHandler);
+      mockFetchJson(
+        { success: false, error: { message: "Invalid refresh token" } },
+        status
+      );
+
+      await expect(sdk.refresh()).rejects.toMatchObject({ statusCode: status });
+      expect(mockStorage.raw.has(storageKey)).toBe(false);
+      expect(sdk.getAccessToken()).toBeNull();
+      expect(expiredHandler).toHaveBeenCalledTimes(1);
+      expect(signedOutHandler).toHaveBeenCalledTimes(1);
+      sdk.dispose();
+    });
+
+    it("retains cookie-mode state on transient refresh failures and expires it on 401", async () => {
+      const hostUrl = "https://auth.example.com";
+      const metaKey = computeMetaKey("https://api.example.com", "test-key");
+      const mockStorage = createTestStorage({
+        [metaKey]: JSON.stringify({
+          marker: "cookie",
+          hostUrl,
+          version: 1,
+          preferHost: true,
+          failedAt: null,
+          failedVersion: null,
+        }),
+      });
+      const sdk = new SentinelAuth({
+        apiUrl: "https://api.example.com",
+        apiKey: "test-key",
+        storage: mockStorage,
+      });
+
+      mockFetchJson({
+        success: true,
+        data: {
+          accessToken: "at-cookie",
+          transport: {
+            mode: "cookie",
+            carrier: "cookie",
+            hostUrl,
+            version: 1,
+            migration: "none",
+          },
+        },
+      });
+      await sdk.ready;
+
+      const expiredHandler = vi.fn();
+      const signedOutHandler = vi.fn();
+      sdk.addEventListener("session-expired", expiredHandler);
+      sdk.addEventListener("signed-out", signedOutHandler);
+      mockFetchJson(
+        { success: false, error: { message: "Server unavailable" } },
+        503
+      );
+      await expect(sdk.refresh()).rejects.toMatchObject({ statusCode: 503 });
+      expect(sdk.getAccessToken()).toBe("at-cookie");
+      expect(expiredHandler).not.toHaveBeenCalled();
+      expect(signedOutHandler).not.toHaveBeenCalled();
+
+      mockFetchJson(
+        { success: false, error: { message: "Cookie expired" } },
+        401
+      );
+      await expect(sdk.refresh()).rejects.toMatchObject({ statusCode: 401 });
+      expect(sdk.getAccessToken()).toBeNull();
+      expect(expiredHandler).toHaveBeenCalledTimes(1);
+      expect(signedOutHandler).toHaveBeenCalledTimes(1);
+      sdk.dispose();
     });
   });
 
@@ -192,7 +328,6 @@ describe("SDK Storage Mode (tokenTransport: 'storage')", () => {
       const sdk = new SentinelAuth({
         apiUrl: "https://api.example.com",
         apiKey: "test-key",
-        tokenTransport: "storage",
         storage: mockStorage,
       });
       await sdk.ready;
@@ -207,26 +342,16 @@ describe("SDK Storage Mode (tokenTransport: 'storage')", () => {
       );
     });
 
-    it("throws CONFIGURATION_MISMATCH if server returns refreshToken when tokenTransport is cookie", async () => {
-      mockFetchJson({
-        success: true,
-        data: {
-          user: { id: "u-1", email: "user@test.com" },
-          accessToken: "at-login-123",
-          refreshToken: "unexpected-rt",
-        },
-      });
-
+    it("ignores deprecated tokenTransport option and logs one console warning", async () => {
+      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
       const sdk = new SentinelAuth({
         apiUrl: "https://api.example.com",
         apiKey: "test-key",
         tokenTransport: "cookie",
-      });
+      } as any);
       await sdk.ready;
-
-      await expect(sdk.login("user@test.com", "Password!123")).rejects.toThrow(
-        /CONFIGURATION_MISMATCH/
-      );
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+      sdk.dispose();
     });
   });
 
@@ -249,7 +374,6 @@ describe("SDK Storage Mode (tokenTransport: 'storage')", () => {
       const sdk = new SentinelAuth({
         apiUrl: "https://api.example.com",
         apiKey: "test-key",
-        tokenTransport: "storage",
         storage: mockStorage,
       });
       await sdk.ready;
@@ -293,7 +417,6 @@ describe("SDK Storage Mode (tokenTransport: 'storage')", () => {
       const sdk = new SentinelAuth({
         apiUrl: "https://api.example.com",
         apiKey: "test-key",
-        tokenTransport: "storage",
         storage: mockStorage,
       });
       await sdk.ready;
@@ -350,10 +473,10 @@ describe("SDK Storage Mode (tokenTransport: 'storage')", () => {
       const sdk = new SentinelAuth({
         apiUrl: "https://api.example.com",
         apiKey: "test-key",
-        tokenTransport: "storage",
         storage: mockStorage,
       });
       await sdk.ready;
+      (sdk as any).sessionManager.accessToken = null;
 
       // Logout endpoint mock
       mockFetchJson({
@@ -371,10 +494,13 @@ describe("SDK Storage Mode (tokenTransport: 'storage')", () => {
       expect(signedOutHandler).toHaveBeenCalledTimes(1);
 
       const logoutCall = (global.fetch as ReturnType<typeof vi.fn>).mock.calls[1];
-      expect(logoutCall[0]).toContain("/api/auth/logout");
+      expect(logoutCall[0]).toBe("https://api.example.com/api/auth/logout");
+      expect(logoutCall[1].credentials).toBe("omit");
+      expect(logoutCall[1].headers["X-User-Token"]).toBeUndefined();
       expect(JSON.parse(logoutCall[1].body)).toEqual({
         refreshToken: "rt-active-logout",
       });
+      sdk.dispose();
     });
   });
 
@@ -421,22 +547,20 @@ describe("SDK Storage Mode (tokenTransport: 'storage')", () => {
       });
 
       const sm1 = new SessionManager(
-        { post: initialMockPost, get: vi.fn() } as any,
+        { post: initialMockPost, postWithTarget: initialMockPost, get: vi.fn() } as any,
         {
           apiUrl: "https://api.example.com",
           apiKey: "test-api-key",
-          tokenTransport: "storage",
           storage: sharedStore,
           onSessionExpired: vi.fn(),
         }
       );
 
       const sm2 = new SessionManager(
-        { post: initialMockPost, get: vi.fn() } as any,
+        { post: initialMockPost, postWithTarget: initialMockPost, get: vi.fn() } as any,
         {
           apiUrl: "https://api.example.com",
           apiKey: "test-api-key",
-          tokenTransport: "storage",
           storage: sharedStore,
           onSessionExpired: vi.fn(),
         }
@@ -445,18 +569,77 @@ describe("SDK Storage Mode (tokenTransport: 'storage')", () => {
       await Promise.all([sm1.ready, sm2.ready]);
 
       // When sm1 refreshes:
-      (sm1 as any).httpClient.post = vi.fn().mockResolvedValue({
+      const refreshMock = vi.fn().mockResolvedValue({
         accessToken: "fresh-access-tab1",
         refreshToken: "rotated-refresh-tab1",
       });
+      (sm1 as any).httpClient.post = refreshMock;
+      (sm1 as any).httpClient.postWithTarget = refreshMock;
 
       await sm1.refreshIfNeeded();
 
       expect(sm1.getAccessToken()).toBe("fresh-access-tab1");
       // sm2 received the broadcast and applied the new access token
       expect(sm2.getAccessToken()).toBe("fresh-access-tab1");
+      expect(sharedStore.raw.get(storageKey)).toBe("rotated-refresh-tab1");
 
       delete (global as any).BroadcastChannel;
+    });
+
+    it("does not restore a refresh token from a late REFRESH_SUCCESS message", async () => {
+      const originalDescriptor = Object.getOwnPropertyDescriptor(
+        globalThis,
+        "BroadcastChannel"
+      );
+      class MockBroadcastChannel {
+        onmessage: ((event: MessageEvent) => void) | null = null;
+        close() {
+          this.onmessage = null;
+        }
+      }
+      Object.defineProperty(globalThis, "BroadcastChannel", {
+        value: MockBroadcastChannel,
+        configurable: true,
+        writable: true,
+      });
+
+      try {
+        const storageKey = computeStorageKey(
+          "https://api.example.com",
+          "test-api-key"
+        );
+        const sharedStorage = createTestStorage();
+        const sdk = new SentinelAuth({
+          apiUrl: "https://api.example.com",
+          apiKey: "test-api-key",
+          storage: sharedStorage,
+        });
+        await sdk.ready;
+
+        sharedStorage.raw.delete(storageKey);
+        const channel = (sdk as any).sessionManager.broadcastChannel as MockBroadcastChannel;
+        channel.onmessage?.({
+          data: {
+            type: "REFRESH_SUCCESS",
+            accessToken: "fresh-access",
+            refreshToken: "stale-refresh",
+          },
+        } as MessageEvent);
+
+        expect(sdk.getAccessToken()).toBe("fresh-access");
+        expect(sharedStorage.raw.has(storageKey)).toBe(false);
+        sdk.dispose();
+      } finally {
+        if (originalDescriptor) {
+          Object.defineProperty(
+            globalThis,
+            "BroadcastChannel",
+            originalDescriptor
+          );
+        } else {
+          delete (globalThis as { BroadcastChannel?: unknown }).BroadcastChannel;
+        }
+      }
     });
   });
 });

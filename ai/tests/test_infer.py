@@ -1,7 +1,7 @@
 import pytest
 from fastapi.testclient import TestClient
 from main import app
-from features import engineer_features, LoginFeatures
+from features import FEATURE_NAMES, engineer_features, LoginFeatures
 import numpy as np
 
 # This fixture manages the test server spin-up/tear-down automatically
@@ -27,6 +27,8 @@ def base_features(**overrides) -> dict:
         "geo_velocity_kmh": 0.0,
         "is_new_device": 0,
         "velocity_anomaly": 0,
+        "recent_failed_attempts": 0,
+        "days_since_last_login": 1.0,
     }
     return {**defaults, **overrides}
 
@@ -74,7 +76,7 @@ def test_infer_low_risk_normal_login(client):
     )
     res = client.post("/infer", json=features)
     assert res.status_code == 200
-    assert res.json()["risk_score"] == pytest.approx(0.0, abs=1e-4)
+    assert res.json()["risk_score"] < 0.01
 
 
 def test_infer_high_risk_all_signals(client):
@@ -145,49 +147,65 @@ def test_infer_accepts_null_optional_fields(client):
 
 # ── Feature engineering ───────────────────────────────────────────────────────
 
+def feature(vector, name):
+    return vector[FEATURE_NAMES.index(name)]
+
+
 def test_engineer_features_returns_correct_shape(client):
     features = LoginFeatures(**base_features())
     vector = engineer_features(features)
-    assert vector.shape == (8,)
+    assert vector.shape == (len(FEATURE_NAMES),)
     assert vector.dtype == np.float32
 
 
-def test_engineer_features_hour_encoding_circularity(client):
-    """Hour 0 and hour 24 should produce same encoding (circularity)."""
-    f0 = LoginFeatures(**base_features(login_hour=0))
-    # hour 0 and hour 23 should be close in encoded space
-    f23 = LoginFeatures(**base_features(login_hour=23))
-    v0 = engineer_features(f0)
-    v23 = engineer_features(f23)
-    # sin(0) ≈ 0, sin(23 * 2π/24) ≈ -0.26 — both near the 0/24 boundary
-    # The important check: both cos values are near 1.0
-    assert abs(v0[1]) > 0.9   # cos of hour 0 ≈ 1.0
-    assert abs(v23[1]) > 0.9  # cos of hour 23 ≈ 0.97
+def test_engineer_features_ignores_raw_utc_hour(client):
+    """Time zones make the raw UTC hour meaningless; only familiarity counts."""
+    v3 = engineer_features(LoginFeatures(**base_features(login_hour=3)))
+    v14 = engineer_features(LoginFeatures(**base_features(login_hour=14)))
+    assert np.array_equal(v3, v14)
 
 
 def test_engineer_features_velocity_capped(client):
     """Velocity above 2000 should be capped at 1.0 in feature vector."""
-    features = LoginFeatures(**base_features(geo_velocity_kmh=9999.0))
-    vector = engineer_features(features)
-    # Index 3 is normalized velocity
-    assert vector[3] == pytest.approx(1.0)
+    vector = engineer_features(LoginFeatures(**base_features(geo_velocity_kmh=9999.0)))
+    assert feature(vector, "geo_velocity_normalized") == pytest.approx(1.0)
 
 
 def test_engineer_features_no_fingerprint_flag(client):
     """has_fingerprint should be 0 when fingerprint is None."""
-    features = LoginFeatures(**base_features(fingerprint=None))
-    vector = engineer_features(features)
-    # Index 6 is has_fingerprint
-    assert vector[6] == 0.0
+    vector = engineer_features(LoginFeatures(**base_features(fingerprint=None)))
+    assert feature(vector, "has_fingerprint") == 0.0
 
 
 def test_engineer_features_geo_available_flag(client):
     """geo_available should be 1 when both lat and lng are present."""
-    features = LoginFeatures(**base_features(geo_lat=33.6844, geo_lng=73.0479))
-    vector = engineer_features(features)
-    # Index 7 is geo_available
-    assert vector[7] == 1.0
-    
+    vector = engineer_features(LoginFeatures(**base_features(geo_lat=33.6844, geo_lng=73.0479)))
+    assert feature(vector, "geo_available") == 1.0
+
+
+def test_engineer_features_failed_attempts_capped(client):
+    vector = engineer_features(LoginFeatures(**base_features(recent_failed_attempts=50)))
+    assert feature(vector, "recent_failed_norm") == pytest.approx(1.0)
+
+
+def test_engineer_features_login_history(client):
+    first = engineer_features(LoginFeatures(**base_features(days_since_last_login=None)))
+    assert feature(first, "has_login_history") == 0.0
+    assert feature(first, "dormancy_norm") == 0.0
+    year = engineer_features(LoginFeatures(**base_features(days_since_last_login=900)))
+    assert feature(year, "has_login_history") == 1.0
+    assert feature(year, "dormancy_norm") == pytest.approx(1.0)
+
+
+def test_older_api_payload_without_new_fields_still_scores(client):
+    """An API that predates the new fields must keep working (fields default)."""
+    payload = base_features()
+    payload.pop("recent_failed_attempts", None)
+    payload.pop("days_since_last_login", None)
+    res = client.post("/infer", json=payload)
+    assert res.status_code == 200
+
+
 # ── Model loading ──────────────────────────────────────────────────────────────
 
 def test_model_produces_calibrated_scores(client):
@@ -242,7 +260,7 @@ def test_model_version_is_xgboost_when_loaded(client):
     body = res.json()
 
     assert body["model_loaded"] is True
-    assert body["model_version"] == "xgboost-v1"
+    assert body["model_version"] == "xgboost-v2"
 
 def test_model_separates_impossible_travel_from_normal(client):
     import os
@@ -275,3 +293,41 @@ def test_model_separates_impossible_travel_from_normal(client):
     imp_res = client.post("/infer", json=impossible_travel).json()
 
     assert imp_res["risk_score"] > leg_res["risk_score"]
+
+
+def _require_model():
+    import os
+    from main import MODEL_PATH
+
+    if not os.path.exists(MODEL_PATH) or os.path.getsize(MODEL_PATH) == 0:
+        pytest.skip("No trained model")
+
+
+def score(client, **overrides):
+    return client.post("/infer", json=base_features(**overrides)).json()["risk_score"]
+
+
+def test_everyday_logins_stay_below_default_threshold(client):
+    """Ordinary sign-ins must not trip MFA at the default threshold (0.7)."""
+    _require_model()
+    assert score(client, hour_frequency_score=0.95) < 0.1
+    assert score(client, hour_frequency_score=0.9, is_new_device=1) < 0.3
+    assert score(client, hour_frequency_score=0.9, recent_failed_attempts=2) < 0.1
+    first_login = score(client, hour_frequency_score=0.5, is_new_device=1, days_since_last_login=None)
+    assert first_login < 0.3
+
+
+def test_attacks_score_high(client):
+    _require_model()
+    assert score(client, hour_frequency_score=0.4, is_new_device=1, recent_failed_attempts=8) > 0.7
+    assert score(client, geo_lat=33.6, geo_lng=73.0, geo_velocity_kmh=5000.0) > 0.7
+    assert score(client, hour_frequency_score=0.15, is_new_device=1, fingerprint=None,
+                 velocity_anomaly=1, days_since_last_login=120.0) > 0.7
+
+
+def test_failed_attempts_raise_score(client):
+    _require_model()
+    few = score(client, is_new_device=1, recent_failed_attempts=0)
+    many = score(client, is_new_device=1, recent_failed_attempts=6)
+    assert many > few
+

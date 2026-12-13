@@ -1,17 +1,18 @@
+import { hostProps, type SentinelAuthElementProps } from "./appearance.js";
 import {  useEffect, useRef } from "react";
 import { useRegisterComponents } from "./useRegisterComponents.js";
 import type { SentinelAuthRegisterFlowElement } from "@sentinelauth/sdk/components";
 import type { UserVerifyEmailResponse } from "@sentinelauth/types";
 import { useSentinelAuth } from "./useSentinelAuth.js";
 
-export interface SentinelAuthRegisterFlowProps {
+export interface SentinelAuthRegisterFlowProps extends SentinelAuthElementProps {
   onSuccess?: (result: { email: string; response: UserVerifyEmailResponse }) => void;
   onError?: (error: { message: string }) => void;
 }
 
 export function SentinelAuthRegisterFlow({
   onSuccess,
-  onError,
+  onError, className, style, appearance,
 }: SentinelAuthRegisterFlowProps) {
   const {sdk} = useSentinelAuth();
   const registered = useRegisterComponents();
@@ -46,5 +47,5 @@ export function SentinelAuthRegisterFlow({
   }
 
   // @ts-expect-error custom element not in JSX.IntrinsicElements
-  return <sentinel-auth-register-flow ref={elementRef} />;
+  return <sentinel-auth-register-flow ref={elementRef} {...hostProps({ className, style, appearance })} />;
 }

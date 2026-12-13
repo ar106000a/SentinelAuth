@@ -4,11 +4,16 @@ import "./mfa-disable.js";
 import type { SentinelAuth } from "../index.js";
 
 function createMockSdk(overrides: Partial<SentinelAuth> = {}): SentinelAuth {
-  return {
+  const sdk = {
     disableMfa: vi.fn(),
     getAccessToken: vi.fn().mockReturnValue(null),
     ...overrides,
-  } as unknown as SentinelAuth;
+  } as Record<string, unknown>;
+  // Components ask for a fresh token; mirror whatever getAccessToken returns.
+  sdk.getValidAccessToken = vi.fn(async () =>
+    (sdk.getAccessToken as () => string | null)()
+  );
+  return sdk as unknown as SentinelAuth;
 }
 
 function fillOtp(el: any, code: string) {
@@ -83,7 +88,7 @@ describe("sentinel-auth-mfa-disable", () => {
     await tick();
 
     expect(el.shadowRoot.querySelector(".form-error").textContent).toContain(
-      "not initialized"
+      "sign in again"
     );
     expect(sdk.disableMfa).not.toHaveBeenCalled();
   });
@@ -190,7 +195,7 @@ describe("sentinel-auth-mfa-disable", () => {
   it("surfaces a wrong-password error distinctly, per the API's separate AuthenticationError for password", async () => {
     // ADDED: getAccessToken mock
     const sdk = createMockSdk({
-      disableMfa: vi.fn().mockRejectedValue(new Error("Invalid password!")),
+      disableMfa: vi.fn().mockRejectedValue(new Error("Invalid Password!")), // exact API message
       getAccessToken: vi.fn().mockReturnValue("token123"),
     });
 
@@ -212,7 +217,7 @@ describe("sentinel-auth-mfa-disable", () => {
         .classList.contains("invalid")
     ).toBe(true);
     expect(el.shadowRoot.querySelector(".form-error").textContent).toBe(
-      "Invalid password!"
+      "Invalid Password!"
     );
   });
 

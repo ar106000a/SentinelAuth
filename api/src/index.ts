@@ -19,11 +19,17 @@ import { env } from "./config/env";
 import healthRoutes from "./routes/health";
 import tenantRoutes from "./routes/tenants";
 import dashboardRoutes from "./routes/dashboard";
+import internalRoutes from "./routes/internal";
 import { tenantContext } from "./middleware/tenant-context";
-import { tenantOriginGuard } from "./middleware/tenant-origin";
+import { transportContext } from "./middleware/transport-context";
+import {
+  isSyntacticallyValidOrigin,
+  tenantOriginGuard,
+} from "./middleware/tenant-origin";
 import authRoutes from "./routes/auth";
 import { assertRlsEnabled } from "./db/assert-rls";
 import { startCleanupJob } from "./services/refresh-cleanup.service";
+import { startDomainRecheckJob } from "./services/domain-recheck.service";
 import { setFlowTraceLogging } from "@sentinelauth/types";
 
 const app = new Hono();
@@ -42,34 +48,8 @@ app.onError((err, c) => {
 app.use("*", logger());
 // app.use('*',logger());
 // 3. CORS
-const cookieCors = cors({
-  origin: [
-    "http://localhost:3001",
-    "http://localhost:3002",
-    "http://localhost:3003",
-  ], // local dashboard and integration apps
-  allowMethods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
-  allowHeaders: [
-    "Content-Type",
-    "Authorization",
-    "X-User-Token",
-    "X-Request-ID",
-  ],
-  exposeHeaders: [
-    "X-RateLimit-Limit",
-    "X-RateLimit-Remaining",
-    "X-RateLimit-Reset",
-    "X-Request-ID",
-  ],
-  credentials: true,
-});
-
 const dashboardCors = cors({
-  origin: [
-    "http://localhost:3001",
-    "http://localhost:3002",
-    "http://localhost:3003",
-  ],
+  origin: env.DASHBOARD_ORIGINS,
   allowMethods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
   allowHeaders: [
     "Content-Type",
@@ -82,34 +62,41 @@ const dashboardCors = cors({
 });
 
 app.use("*", async (c, next) => {
-  if (env.REQ_BODY_TOKENS) {
-    if (c.req.method === "OPTIONS" && c.req.path.startsWith("/api/")) {
-      const origin = c.req.header("Origin");
+  if (c.req.method === "OPTIONS" && c.req.path.startsWith("/api/")) {
+    const origin = c.req.header("Origin");
+    if (!origin || !isSyntacticallyValidOrigin(origin)) {
       return new Response(null, {
         status: 204,
-        headers: {
-          "Access-Control-Allow-Origin": origin ?? "*",
-          "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
-          "Access-Control-Allow-Headers":
-            "Content-Type, Authorization, X-User-Token, X-Request-ID",
-          "Access-Control-Expose-Headers":
-            "X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Reset, X-Request-ID",
-          "Access-Control-Max-Age": "86400",
-        },
+        headers: { Vary: "Origin" },
       });
     }
 
-    if (
-      c.req.path.startsWith("/dashboard/") ||
-      c.req.path.startsWith("/tenants/")
-    ) {
-      return dashboardCors(c, next);
-    }
-
-    return next();
+    // Preserving X-Request-ID in Allow-Headers and X-RateLimit-* / X-Request-ID
+    // in Expose-Headers from the existing CORS setup alongside Section 7.7 headers.
+    return new Response(null, {
+      status: 204,
+      headers: {
+        "Access-Control-Allow-Origin": origin,
+        Vary: "Origin",
+        "Access-Control-Allow-Credentials": "true",
+        "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
+        "Access-Control-Allow-Headers":
+          "Authorization, Content-Type, X-User-Token, X-Request-ID",
+        "Access-Control-Expose-Headers":
+          "X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Reset, X-Request-ID",
+        "Access-Control-Max-Age": "600",
+      },
+    });
   }
 
-  return cookieCors(c, next);
+  if (
+    c.req.path.startsWith("/dashboard/") ||
+    c.req.path.startsWith("/tenants/")
+  ) {
+    return dashboardCors(c, next);
+  }
+
+  return next();
 });
 
 // 1. Error handler middleware — catches errors from middleware chain
@@ -155,6 +142,7 @@ app.use("/health/*", preAuthRateLimit(MAINT_RATE_LIMIT));
 // tenantContext verifies the Bearer API key and populates c.get("tenantId").
 // It only applies to /api/* — /tenants/* and /dashboard/* use their own auth.
 app.use("/api/*", tenantContext);
+app.use("/api/*", transportContext);
 app.use("/api/*", tenantOriginGuard);
 
 // ─── Layer 2: Tenant rate-limiting (post-auth) ────────────────────────────────
@@ -165,6 +153,9 @@ app.route("/health", healthRoutes);
 app.route("/tenants", tenantRoutes);
 app.route("/api/auth", authRoutes);
 app.route("/dashboard", dashboardRoutes);
+// Edge-only routes (Section 7.10): outside /api, so no tenantContext and no
+// tenant CORS. Authenticated with X-Edge-Secret inside the route.
+app.route("/internal", internalRoutes);
 
 //Test Protected Route. ll be replaced later by real routes in upcoming days
 app.get("/ping", (c) => {
@@ -184,9 +175,8 @@ if (process.env.NODE_ENV !== "test") {
   void (async () => {
     try {
       await assertRlsEnabled();
-      if (env.REQ_BODY_TOKENS) {
-        startCleanupJob();
-      }
+      startCleanupJob();
+      startDomainRecheckJob();
       serve({
         fetch: app.fetch,
         port: env.PORT,

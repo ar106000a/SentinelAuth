@@ -257,7 +257,7 @@ describe("HttpClient — 401 interception", () => {
     expect(mockSessionManager.refreshIfNeeded).toHaveBeenCalledTimes(1);
   });
 
-  it("sends credentials: include on every request", async () => {
+  it("sends credentials: omit by default and follows sessionManager.getRequestTarget()", async () => {
     const client = new HttpClient({
       apiUrl: "https://api.example.com",
       apiKey: "key",
@@ -269,9 +269,21 @@ describe("HttpClient — 401 interception", () => {
     } as Response);
 
     await client.get("/test");
-
-    const [, options] = (global.fetch as ReturnType<typeof vi.fn>).mock
+    const [, optsDefault] = (global.fetch as ReturnType<typeof vi.fn>).mock
       .calls[0];
-    expect(options.credentials).toBe("include");
+    expect(optsDefault.credentials).toBe("omit");
+
+    client.attachSessionManager({
+      getRequestTarget: () => ({
+        baseUrl: "https://auth.acme.com",
+        credentials: "include",
+      }),
+    } as any);
+
+    await client.get("/test");
+    const [urlCookie, optsCookie] = (global.fetch as ReturnType<typeof vi.fn>)
+      .mock.calls[1];
+    expect(urlCookie).toBe("https://auth.acme.com/test");
+    expect(optsCookie.credentials).toBe("include");
   });
 });

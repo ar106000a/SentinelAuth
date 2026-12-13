@@ -1,10 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, waitFor } from "@testing-library/react";
+import { act, render, waitFor } from "@testing-library/react";
 import { SentinelAuthProvider } from "./SentinelAuthProvider.js";
 import { SentinelAuthPasswordResetFlow } from "./SentinelAuthPasswordResetFlow.js";
 
 vi.mock("@sentinelauth/sdk", () => {
-  const mockInstance = { forgotPassword: vi.fn(), resetPassword: vi.fn() };
+  const mockInstance = { ready: Promise.resolve(), getUser: vi.fn(() => null), getValidAccessToken: vi.fn(), onAuthChange: vi.fn(() => () => {}),  forgotPassword: vi.fn(), resetPassword: vi.fn() };
   return { SentinelAuth: vi.fn().mockImplementation(() => mockInstance) };
 });
 
@@ -59,6 +59,8 @@ describe("SentinelAuthPasswordResetFlow", () => {
       el = container.querySelector("sentinel-auth-password-reset-flow");
       expect(el).toBeTruthy();
     });
+    // Let the wrapper's effect attach its listeners before dispatching.
+    await act(async () => {});
 
     el!.dispatchEvent(
       new CustomEvent("sentinel-password-reset-complete", {
@@ -86,6 +88,8 @@ describe("SentinelAuthPasswordResetFlow", () => {
       el = container.querySelector("sentinel-auth-password-reset-flow");
       expect(el).toBeTruthy();
     });
+    // Let the wrapper's effect attach its listeners before dispatching.
+    await act(async () => {});
 
     unmount();
 

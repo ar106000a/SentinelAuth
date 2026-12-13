@@ -1,6 +1,6 @@
 import { adminDb } from "../../db/index.js";
 import { tenants, users } from "../../db/schema/index.js";
-import { createHash, randomBytes } from "crypto";
+import { createHash, randomBytes, randomUUID } from "crypto";
 import { encryptPrivateKey, generateRSAKeyPair } from "../../utils/crypto.js";
 import { inArray } from "drizzle-orm";
 
@@ -20,7 +20,7 @@ export async function seedTenant(
     .insert(tenants)
     .values({
       name: overrides.name ?? "Test Tenant",
-      adminEmail: overrides.adminEmail ?? `admin-${Date.now()}@test.com`,
+      adminEmail: overrides.adminEmail ?? `admin-${randomUUID()}@test.com`,
       passwordHash: "test_password_hash",
       publicKey: publicKey,
       secretKeyHash,
@@ -42,7 +42,7 @@ export async function seedUser(
     .insert(users)
     .values({
       tenantId,
-      email: overrides.email ?? `user-${Date.now()}@test.com`,
+      email: overrides.email ?? `user-${randomUUID()}@test.com`,
       passwordHash: "test_password_hash",
     })
     .returning();

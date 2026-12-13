@@ -4,10 +4,14 @@
  * One helper that issues refresh credentials and owns body-mode rotation.
  * Called by both loginUser (auth.service.ts) and verifyMfaChallenge (mfa.service.ts).
  *
- * Cookie mode (REQ_BODY_TOKENS=false):
+ * The mode is per tenant and per request (see lib/transport.ts:
+ * computeTransportContext). Cookie mode needs a verified custom domain
+ * served on the request host; everything else uses body mode.
+ *
+ * Cookie mode:
  *   Returns the refresh JWT directly — the route handler sets the cookie.
  *
- * Body mode (REQ_BODY_TOKENS=true):
+ * Body mode:
  *   Creates the family and first history row, returns refresh JWT in result
  *   so the route can include it in JSON response body (no cookie).
  */
@@ -43,31 +47,44 @@ export interface IssueRefreshInput {
   sessionId: string;
 }
 
+export function computeRefreshCookieMaxAge(
+  idleExpiresAt: Date,
+  absoluteExpiresAt: Date,
+  nowMs: number = Date.now()
+): number {
+  const jwtCapMs = nowMs + parseTtlMs(env.JWT_REFRESH_EXPIRY);
+  const effectiveEndMs = Math.min(
+    idleExpiresAt.getTime(),
+    absoluteExpiresAt.getTime(),
+    jwtCapMs
+  );
+  return Math.max(1, Math.floor((effectiveEndMs - nowMs) / 1000));
+}
+
+export interface IssueRefreshOutput {
+  refreshToken: string;
+  cookieMaxAgeSeconds: number;
+}
+
 /**
  * Issue the initial refresh credential for a newly created session.
- *
- * Cookie mode: signs and returns a refresh JWT, no DB side effects beyond
- *              whatever the caller already did.
- * Body mode:   additionally creates the first refresh_token_history row and
- *              sets refreshIdleExpiresAt / refreshAbsoluteExpiresAt on the session.
+ * Unified P0-6 model (D1): always creates the family and first
+ * refresh_token_history row regardless of delivery carrier.
  */
 export async function issueInitialRefreshToken(
   input: IssueRefreshInput
-): Promise<string> {
+): Promise<IssueRefreshOutput> {
   const { client, tenantId, userId, sessionId } = input;
-
-  if (!env.REQ_BODY_TOKENS) {
-    return signRefreshToken({ sub: userId, tenantId, sessionId });
-  }
-
-  // Body mode — record the family and first history row.
   const tenantDb = drizzle(client, { schema });
 
   const now = Date.now();
   const idleExpiresAt = new Date(now + parseTtlMs(env.REFRESH_IDLE_TTL));
   const absoluteExpiresAt = new Date(now + parseTtlMs(env.REFRESH_ABSOLUTE_TTL));
 
-  const remainingSeconds = Math.max(1, Math.floor((absoluteExpiresAt.getTime() - now) / 1000));
+  const remainingSeconds = Math.max(
+    1,
+    Math.floor((absoluteExpiresAt.getTime() - now) / 1000)
+  );
   const jwtExpirySec = Math.min(
     parseTtlMs(env.JWT_REFRESH_EXPIRY) / 1000,
     remainingSeconds
@@ -80,7 +97,10 @@ export async function issueInitialRefreshToken(
   // Set expiry on the session row.
   await tenantDb
     .update(schema.sessions)
-    .set({ refreshIdleExpiresAt: idleExpiresAt, refreshAbsoluteExpiresAt: absoluteExpiresAt })
+    .set({
+      refreshIdleExpiresAt: idleExpiresAt,
+      refreshAbsoluteExpiresAt: absoluteExpiresAt,
+    })
     .where(
       and(
         eq(schema.sessions.id, sessionId),
@@ -96,7 +116,14 @@ export async function issueInitialRefreshToken(
     tokenHash,
   });
 
-  return refreshJwt;
+  return {
+    refreshToken: refreshJwt,
+    cookieMaxAgeSeconds: computeRefreshCookieMaxAge(
+      idleExpiresAt,
+      absoluteExpiresAt,
+      now
+    ),
+  };
 }
 
 export interface RotateRefreshInput {
@@ -111,6 +138,7 @@ export interface RotateRefreshOutput {
   newRefreshToken: string;
   /** true when this was a grace-window replay — access token was freshly minted regardless */
   wasGraceReplay: boolean;
+  cookieMaxAgeSeconds: number;
 }
 
 /**
@@ -152,9 +180,9 @@ export async function rotateRefreshToken(
     [tenantId, presentedHash]
   );
 
-  // 5. Unknown token — reject silently, do not revoke anything.
+  // 5. Unknown token (including legacy tokens without a history row) — reject silently.
   if (historyRows.rows.length === 0) {
-    throw new AuthenticationError("Invalid refresh token");
+    throw new AuthenticationError("Invalid refresh token", "REFRESH_TOKEN_INVALID");
   }
 
   const historyRow = historyRows.rows[0];
@@ -185,14 +213,12 @@ export async function rotateRefreshToken(
 
   // 3a. Revoked session.
   if (session.is_revoked) {
-    throw new AuthenticationError("Session has been revoked");
+    throw new AuthenticationError("Session has been revoked", "REFRESH_TOKEN_INVALID");
   }
 
-  // 3b. NULL expiries — session was created in cookie mode; not usable in body mode.
+  // 3b. NULL expiries — legacy session without family expiries.
   if (!session.refresh_idle_expires_at || !session.refresh_absolute_expires_at) {
-    throw new AuthenticationError(
-      "TRANSPORT_MISMATCH: This session was created in cookie mode. Please sign in again."
-    );
+    throw new AuthenticationError("Invalid refresh token", "REFRESH_TOKEN_INVALID");
   }
 
   const now = new Date();
@@ -205,7 +231,7 @@ export async function rotateRefreshToken(
       [sessionId, tenantId]
     );
     await client.query("COMMIT");
-    throw new AuthenticationError("Refresh token family has expired");
+    throw new AuthenticationError("Refresh token family has expired", "REFRESH_TOKEN_INVALID");
   }
 
   // 3d. Idle expiry.
@@ -215,7 +241,10 @@ export async function rotateRefreshToken(
       [sessionId, tenantId]
     );
     await client.query("COMMIT");
-    throw new AuthenticationError("Refresh token has expired due to inactivity");
+    throw new AuthenticationError(
+      "Refresh token has expired due to inactivity",
+      "REFRESH_TOKEN_INVALID"
+    );
   }
 
   // 4b. Consumed token: check grace window.
@@ -229,7 +258,7 @@ export async function rotateRefreshToken(
       // Grace replay — return stored successor without rotating.
       if (!historyRow.successor_ciphertext) {
         // Should never happen in production; successor was already nulled = grace expired server-side.
-        throw new AuthenticationError("Grace window has passed");
+        throw new AuthenticationError("Grace window has passed", "REFRESH_TOKEN_INVALID");
       }
       const successorToken = decryptSuccessor(historyRow.successor_ciphertext);
       return {
@@ -237,6 +266,11 @@ export async function rotateRefreshToken(
         sessionId,
         newRefreshToken: successorToken,
         wasGraceReplay: true,
+        cookieMaxAgeSeconds: computeRefreshCookieMaxAge(
+          new Date(session.refresh_idle_expires_at),
+          new Date(session.refresh_absolute_expires_at),
+          now.getTime()
+        ),
       };
     }
 
@@ -245,9 +279,16 @@ export async function rotateRefreshToken(
       `UPDATE sessions SET is_revoked = true WHERE id = $1 AND tenant_id = $2`,
       [sessionId, tenantId]
     );
+    // A rotated-out token came back: likely stolen. Visible on the dashboard.
+    await client.query(
+      `INSERT INTO risk_logs (tenant_id, user_id, event_type, mfa_triggered)
+       VALUES ($1, $2, 'refresh_token_reuse_detected', false)`,
+      [tenantId, session.user_id]
+    );
     await client.query("COMMIT");
     throw new AuthenticationError(
-      "Refresh token replay detected outside grace window. Family revoked."
+      "Refresh token replay detected outside grace window. Family revoked.",
+      "REFRESH_TOKEN_INVALID"
     );
   }
 
@@ -306,7 +347,78 @@ export async function rotateRefreshToken(
     sessionId,
     newRefreshToken: newRefreshJwt,
     wasGraceReplay: false,
+    cookieMaxAgeSeconds: computeRefreshCookieMaxAge(
+      newIdleExpiresAt,
+      new Date(session.refresh_absolute_expires_at),
+      now.getTime()
+    ),
   };
+}
+
+export type ConfirmTokenCheckResult =
+  | { ok: true }
+  | { ok: false; reason: "invalid_token" | "not_current" };
+
+/**
+ * Read-only check for POST /api/auth/transport-confirm (Section 7.3).
+ * MUST NOT rotate, consume, or write anything to sessions or refresh_token_history.
+ */
+export async function verifyTransportConfirmToken(input: {
+  client: PoolClient;
+  tenantId: string;
+  refreshToken: string;
+}): Promise<ConfirmTokenCheckResult> {
+  const { client, tenantId, refreshToken } = input;
+  const presentedHash = hashToken(refreshToken);
+
+  const rows = await client.query<{
+    consumed_at: Date | null;
+    is_revoked: boolean;
+    refresh_idle_expires_at: Date | null;
+    refresh_absolute_expires_at: Date | null;
+  }>(
+    `SELECT rth.consumed_at, s.is_revoked, s.refresh_idle_expires_at, s.refresh_absolute_expires_at
+     FROM refresh_token_history rth
+     JOIN sessions s ON s.id = rth.session_id AND s.tenant_id = rth.tenant_id
+     WHERE rth.tenant_id = $1
+       AND rth.token_hash = $2
+     LIMIT 1`,
+    [tenantId, presentedHash]
+  );
+
+  if (rows.rows.length === 0) {
+    return { ok: false, reason: "invalid_token" };
+  }
+
+  const row = rows.rows[0];
+  if (
+    row.is_revoked ||
+    !row.refresh_idle_expires_at ||
+    !row.refresh_absolute_expires_at
+  ) {
+    return { ok: false, reason: "not_current" };
+  }
+
+  const now = new Date();
+  if (
+    now > new Date(row.refresh_absolute_expires_at) ||
+    now > new Date(row.refresh_idle_expires_at)
+  ) {
+    return { ok: false, reason: "not_current" };
+  }
+
+  if (row.consumed_at === null) {
+    return { ok: true };
+  }
+
+  const graceEndsAt = new Date(
+    new Date(row.consumed_at).getTime() + env.REFRESH_GRACE_SECONDS * 1000
+  );
+  if (now <= graceEndsAt) {
+    return { ok: true };
+  }
+
+  return { ok: false, reason: "not_current" };
 }
 
 /**

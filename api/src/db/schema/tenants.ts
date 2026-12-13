@@ -1,5 +1,15 @@
-import { boolean } from "drizzle-orm/pg-core";
-import { pgTable, uuid, text, timestamp, jsonb } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import { boolean, integer, pgTable, uuid, text, timestamp, jsonb, uniqueIndex } from "drizzle-orm/pg-core";
+
+export type DomainStatus = "none" | "pending" | "verified" | "active" | "degraded";
+export type TokenTransportChoice = "body" | "cookie";
+
+export interface TenantSettingsJson {
+  riskThreshold: number;
+  failOpen: boolean;
+  allowedOrigins?: string[];
+  tokenTransport?: TokenTransportChoice;
+}
 
 export const tenants = pgTable("tenants", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -9,20 +19,31 @@ export const tenants = pgTable("tenants", {
   publicKey: text("public_key").notNull(),
   secretKeyHash: text("secret_key_hash").notNull().unique(),
   settings: jsonb("settings")
-    .$type<{
-      riskThreshold: number;
-      failOpen: boolean;
-      allowedOrigins?: string[];
-    }>()
+    .$type<TenantSettingsJson>()
     .notNull()
-    .default({ riskThreshold: 0.7, failOpen: true }),
+    .default({ riskThreshold: 0.7, failOpen: true, tokenTransport: "body" }),
   isVerified: boolean("is_verified").notNull().default(false),
   privateKeyEncrypted: text("private_key_encrypted")
     .notNull()
     .default("sample"),
+  // Not globally unique: several tenants may hold a pending claim, so nobody
+  // can squat a domain they don't control. Ownership is exclusive only once
+  // DNS proves it (see tenants_custom_domain_owned_unique below).
+  customDomain: text("custom_domain"),
+  domainStatus: text("domain_status").$type<DomainStatus>().notNull().default("none"),
+  domainVerificationToken: text("domain_verification_token"),
+  domainVerifiedAt: timestamp("domain_verified_at"),
+  domainCheckedAt: timestamp("domain_checked_at"),
+  // Consecutive failed background re-verifications (Section 7.10).
+  domainCheckFailures: integer("domain_check_failures").notNull().default(0),
+  transportVersion: integer("transport_version").notNull().default(1),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
-});
+}, (t) => [
+  uniqueIndex("tenants_custom_domain_owned_unique")
+    .on(t.customDomain)
+    .where(sql`${t.domainStatus} in ('verified', 'active', 'degraded')`),
+]);
 
 export type Tenant = typeof tenants.$inferSelect;
 export type NewTenant = typeof tenants.$inferInsert;

@@ -1,0 +1,78 @@
+# Changelog
+
+## 0.2.0 — @sentinelauth/sdk and @sentinelauth/react
+
+### Added
+
+- `useAuth()` (`status`, `user`, `isSignedIn`, `signOut`, `getToken`),
+  `<SignedIn>`, `<SignedOut>` and `<RequireAuth>` in the React package.
+- `appearance` prop on the provider and every component, mapped to the
+  `--sentinel-*` CSS variables; components accept `className` and `style`.
+- SDK: `getUser()`, `isAuthenticated()`, `onAuthChange()`, the `auth-change`
+  event and `getValidAccessToken()` (refreshes shortly before expiry).
+- `SentinelAuthLoginFlow` `onForgotPassword`; logout button `label`.
+- The React bundle is marked `"use client"`, so Next.js server layouts can
+  render the provider directly.
+
+### Changed
+
+- The MFA step says where the code is: "we emailed you a code" or "open your
+  authenticator app" (the API now returns `mfaMethod`).
+- MFA setup starts on a "Set up authenticator app" button instead of an
+  empty QR code.
+- One-time-code inputs accept autofill and fast typing.
+- `@sentinelauth/types` is bundled into the SDK: one package to install.
+
+## Unreleased
+
+### Added
+
+- Per-tenant refresh-token transport: body mode by default, HttpOnly cookie
+  mode on a verified custom domain. Custom-domain claim, TXT/CNAME/HTTPS
+  verification, a 6-hour recheck job and `GET /internal/domain-allowed` for
+  the edge proxy's on-demand TLS.
+- Risk model `xgboost-v2`: 12 input fields, 9 monotonic features (adds recent
+  failed attempts, dormancy and login history), trained on 60,000 overlapping
+  synthetic samples. Hour familiarity is now relative to the user's busiest
+  hour and blended toward 0.5 for new users.
+- Complete risk logs: every scored event records `score_source`,
+  `model_version` and `risk_threshold`; MFA-completed sign-ins write a scored
+  `login_success`; `login_failed` carries a reason; `logout`,
+  `user_registered`, `email_verified`, `settings_updated` and
+  `refresh_token_reuse_detected` are recorded.
+- Dashboard audit-log filters (event types, user, IP prefix, minimum risk, MFA,
+  dates) with expandable entry details, `GET /dashboard/audit-logs/event-types`,
+  and a 7/30/90-day overview backed by `GET /dashboard/analytics/overview`.
+- Docker images for the API, AI engine, dashboard and reference app, a
+  full-stack compose file and a production stack behind Caddy.
+- CI covers every package: lint, API tests on PostgreSQL 15 and Redis 7, type
+  check of all packages, SDK and React tests, dashboard and reference-app
+  builds, and AI tests against a freshly trained model.
+
+### Breaking changes
+
+- Removed the client-selected `tokenTransport` option from the SDK and the
+  `SentinelAuthProvider` props. Transport is selected through tenant settings
+  and server response metadata.
+- Removed `tokenTransport` from the `useSentinelAuth()` return value. Use
+  `getTransportState()` to inspect the effective transport.
+- Existing sessions must sign in again after a tenant changes transport mode.
+
+### Fixed
+
+- Closed a custom-domain DNS rebinding gap by validating resolved addresses
+  inside the HTTPS probe's connect-time lookup, adding `198.18.0.0/15` to the
+  probe BlockList, and enforcing a five-second total probe deadline.
+- Reconciled the cookie/cookie/body transport state and retained the previous
+  cookie host until reverse migration confirmation succeeds.
+- Preserved refresh-token state on network and 5xx failures; only 401/403
+  refresh responses expire the session.
+- Allowed login to resolve after token persistence without waiting for the
+  forward migration requests.
+- Prevented late cross-tab refresh messages from restoring an obsolete token
+  to shared storage.
+- MFA fallback codes sent by email at login now come from `crypto.randomInt`
+  instead of `Math.random`.
+- `<sentinel-auth-mfa-disable>` recognises the API's "Invalid Password!"
+  message, so a wrong password marks the password field instead of clearing
+  the code boxes.

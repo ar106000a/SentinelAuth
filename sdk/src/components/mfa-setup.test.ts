@@ -3,12 +3,17 @@ import "./mfa-setup.js";
 import type { SentinelAuth } from "../index.js";
 
 function createMockSdk(overrides: Partial<SentinelAuth> = {}): SentinelAuth {
-  return {
+  const sdk = {
     setupMfa: vi.fn(),
     enableMfa: vi.fn(),
     getAccessToken: vi.fn().mockReturnValue(null), // ADDED default null
     ...overrides,
-  } as unknown as SentinelAuth;
+  } as Record<string, unknown>;
+  // Components ask for a fresh token; mirror whatever getAccessToken returns.
+  sdk.getValidAccessToken = vi.fn(async () =>
+    (sdk.getAccessToken as () => string | null)()
+  );
+  return sdk as unknown as SentinelAuth;
 }
 
 function fillOtp(el: any, code: string) {
@@ -83,7 +88,7 @@ describe("sentinel-auth-mfa-setup", () => {
     await el.start();
 
     expect(el.shadowRoot.querySelector(".form-error").textContent).toContain(
-      "not initialized"
+      "sign in again"
     );
   });
 
@@ -176,7 +181,7 @@ describe("sentinel-auth-mfa-setup", () => {
     ).toBe(true);
   });
 
-  it("reset() clears QR, secret, and returns to the qr step", async () => {
+  it("reset() clears QR, secret, and returns to the idle step", async () => {
     // ADDED: getAccessToken mock
     const sdk = createMockSdk({
       setupMfa: vi.fn().mockResolvedValue({
@@ -197,7 +202,30 @@ describe("sentinel-auth-mfa-setup", () => {
 
     expect(el.shadowRoot.querySelector(".secret").textContent).toBe("");
     expect(
-      el.shadowRoot.querySelector(".qr-step").classList.contains("active")
+      el.shadowRoot.querySelector(".idle-step").classList.contains("active")
     ).toBe(true);
+  });
+
+  it("starts on an idle step with no empty QR code, and its button runs start()", async () => {
+    const sdk = createMockSdk({
+      setupMfa: vi.fn().mockResolvedValue({
+        secret: "SECRET",
+        qrCodeDataUri: "data:image/png;base64,x",
+      }),
+      getAccessToken: vi.fn().mockReturnValue("token123"),
+    });
+    const el = document.createElement("sentinel-auth-mfa-setup") as any;
+    document.body.appendChild(el);
+    el.setSdk(sdk);
+
+    expect(el.shadowRoot.querySelector(".idle-step").classList.contains("active")).toBe(true);
+    expect(el.shadowRoot.querySelector(".qr-step").classList.contains("active")).toBe(false);
+
+    el.shadowRoot.querySelector(".start-btn").click();
+    await new Promise((r) => setTimeout(r, 0));
+    await new Promise((r) => setTimeout(r, 0));
+
+    expect(sdk.setupMfa).toHaveBeenCalledWith("token123");
+    expect(el.shadowRoot.querySelector(".qr-step").classList.contains("active")).toBe(true);
   });
 });

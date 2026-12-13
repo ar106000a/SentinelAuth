@@ -61,6 +61,25 @@ export class SentinelAuthLogoutElement extends HTMLElementBase {
       this.handleLogout as EventListener
     );
   }
+  static get observedAttributes() {
+    return ["label"];
+  }
+
+  /** Button text, as the `label` attribute or property. Defaults to "Logout". */
+  get label(): string {
+    return this.getAttribute("label") || "Logout";
+  }
+
+  set label(value: string | null | undefined) {
+    // React 19 assigns props to custom elements as properties.
+    if (value) this.setAttribute("label", value);
+    else this.removeAttribute("label");
+  }
+
+  attributeChangedCallback() {
+    if (!this.logoutBtn.disabled) this.logoutBtn.textContent = this.label;
+  }
+
   setSdk(sdk: SentinelAuth) {
     this.sdk = sdk;
   }
@@ -74,12 +93,12 @@ export class SentinelAuthLogoutElement extends HTMLElementBase {
       return;
     }
     if (!accessToken) {
-      this.setFormError("Access Token not initialized!");
+      this.setFormError("You're already signed out.");
       return;
     }
 
     this.logoutBtn.disabled = true;
-    this.logoutBtn.textContent = "Logging out...";
+    this.logoutBtn.textContent = "Signing out…";
 
     try {
       const result = await this.sdk.logout(accessToken);
@@ -102,7 +121,7 @@ export class SentinelAuthLogoutElement extends HTMLElementBase {
         })
       );
     } finally {
-      this.logoutBtn.textContent = "Logout";
+      this.logoutBtn.textContent = this.label;
       this.logoutBtn.disabled = false;
     }
   };
@@ -111,7 +130,7 @@ export class SentinelAuthLogoutElement extends HTMLElementBase {
     this.errorElem.textContent = error;
   }
   reset() {
-    this.logoutBtn.textContent = "Logout";
+    this.logoutBtn.textContent = this.label;
     this.logoutBtn.disabled = false;
     this.errorElem.textContent = "";
   }

@@ -1,10 +1,16 @@
 /**
- * NEXT_PUBLIC_-prefixed so it's readable from client components (the login
- * form calls the API directly from the browser, credentialed, per the CORS
- * setup in API_IMPLEMENTATION_DETAILS.md: Origin http://localhost:3001,
- * credentials: true). Server Components use the same URL for now too —
- * split this into a separate internal/server URL if Docker networking ever
- * puts the API behind a different hostname than the browser sees.
+ * Where the SentinelAuth API lives.
+ *
+ * NEXT_PUBLIC_API_URL is the URL the browser uses (inlined at build time):
+ * http://localhost:3000 locally, https://api.your-domain.com when deployed.
+ *
+ * Server Components may need a different address for the same API, e.g.
+ * http://api:3000 inside Docker. Set API_INTERNAL_URL for that; it falls
+ * back to the public URL.
  */
-// const raw = process.env.NEXT_PUBLIC_API_URL;
-export const API_URL = "http://localhost:3000";
+const PUBLIC_API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3000";
+
+export const API_URL: string =
+  typeof window === "undefined"
+    ? process.env.API_INTERNAL_URL || PUBLIC_API_URL
+    : PUBLIC_API_URL;

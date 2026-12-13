@@ -1,19 +1,17 @@
+import { hostProps, type SentinelAuthElementProps } from "./appearance.js";
 import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
 import { useSentinelAuth } from "./useSentinelAuth.js";
 import { useRegisterComponents } from "./useRegisterComponents.js";
 import type { SentinelAuthMfaSetupElement } from "@sentinelauth/sdk/components";
 
-export interface SentinelAuthMfaSetupProps {
+export interface SentinelAuthMfaSetupProps extends SentinelAuthElementProps {
   onSuccess?: () => void;
   onError?: (error: { message: string }) => void;
 }
 
-/** Imperative handle exposed via ref — mirrors the underlying Web
- * Component's own start() method, which is deliberately NOT
- * auto-triggered on mount (Week 12 design: firing an API call the
- * instant a DOM node is created is surprising, uncontrollable
- * behavior for whatever's hosting it). A consumer decides when
- * setup begins, e.g. a settings-page button:
+/** Optional imperative handle. The component shows its own
+ * "Set up authenticator app" button, so a ref is only needed to start
+ * setup from your own button:
  *
  *   const setupRef = useRef<SentinelAuthMfaSetupHandle>(null);
  *   <SentinelAuthMfaSetup ref={setupRef} onSuccess={...} />
@@ -26,7 +24,7 @@ export interface SentinelAuthMfaSetupHandle {
 export const SentinelAuthMfaSetup = forwardRef<
   SentinelAuthMfaSetupHandle,
   SentinelAuthMfaSetupProps
->(function SentinelAuthMfaSetup({ onSuccess, onError }, forwardedRef) {
+>(function SentinelAuthMfaSetup({ onSuccess, onError, className, style, appearance }, forwardedRef) {
   const { sdk } = useSentinelAuth();
   const registered = useRegisterComponents();
   const elementRef = useRef<SentinelAuthMfaSetupElement | null>(null);
@@ -69,5 +67,5 @@ export const SentinelAuthMfaSetup = forwardRef<
   }
 
   // @ts-expect-error custom element not in JSX.IntrinsicElements
-  return <sentinel-auth-mfa-setup ref={elementRef} />;
+  return <sentinel-auth-mfa-setup ref={elementRef} {...hostProps({ className, style, appearance })} />;
 });

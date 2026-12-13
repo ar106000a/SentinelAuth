@@ -11,7 +11,7 @@ import {
   encryptPrivateKey,
   generateOtp,
 } from "../utils/crypto.js";
-import { generate } from "otplib";
+import { generate } from "./utils/totp.js";
 
 vi.mock("../services/email.service.js", () => ({
   sendOtpEmail: vi.fn().mockResolvedValue(undefined),
@@ -23,10 +23,15 @@ const USER_PASSWORD = "SecurePass!123";
 let tenantSecret: string;
 let tenantId: string;
 
+const CUSTOM_DOMAIN = "auth.cookie-test.com";
+const ALLOWED_ORIGIN = "https://app.cookie-test.com";
+
 function authHeaders() {
   return {
     "Content-Type": "application/json",
     Authorization: `Bearer ${tenantSecret}`,
+    Host: CUSTOM_DOMAIN,
+    Origin: ALLOWED_ORIGIN,
   };
 }
 
@@ -102,7 +107,14 @@ beforeAll(async () => {
     .update(tenants)
     .set({
       isVerified: true,
-      settings: { riskThreshold: 0.7, failOpen: true },
+      customDomain: CUSTOM_DOMAIN,
+      domainStatus: "active",
+      settings: {
+        riskThreshold: 0.7,
+        failOpen: true,
+        tokenTransport: "cookie",
+        allowedOrigins: [ALLOWED_ORIGIN],
+      },
       publicKey,
       secretKeyHash,
       privateKeyEncrypted,
@@ -502,8 +514,8 @@ describe("POST /api/auth/logout — clears sentinel_refresh", () => {
 
 // ── Regression: existing Week 5 session/revocation semantics unaffected ──────
 
-describe("Session semantics unchanged by cookie transport (regression)", () => {
-  it("session record still gets a fresh tokenHash on refresh, old access token still dies", async () => {
+describe("Session semantics under unified P0-6 cookie transport", () => {
+  it("keeps other tabs' access tokens valid after a refresh while session is active", async () => {
     const loginRes = await app.fetch(
       new Request("http://localhost/api/auth/login", {
         method: "POST",
@@ -517,16 +529,16 @@ describe("Session semantics unchanged by cookie transport (regression)", () => {
     const oldAccessToken = loginBody.data.accessToken;
     const cookieHeader = loginRes.headers.get("set-cookie")!.split(";")[0];
 
-    await app.fetch(
+    const refreshRes = await app.fetch(
       new Request("http://localhost/api/auth/refresh", {
         method: "POST",
         headers: { ...authHeaders(), Cookie: cookieHeader },
       })
     );
+    expect(refreshRes.status).toBe(200);
 
-    // Old access token, used against a userAuth-protected route, should
-    // now be rejected — session's tokenHash moved on, unaffected by
-    // whether the refresh token arrived via cookie or body.
+    // Under unified P0-6 model (D1), userAuth checks session existence &
+    // revocation rather than tokenHash equality, so other tabs keep working.
     const logoutAttempt = await app.fetch(
       new Request("http://localhost/api/auth/logout", {
         method: "POST",
@@ -534,6 +546,6 @@ describe("Session semantics unchanged by cookie transport (regression)", () => {
       })
     );
 
-    expect(logoutAttempt.status).toBe(401);
+    expect(logoutAttempt.status).toBe(200);
   });
 });

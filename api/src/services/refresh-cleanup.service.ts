@@ -3,7 +3,8 @@
  *
  * Maintenance job for refresh-token history table (body mode only).
  *
- * Runs on an interval when REQ_BODY_TOKENS=true:
+ * Starts with the API and runs hourly (transport is chosen per tenant, so
+ * any tenant may have body-mode sessions):
  *   1. Delete history rows for sessions that are revoked or past absolute
  *      expiry by more than 1 day, in batches.
  *   2. Null out successorCiphertext for rows past the grace window.
@@ -17,8 +18,6 @@ const CLEANUP_INTERVAL_MS = 60 * 60 * 1000; // 1 hour
 let cleanupInterval: ReturnType<typeof setInterval> | null = null;
 
 export async function runRefreshCleanup(): Promise<{ deleted: number; nulled: number }> {
-  if (!env.REQ_BODY_TOKENS) return { deleted: 0, nulled: 0 };
-
   const client = await adminPool.connect();
   let deleted = 0;
 
@@ -59,7 +58,6 @@ export async function runRefreshCleanup(): Promise<{ deleted: number; nulled: nu
 }
 
 export function startCleanupJob(): void {
-  if (!env.REQ_BODY_TOKENS) return;
   if (cleanupInterval) return; // already running
 
   // Run once immediately, then on interval.

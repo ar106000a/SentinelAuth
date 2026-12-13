@@ -1,7 +1,7 @@
 // packages/react/src/SentinelAuthMfaSetup.test.tsx
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { createRef } from "react";
-import { render, waitFor } from "@testing-library/react";
+import { act, render, waitFor } from "@testing-library/react";
 import { SentinelAuthProvider } from "./SentinelAuthProvider.js";
 import {
   SentinelAuthMfaSetup,
@@ -9,7 +9,7 @@ import {
 } from "./SentinelAuthMfaSetup.js";
 
 vi.mock("@sentinelauth/sdk", () => {
-  const mockInstance = { setupMfa: vi.fn(), enableMfa: vi.fn(), getAccessToken: vi.fn() };
+  const mockInstance = { ready: Promise.resolve(), getUser: vi.fn(() => null), getValidAccessToken: vi.fn(), onAuthChange: vi.fn(() => () => {}),  setupMfa: vi.fn(), enableMfa: vi.fn(), getAccessToken: vi.fn() };
   return { SentinelAuth: vi.fn().mockImplementation(() => mockInstance) };
 });
 
@@ -52,6 +52,8 @@ describe("SentinelAuthMfaSetup", () => {
       el = container.querySelector("sentinel-auth-mfa-setup");
       expect(el).toBeTruthy();
     });
+    // Let the wrapper's effect attach its listeners before dispatching.
+    await act(async () => {});
 
     expect(el.start).not.toHaveBeenCalled();
   });
@@ -65,6 +67,8 @@ describe("SentinelAuthMfaSetup", () => {
       el = container.querySelector("sentinel-auth-mfa-setup");
       expect(el).toBeTruthy();
     });
+    // Let the wrapper's effect attach its listeners before dispatching.
+    await act(async () => {});
 
     await ref.current?.start();
 
@@ -82,6 +86,8 @@ describe("SentinelAuthMfaSetup", () => {
       el = container.querySelector("sentinel-auth-mfa-setup");
       expect(el).toBeTruthy();
     });
+    // Let the wrapper's effect attach its listeners before dispatching.
+    await act(async () => {});
 
     el!.dispatchEvent(new CustomEvent("sentinel-mfa-setup-complete"));
 
@@ -99,6 +105,8 @@ describe("SentinelAuthMfaSetup", () => {
       el = container.querySelector("sentinel-auth-mfa-setup");
       expect(el).toBeTruthy();
     });
+    // Let the wrapper's effect attach its listeners before dispatching.
+    await act(async () => {});
 
     unmount();
 

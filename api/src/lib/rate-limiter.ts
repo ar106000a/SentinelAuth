@@ -38,6 +38,12 @@ export const MAINT_RATE_LIMIT: RateLimitConfig = {
   refillRate: 15,
 };
 
+export const DOMAIN_VERIFY_RATE_LIMIT: RateLimitConfig = {
+  name: 'domain_verify',
+  maxTokens: 10,
+  refillRate: 0.2, // 10 burst, refills 1 every 5s
+};
+
 // ─── Layer / Result types ─────────────────────────────────────────────────────
 
 /**

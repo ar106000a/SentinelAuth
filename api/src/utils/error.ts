@@ -12,8 +12,8 @@ export class AppError extends Error {
   }
 }
 export class ValidationError extends AppError {
-  constructor(message: string) {
-    super(message, 400, "VALIDATION_ERROR");
+  constructor(message: string, code: string = "VALIDATION_ERROR") {
+    super(message, 400, code);
   }
 }
 
@@ -27,8 +27,8 @@ export class AuthenticationError extends AppError {
 }
 
 export class ForbiddenError extends AppError {
-  constructor(message: string = "Access denied") {
-    super(message, 403, "FORBIDDEN");
+  constructor(message: string = "Access denied", code: string = "FORBIDDEN") {
+    super(message, 403, code);
   }
 }
 
@@ -39,8 +39,8 @@ export class NotFoundError extends AppError {
 }
 
 export class ConflictError extends AppError {
-  constructor(message: string) {
-    super(message, 409, "CONFLICT");
+  constructor(message: string, code: string = "CONFLICT") {
+    super(message, 409, code);
   }
 }
 

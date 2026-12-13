@@ -25,9 +25,10 @@ class LoginFeatures(BaseModel):
         ge=0.0,
         le=1.0,
         description=(
-            "How frequently this user logs in at this hour. "
-            "0.0 = never, 1.0 = always. "
-            "Default 0.5 = cold start / no history."
+            "How familiar this hour is for this user, relative to their own "
+            "busiest hour (smoothed over neighbouring hours). "
+            "1.0 = their usual time, 0.0 = never seen. "
+            "0.5 = cold start / no history; few logins are blended toward 0.5."
         ),
     )
 
@@ -59,6 +60,18 @@ class LoginFeatures(BaseModel):
         le=1,
         description="1 if login velocity anomaly detected for this user account",
     )
+    recent_failed_attempts: int = Field(
+        default=0,
+        ge=0,
+        description="Failed password attempts on this account in the last hour",
+    )
+
+    # Account history
+    days_since_last_login: Optional[float] = Field(
+        default=None,
+        ge=0.0,
+        description="Days since the previous successful login. null = first login",
+    )
 
     class Config:
         json_schema_extra = {
@@ -73,6 +86,8 @@ class LoginFeatures(BaseModel):
                 "geo_velocity_kmh": 0.0,
                 "is_new_device": 0,
                 "velocity_anomaly": 0,
+                "recent_failed_attempts": 0,
+                "days_since_last_login": 1.5,
             }
         }
 
@@ -94,41 +109,58 @@ class InferenceResult(BaseModel):
 
 # ── Feature engineering ───────────────────────────────────────────────────────
 
+# Model input columns, in order. Shared by training (model/dataset.py) and
+# inference (main.py) so the two can never drift apart.
+#
+# The raw UTC login hour is deliberately NOT a model input: users live in
+# different time zones, so "3am UTC" says nothing on its own. What matters
+# is whether the hour is unusual *for this user*, which hour_familiarity
+# captures (the API computes it from the user's own login-hour profile).
+FEATURE_NAMES = [
+    "hour_familiarity",
+    "geo_velocity_normalized",
+    "is_new_device",
+    "velocity_anomaly",
+    "has_fingerprint",
+    "geo_available",
+    "recent_failed_norm",
+    "dormancy_norm",
+    "has_login_history",
+]
+
+GEO_VELOCITY_CAP_KMH = 2000.0
+FAILED_ATTEMPTS_CAP = 10
+DORMANCY_CAP_DAYS = 365.0
+
+
+def normalize_dormancy(days):
+    """Log-scale days since last login into [0, 1]; 0 when there is no history."""
+    if days is None:
+        return 0.0
+    days = min(max(days, 0.0), DORMANCY_CAP_DAYS)
+    return float(np.log1p(days) / np.log1p(DORMANCY_CAP_DAYS))
+
+
 def engineer_features(features: LoginFeatures) -> np.ndarray:
     """
-    Transform raw LoginFeatures into a numerical array
-    suitable for model inference.
-
-    Returns a 1D numpy array with the following feature order:
-    [login_hour_sin, login_hour_cos, hour_frequency_score,
-     geo_velocity_kmh, is_new_device, velocity_anomaly,
-     has_fingerprint, geo_available]
+    Transform raw LoginFeatures into the model's input vector, ordered as
+    FEATURE_NAMES (float32, shape (len(FEATURE_NAMES),)).
     """
+    # Cap so a single absurd value (bad GeoIP) can't dominate.
+    geo_velocity = min(features.geo_velocity_kmh, GEO_VELOCITY_CAP_KMH)
 
-    # Cyclical encoding of login hour
-    # Raw hour (0-23) is categorical and has a circular relationship:
-    # hour 23 is close to hour 0, but numerically they're far apart.
-    # Sin/cos encoding captures this circularity.
-    hour_sin = np.sin(2 * np.pi * features.login_hour / 24)
-    hour_cos = np.cos(2 * np.pi * features.login_hour / 24)
-
-    # Geo velocity — cap at 2000 km/h to prevent outliers
-    # from dominating the feature space
-    geo_velocity = min(features.geo_velocity_kmh, 2000.0)
-
-    # Binary flags derived from optional fields
     has_fingerprint = 1 if features.fingerprint else 0
     geo_available = 1 if (features.geo_lat is not None and features.geo_lng is not None) else 0
+    has_history = 0 if features.days_since_last_login is None else 1
 
-    feature_vector = np.array([
-        hour_sin,
-        hour_cos,
+    return np.array([
         features.hour_frequency_score,
-        geo_velocity / 2000.0,          # normalize to 0-1
+        geo_velocity / GEO_VELOCITY_CAP_KMH,
         float(features.is_new_device),
         float(features.velocity_anomaly),
         float(has_fingerprint),
         float(geo_available),
+        min(features.recent_failed_attempts, FAILED_ATTEMPTS_CAP) / FAILED_ATTEMPTS_CAP,
+        normalize_dormancy(features.days_since_last_login),
+        float(has_history),
     ], dtype=np.float32)
-
-    return feature_vector

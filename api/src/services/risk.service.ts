@@ -14,16 +14,26 @@ export interface LoginFeatureVector {
   geo_velocity_kmh: number;
   is_new_device: number;
   velocity_anomaly: number;
+  recent_failed_attempts: number;
+  /** null on the account's first login. */
+  days_since_last_login: number | null;
 }
 export interface InferenceResult {
   risk_score: number;
   model_version: string;
 }
 
+/** Where a score came from: the model, or the fail-open/closed fallback. */
+export interface RiskScoreOutcome {
+  source: "model" | "fallback";
+  modelVersion: string | null;
+}
+
 export async function getRiskScore(
   features: LoginFeatureVector,
   failOpen: boolean,
-  traceId: string = randomUUID()
+  traceId: string = randomUUID(),
+  onOutcome?: (outcome: RiskScoreOutcome) => void
 ): Promise<number> {
   const startedAt = Date.now();
   traceFlowEvent({
@@ -59,6 +69,7 @@ export async function getRiskScore(
         riskScore: Math.max(0.0, Math.min(1.0, score)),
       },
     });
+    onOutcome?.({ source: "model", modelVersion: res.data.model_version ?? null });
     return Math.max(0.0, Math.min(1.0, score));
   } catch (error) {
     traceFlowEvent({
@@ -80,6 +91,7 @@ export async function getRiskScore(
     }
     // failOpen=true  → allow login with neutral score (0.5)
     // failOpen=false → block login by returning maximum risk score
+    onOutcome?.({ source: "fallback", modelVersion: null });
     return failOpen ? 0.5 : 1.0;
   }
 }
@@ -95,6 +107,8 @@ export function assembleFeatureVector(params: {
   geoVelocityKmh: number;
   isNewDevice: boolean;
   velocityAnomaly: boolean;
+  recentFailedAttempts?: number;
+  daysSinceLastLogin?: number | null;
 }): LoginFeatureVector {
   return {
     ip_address: params.ipAddress,
@@ -107,5 +121,10 @@ export function assembleFeatureVector(params: {
     geo_velocity_kmh: params.geoVelocityKmh,
     is_new_device: params.isNewDevice ? 1 : 0,
     velocity_anomaly: params.velocityAnomaly ? 1 : 0,
+    recent_failed_attempts: Math.max(0, Math.floor(params.recentFailedAttempts ?? 0)),
+    days_since_last_login:
+      params.daysSinceLastLogin == null
+        ? null
+        : Math.round(params.daysSinceLastLogin * 1000) / 1000,
   };
 }

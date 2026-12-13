@@ -42,6 +42,10 @@ const envSchema = z.object({
     .min(1, "GMAIL_REFRESH_TOKEN is required")
     .optional(),
   GMAIL_SENDER: z.email("GMAIL_SENDER must be a valid email").optional(),
+  // How one-time codes are delivered. "console" prints them to the API log
+  // (local development and offline demos); "gmail" sends real email.
+  // Defaults to gmail in production and console everywhere else.
+  EMAIL_TRANSPORT: z.enum(["console", "gmail"]).optional(),
   // Master encryption key used to encrypt tenant private keys. Required in non-test envs.
   MASTER_ENCRYPTION_KEY: z
     .string()
@@ -59,16 +63,27 @@ const envSchema = z.object({
   //Deployment_relevant
   TRUSTED_PROXY_HOPS: z.coerce.number().default(0),
 
-  // ── P0-6: Refresh-token transport ─────────────────────────────────────────
-  // Set to true to enable body/storage transport. Default false = cookie mode.
-  // Deploy-time setting — flipping requires users to sign in again.
-  REQ_BODY_TOKENS: z
+  // Browser origins allowed to call /dashboard/* and /tenants/* with the
+  // dashboard cookie. Comma-separated.
+  DASHBOARD_ORIGINS: z
     .string()
-    .default("false")
-    .transform((v) => v.toLowerCase() === "true"),
+    .default("http://localhost:3001,http://localhost:3002,http://localhost:3003")
+    .transform((v) =>
+      v
+        .split(",")
+        .map((o) => o.trim().replace(/\/+$/, ""))
+        .filter(Boolean)
+    ),
 
-  // Required only when REQ_BODY_TOKENS=true. 32-byte AES key as 64 hex chars.
-  REFRESH_SUCCESSOR_ENC_KEY: z.string().optional(),
+  // ── P0-6: Refresh-token transport ─────────────────────────────────────────
+  // 32-byte AES key as 64 hex chars for encrypting grace-window successors.
+  REFRESH_SUCCESSOR_ENC_KEY: z
+    .string()
+    .regex(
+      /^[0-9a-fA-F]{64}$/,
+      "REFRESH_SUCCESSOR_ENC_KEY must be exactly 64 hex characters (32 bytes)"
+    )
+    .optional(),
 
   // Refresh idle TTL (e.g. "7d"). How long of inactivity before the family expires.
   REFRESH_IDLE_TTL: z.string().default("7d"),
@@ -76,6 +91,43 @@ const envSchema = z.object({
   REFRESH_ABSOLUTE_TTL: z.string().default("30d"),
   // Grace window in seconds for lost-response idempotency replay.
   REFRESH_GRACE_SECONDS: z.coerce.number().default(10),
+
+  // ── Per-tenant token transport ────────────────────────────────────────────
+  EDGE_CNAME_TARGET: z.string().optional(),
+  EDGE_SHARED_SECRET: z
+    .string()
+    .optional()
+    .transform((v, ctx) => {
+      if (v === undefined || v.trim() === "") return undefined;
+      if (v.length < 32) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "EDGE_SHARED_SECRET must be at least 32 characters",
+        });
+        return z.NEVER;
+      }
+      return v;
+    }),
+  DEV_SKIP_DOMAIN_CHECKS: z
+    .string()
+    .default("false")
+    .transform((v) => v.toLowerCase() === "true"),
+  // Dev-only port appended to hostUrl ONLY when DEV_SKIP_DOMAIN_CHECKS=true.
+  DEV_HOST_PORT: z
+    .string()
+    .optional()
+    .transform((v, ctx) => {
+      if (v === undefined || v.trim() === "") return undefined;
+      const n = Number(v);
+      if (!Number.isInteger(n) || n <= 0) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "DEV_HOST_PORT must be a positive integer",
+        });
+        return z.NEVER;
+      }
+      return n;
+    }),
 });
 
 const parsed = envSchema.safeParse(process.env); //we dont use parse() here because if there is an error, it screams out loud unless we wrap a try catch block around it...safeParse() returns a plain object indicating inside whether the validation succeeded or not
@@ -103,18 +155,54 @@ if (!data.MASTER_ENCRYPTION_KEY) {
   data.MASTER_ENCRYPTION_KEY = "0".repeat(64);
 }
 
-// Enforce REFRESH_SUCCESSOR_ENC_KEY when body-token mode is enabled.
-if (data.REQ_BODY_TOKENS === true && !data.REFRESH_SUCCESSOR_ENC_KEY) {
+// Enforce REFRESH_SUCCESSOR_ENC_KEY in non-test environments (used by unified P0-6 refresh rotation).
+if (!data.REFRESH_SUCCESSOR_ENC_KEY) {
   if (data.NODE_ENV !== "test") {
     console.error("Invalid environment variables:");
     console.error(
-      "  REFRESH_SUCCESSOR_ENC_KEY: required when REQ_BODY_TOKENS=true"
+      "  REFRESH_SUCCESSOR_ENC_KEY: required in non-test environments"
     );
     process.exit(1);
   }
-  // In tests provide a deterministic 32-byte key so body-mode tests work without .env.
+  // In tests provide a deterministic 32-byte key so refresh tests work without .env.
   data.REFRESH_SUCCESSOR_ENC_KEY = "a".repeat(64);
 }
+
+if (data.NODE_ENV === "production" && !data.EDGE_CNAME_TARGET) {
+  console.error("Invalid environment variables:");
+  console.error("  EDGE_CNAME_TARGET: required when NODE_ENV=production");
+  process.exit(1);
+}
+
+if (data.NODE_ENV === "production" && data.DEV_SKIP_DOMAIN_CHECKS === true) {
+  console.error("Invalid environment variables:");
+  console.error(
+    "  DEV_SKIP_DOMAIN_CHECKS: must not be enabled when NODE_ENV=production"
+  );
+  process.exit(1);
+}
+data.EMAIL_TRANSPORT ??= data.NODE_ENV === "production" ? "gmail" : "console";
+
+if (data.NODE_ENV === "production" && data.EMAIL_TRANSPORT === "console") {
+  console.error("Invalid environment variables:");
+  console.error("  EMAIL_TRANSPORT: 'console' is not allowed when NODE_ENV=production");
+  process.exit(1);
+}
+
+if (data.EMAIL_TRANSPORT === "gmail" && data.NODE_ENV !== "test") {
+  const missing = [
+    "GMAIL_CLIENT_ID",
+    "GMAIL_CLIENT_SECRET",
+    "GMAIL_REFRESH_TOKEN",
+    "GMAIL_SENDER",
+  ].filter((k) => !data[k]);
+  if (missing.length > 0) {
+    console.error("Invalid environment variables:");
+    console.error(`  EMAIL_TRANSPORT=gmail requires: ${missing.join(", ")}`);
+    process.exit(1);
+  }
+}
+
 /**
  * Validated environment variables parsed and normalized for the application.
  */
@@ -134,6 +222,7 @@ export const env = data as {
   GMAIL_CLIENT_SECRET?: string;
   GMAIL_REFRESH_TOKEN?: string;
   GMAIL_SENDER?: string;
+  EMAIL_TRANSPORT: "console" | "gmail";
   MASTER_ENCRYPTION_KEY: string;
   JWT_ISSUER: string;
   JWT_REFRESH_SECRET: string;
@@ -142,10 +231,15 @@ export const env = data as {
   AI_ENGINE_TIMEOUT_MS: number;
   AI_ENGINE_URL: string;
   TRUSTED_PROXY_HOPS: number;
+  DASHBOARD_ORIGINS: string[];
   // P0-6
-  REQ_BODY_TOKENS: boolean;
-  REFRESH_SUCCESSOR_ENC_KEY?: string;
+  REFRESH_SUCCESSOR_ENC_KEY: string;
   REFRESH_IDLE_TTL: string;
   REFRESH_ABSOLUTE_TTL: string;
   REFRESH_GRACE_SECONDS: number;
+  // Per-tenant token transport
+  EDGE_CNAME_TARGET?: string;
+  EDGE_SHARED_SECRET?: string;
+  DEV_SKIP_DOMAIN_CHECKS: boolean;
+  DEV_HOST_PORT?: number;
 };

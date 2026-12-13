@@ -26,7 +26,7 @@ export const riskLogs = pgTable("risk_logs", {
   fingerprint: text("fingerprint"),
   geoLat: text("geo_lat"),
   geoLng: text("geo_lng"),
-  features: jsonb("features").$type<Record<string, number>>(),
+  features: jsonb("features").$type<Record<string, unknown>>(),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 });
 

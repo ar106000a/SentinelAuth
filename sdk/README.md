@@ -1,0 +1,140 @@
+# @sentinelauth/sdk
+
+Drop-in authentication for any web app: sign-in, sign-up, password reset,
+two-factor authentication and silent session handling, backed by
+SentinelAuth's adaptive risk engine. Ships as framework-free Web Components
+you can theme with CSS variables, plus a small JavaScript client.
+
+Using React or Next.js? Install [`@sentinelauth/react`](https://www.npmjs.com/package/@sentinelauth/react)
+instead: it wraps everything below in a provider, hooks and components.
+
+## Install
+
+```bash
+npm install @sentinelauth/sdk
+```
+
+You need two values from the SentinelAuth dashboard: your **API URL** and your
+tenant **API key**.
+
+## Quick start (5 minutes)
+
+```html
+<sentinel-auth-flow id="login"></sentinel-auth-flow>
+
+<script type="module">
+  import { SentinelAuth } from "@sentinelauth/sdk";
+  import "@sentinelauth/sdk/components"; // registers the <sentinel-auth-*> elements
+
+  const auth = new SentinelAuth({
+    apiUrl: "https://api.your-sentinelauth.com",
+    apiKey: "YOUR_TENANT_API_KEY",
+  });
+
+  const login = document.getElementById("login");
+  login.setSdk(auth);
+  login.addEventListener("sentinel-auth-complete", () => location.assign("/app"));
+
+  // Restores a previous session silently on page load.
+  await auth.ready;
+  if (auth.isAuthenticated()) location.assign("/app");
+</script>
+```
+
+`<sentinel-auth-flow>` handles the whole sign-in, including the step-up code
+when SentinelAuth decides a login is risky ("we emailed you a code") or the
+user has an authenticator app.
+
+## Session helpers
+
+```js
+await auth.ready;                    // startup restore finished
+auth.isAuthenticated();              // boolean
+auth.getUser();                      // { id, email, tenantId, isVerified, expiresAt } | null
+const token = await auth.getValidAccessToken(); // refreshes if about to expire; null if signed out
+
+const stop = auth.onAuthChange((user) => {
+  // fires on sign-in, token refresh, sign-out and session expiry
+});
+
+await auth.logout();
+```
+
+Send the access token to your backend as `Authorization: Bearer <token>` and
+verify it there (RS256, with the tenant public key shown when you create the
+tenant or rotate keys on the dashboard's API keys page). Client checks are
+for UX only.
+
+Events on the `auth` instance: `auth-change`, `session-expired`, `signed-out`,
+`transport-changed`.
+
+## Components
+
+Every element needs `element.setSdk(auth)`. Events bubble and are composed.
+
+| Element | Purpose | Main events |
+|---|---|---|
+| `<sentinel-auth-flow>` | Sign-in with MFA step-up | `sentinel-auth-complete`, `sentinel-login-error`, `sentinel-forgot-password-requested` |
+| `<sentinel-auth-register-flow>` | Sign-up + email verification | `sentinel-register-complete`, `sentinel-register-error` |
+| `<sentinel-auth-password-reset-flow>` | Forgot / reset password | `sentinel-reset-password-success`, `sentinel-reset-password-error` |
+| `<sentinel-auth-mfa-setup>` | Turn on an authenticator app (QR code) | `sentinel-mfa-setup-complete` |
+| `<sentinel-auth-mfa-disable>` | Turn two-factor off | `sentinel-mfa-disable-complete`, `sentinel-mfa-disable-error` |
+| `<sentinel-auth-logout-button label="Sign out">` | Sign out | `sentinel-logout-complete`, `sentinel-logout-error` |
+
+Lower-level pieces (`<sentinel-auth-login>`, `<sentinel-auth-otp>`,
+`<sentinel-auth-register>`, `<sentinel-auth-forgot-password>`,
+`<sentinel-auth-reset-password>`) are also exported for custom flows.
+
+## Theming
+
+Components render in Shadow DOM and read `--sentinel-*` CSS variables, which
+inherit through the shadow boundary. Set them on any ancestor:
+
+```css
+.auth-card {
+  --sentinel-font-family: Inter, system-ui, sans-serif;
+  --sentinel-primary-color: #0f766e;
+  --sentinel-primary-hover-color: #115e59;
+  --sentinel-button-text-color: #fff;
+  --sentinel-text-color: #1c1917;
+  --sentinel-muted-text-color: #78716c;
+  --sentinel-border-color: #d6d3d1;
+  --sentinel-error-color: #be123c;
+  --sentinel-success-color: #047857;
+  --sentinel-background-color: transparent;
+  --sentinel-input-background: #fff;
+  --sentinel-border-radius: 10px;
+  --sentinel-spacing: 1rem;
+  --sentinel-padding: 0;
+  --sentinel-max-width: 100%;
+  --sentinel-qr-size: 180px;
+  --sentinel-qr-background: #fff;
+  --sentinel-secret-background: #f5f5f4;
+}
+```
+
+## How sessions are stored
+
+- The access token (15 minutes by default) lives in memory only.
+- The refresh token is kept by the transport your tenant selects in the
+  dashboard: **body** mode stores it through a `StorageAdapter` (default:
+  `localStorage`), **cookie** mode keeps it in an `HttpOnly` cookie on your
+  verified custom auth domain. Switching modes migrates signed-in users
+  silently.
+- Tabs share one session per tenant per browser (cross-tab locks and
+  `BroadcastChannel`). This is by design: signing out in one tab signs out
+  every tab of that app, and two different users cannot be signed in to the
+  same tenant in one browser profile at once. Use separate browser profiles
+  for that.
+
+Pass `storage` to the constructor to provide your own adapter
+(`getItem` / `setItem` / `removeItem`, sync or async).
+
+## Requirements
+
+Modern browsers (ES2020, Custom Elements, Shadow DOM). Works on `http://`
+during local development.
+
+## License
+
+MIT

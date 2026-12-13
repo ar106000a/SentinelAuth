@@ -9,7 +9,7 @@ import numpy as np
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 
-from features import LoginFeatures, InferenceResult, engineer_features
+from features import FEATURE_NAMES, LoginFeatures, InferenceResult, engineer_features
 from flow_trace import trace_flow_event
 
 
@@ -42,7 +42,7 @@ def load_model():
             booster = xgb.Booster()
             booster.load_model(MODEL_PATH)
             model = booster
-            MODEL_VERSION = "xgboost-v1"
+            MODEL_VERSION = "xgboost-v2"
             logger.info("XGBoost model loaded from %s", MODEL_PATH)
         except Exception as e:
             # This catches parsing errors if the file is corrupted or invalid
@@ -75,7 +75,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="SentinelAuth AI Engine",
     description="Risk scoring microservice for adaptive authentication",
-    version="0.1.0",
+    version="0.2.0",
     lifespan=lifespan,
 )
 
@@ -162,16 +162,11 @@ async def infer(features: LoginFeatures) -> InferenceResult:
             import xgboost as xgb
             
             # 1. Define the exact feature names your model expects
-            feature_names = [
-                "hour_sin", "hour_cos", "hour_frequency_score", 
-                "geo_velocity_normalized", "is_new_device", 
-                "velocity_anomaly", "has_fingerprint", "geo_available"
-            ]
             
             # 2. Reshape the vector and explicitly pass feature_names to DMatrix
             dmatrix = xgb.DMatrix(
                 feature_vector.reshape(1, -1), 
-                feature_names=feature_names
+                feature_names=FEATURE_NAMES
             )
             risk_score = float(model.predict(dmatrix)[0])
             risk_score = max(0.0, min(1.0, risk_score))
@@ -217,6 +212,10 @@ def _heuristic_score(features: LoginFeatures) -> float:
     # Impossible travel — threshold ~900 km/h (speed of a commercial jet)
     if features.geo_velocity_kmh > 900:
         score += 0.4
+
+    # Several failed passwords just before this success
+    if features.recent_failed_attempts >= 3:
+        score += 0.3
 
     # No device fingerprint — slightly more suspicious
     if not features.fingerprint:

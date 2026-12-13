@@ -34,7 +34,7 @@ const safeMetadataKeys = new Set([
   "mfaRequired",
 ]);
 const recordedEvents: FlowTraceEvent[] = [];
-let loggingEnabled = true;
+let loggingEnabled = false;
 
 function redactMetadata(
   metadata: Record<string, unknown> | undefined

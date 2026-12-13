@@ -7,6 +7,7 @@ import { seedTenant, cleanupTenants } from "./utils/seed.js";
 import { generateOtp } from "../utils/crypto.js";
 import type { LoginSuccessResponse, LoginMfaResponse } from "@sentinelauth/types";
 import type { ApiSuccessResponse } from "@sentinelauth/types";
+import { getRiskScore } from "../services/risk.service.js";
 
 vi.mock("../services/email.service.js", () => ({
   sendOtpEmail: vi.fn().mockResolvedValue(undefined),
@@ -155,6 +156,34 @@ describe("POST /api/auth/login", () => {
     // Same error code as wrong password — attacker cannot distinguish
     const body = (await res.json()) as { error: { code: string } };
     expect(body.error.code).toBe("AUTHENTICATION_ERROR");
+  });
+
+  it("logs each failed sign-in once, with the reason", async () => {
+    const before = await adminDb
+      .select({ id: riskLogs.id })
+      .from(riskLogs)
+      .where(and(eq(riskLogs.tenantId, tenantId), eq(riskLogs.eventType, "login_failed")));
+
+    await app.fetch(
+      new Request("http://localhost/api/auth/login", {
+        method: "POST",
+        headers: { ...authHeaders(), "user-agent": "reason-test" },
+        body: JSON.stringify({
+          email: "verified-login@example.com",
+          password: "WrongPassword!123",
+        }),
+      })
+    );
+
+    const rows = await adminDb
+      .select()
+      .from(riskLogs)
+      .where(and(eq(riskLogs.tenantId, tenantId), eq(riskLogs.eventType, "login_failed")))
+      .orderBy(desc(riskLogs.createdAt));
+    expect(rows.length).toBe(before.length + 1);
+    expect(rows[0].userId).not.toBeNull();
+    expect(rows[0].userAgent).toBe("reason-test");
+    expect((rows[0].features as Record<string, unknown>).reason).toBe("wrong_password");
   });
 
   it("rejects unverified user with 403", async () => {
@@ -581,6 +610,8 @@ describe("POST /api/auth/login", () => {
     // MFA should be required
     expect(body.data.mfaRequired).toBe(true);
     expect(body.data.sessionChallenge).toBeTruthy();
+    // No authenticator enrolled: the code is emailed.
+    expect(body.data.mfaMethod).toBe("email");
 
     // Verify that the fallback email OTP token was created in DB
     const [user] = await adminDb
@@ -624,5 +655,44 @@ describe("POST /api/auth/login", () => {
     expect(latestLog).toBeTruthy();
     expect(latestLog.mfaTriggered).toBe(true);
     expect((latestLog.features as any).mfa_reason).toBe("risk_threshold");
+  });
+});
+
+describe("risk feature vector sent to the AI engine", () => {
+  const EMAIL = "features-login@example.com";
+  const PASSWORD = "SecurePass!123";
+  const login = (password: string) =>
+    app.fetch(
+      new Request("http://localhost/api/auth/login", {
+        method: "POST",
+        headers: authHeaders(),
+        body: JSON.stringify({ email: EMAIL, password, fingerprint: "features-fp" }),
+      })
+    );
+  const lastFeatures = () => vi.mocked(getRiskScore).mock.calls.at(-1)![0];
+
+  beforeAll(async () => {
+    await createVerifiedUser(EMAIL, PASSWORD);
+  });
+
+  it("marks the first login as having no history", async () => {
+    expect((await login(PASSWORD)).status).toBe(200);
+    const f = lastFeatures();
+    expect(f.days_since_last_login).toBeNull();
+    expect(f.recent_failed_attempts).toBe(0);
+    // One login so far: familiarity is still close to the cold-start 0.5.
+    expect(f.hour_frequency_score).toBe(0.5);
+  });
+
+  it("counts failed attempts in the last hour and the time since the last login", async () => {
+    expect((await login("wrong-password-1")).status).toBe(401);
+    expect((await login("wrong-password-2")).status).toBe(401);
+    expect((await login(PASSWORD)).status).toBe(200);
+    const f = lastFeatures();
+    expect(f.recent_failed_attempts).toBe(2);
+    expect(f.days_since_last_login).not.toBeNull();
+    expect(f.days_since_last_login).toBeLessThan(0.01);
+    // Same hour as the previous login: more familiar than cold start.
+    expect(f.hour_frequency_score).toBeGreaterThan(0.5);
   });
 });

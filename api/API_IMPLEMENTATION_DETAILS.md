@@ -34,7 +34,7 @@ This document provides a comprehensive, low-level technical specification of the
    - [End-User Authentication Routes (`/api/auth`)](#end-user-authentication-routes)
 9. [Error Handling Architecture (`src/utils/error.ts` & `response.ts`)](#9-error-handling-architecture)
 10. [Data Types & Shared Contracts (`@sentinelauth/types`)](#10-data-types--shared-contracts)
-11. [Refresh Token Transport: Body/Storage Mode (`REQ_BODY_TOKENS`)](#11-refresh-token-transport-bodystorage-mode-req_body_tokens)
+11. [Refresh Token Transport: Per-Tenant Cookie and Body Modes](#11-refresh-token-transport-per-tenant-cookie-and-body-modes)
 
 ---
 
@@ -527,14 +527,140 @@ Requests flow through middleware in the following order:
 - **PUT Body**: `{ riskThreshold?: number (0.0 - 1.0), failOpen?: boolean }`
 - **Flow**: Merges and validates settings object, updates `tenants.settings` JSONB column.
 
+#### Custom Domain & Verification Routes
+- `GET /dashboard/domain` returns the configured domain, domain status,
+  verification instructions, effective transport mode, and transport version.
+- `POST /dashboard/domain` sets or updates a pending custom domain. Re-posting
+  the same domain is idempotent.
+- `POST /dashboard/domain/verify` verifies CNAME, TXT, and HTTPS health probe
+  checks, never downgrading an already-active domain.
+- `DELETE /dashboard/domain` removes a body-mode domain and is blocked while
+  the tenant transport mode is cookie.
+- Transport metadata uses an absolute `hostUrl` origin (`scheme://host[:port]`)
+  only; it does not include a path or emit a hostname without its scheme.
+- Verification performs a CNAME/TXT check and an HTTPS probe. The probe uses
+  `https.request` with a custom connect-time `dns.lookup` callback. Every
+  resolved IPv4/IPv6 address is checked against `net.BlockList`; private,
+  loopback, link-local, CGNAT, benchmarking (`198.18.0.0/15`), unspecified,
+  unique-local, and IPv4-mapped private addresses are rejected. This prevents
+  DNS rebinding between a separate pre-check and the connection lookup.
+- Probe responses are capped at 4096 bytes. A five-second `AbortSignal.timeout`
+  enforces a total wall-clock request deadline (the socket idle timeout is
+  retained as an additional guard), and `agent: false` disables pooled
+  connections. Redirects are not followed, and successful bodies must contain
+  `{ "service": "sentinelauth" }`.
+
+#### Background domain re-verification (Section 7.10)
+- `src/services/domain-recheck.service.ts`, started from `src/index.ts` next to
+  the refresh cleanup job. A pass runs at startup and every 6 hours.
+- Checks every tenant whose `domain_status` is `verified`, `active` or
+  `degraded` and whose `domain_checked_at` is older than 6 hours (5-minute
+  slack), using the same `runDomainChecks` as `POST /dashboard/domain/verify`
+  (CNAME, TXT, and the hardened `executeSecureProbe` with the connect-time
+  lookup). Success means all three checks pass.
+- State machine, counted in `tenants.domain_check_failures` (migration
+  `0010_domain_recheck.sql`):
+  - `active`: success resets the streak to 0; the second consecutive failure
+    sets `degraded`. `effectiveMode` then falls back to `body`, `hostUrl`
+    becomes null, and `transport_version` bumps. The tenant's choice
+    (`settings.tokenTransport`) is not changed.
+  - `degraded`: success restores `active` (version bumps); failures keep
+    counting.
+  - `verified`: success promotes to `active`; failures only count.
+  - A fully successful manual verify also resets the streak. Setting or
+    removing a domain resets it.
+- Each state change runs in a transaction that locks the tenant row
+  `FOR UPDATE`, applies the `verifyCustomDomain` domain-changed guard (domain
+  and verification token unchanged, otherwise nothing is written), and bumps
+  the version through `shouldBumpTransportVersion`. If `domain_checked_at`
+  changed while the checks ran (for example a manual verify succeeded), the
+  job's result is discarded as stale, so a late failure never downgrades a
+  freshly verified domain.
+- `verifyCustomDomain` now decides the final status from the locked row, not
+  from its pre-check snapshot, so a failing manual verify cannot write
+  `active` back over a domain the job degraded meanwhile.
+- Runs never overlap: an in-process flag plus a Postgres advisory lock
+  (`pg_try_advisory_lock(hashtext('sentinelauth.domain_recheck'))`), so other
+  API instances skip the pass.
+- Disabled entirely when `DEV_SKIP_DOMAIN_CHECKS=true`.
+
+#### `GET /internal/domain-allowed?domain=<hostname>` (edge only)
+- Mounted at `/internal`, outside `/api`: no `tenantContext`, no tenant CORS,
+  no API key. Meant to be the on-demand TLS `ask` URL of the edge proxy.
+- `200 { allowed: true, domain }` when a tenant owns the domain with status
+  `verified`, `active` or `degraded`; otherwise `404 DOMAIN_NOT_ALLOWED`.
+  The query value is lowercased and one trailing dot is removed.
+  `verified` is allowed because the edge needs a certificate before the HTTPS
+  probe that makes the domain `active` can pass. `degraded` keeps its
+  certificate while it recovers.
+- Requires `X-Edge-Secret` equal to `EDGE_SHARED_SECRET`, compared with
+  `crypto.timingSafeEqual` like `extractRequestHost`. Fails closed:
+  - `EDGE_SHARED_SECRET` unset: `503 EDGE_SECRET_NOT_CONFIGURED`.
+  - Header missing or wrong: `401 EDGE_SECRET_INVALID`.
+
+#### Example: Caddy on-demand TLS (documentation only, not shipped)
+Caddy cannot add headers to its `ask` request, so the example asks a
+loopback-only site that forwards to the API with the shared secret. Not
+validated with a Caddy binary in this repository; check it with
+`caddy validate` before use.
+
+```caddyfile
+{
+	on_demand_tls {
+		# Caddy appends ?domain=<name>
+		ask http://127.0.0.1:9180/internal/domain-allowed
+	}
+}
+
+# Loopback-only shim that adds X-Edge-Secret to the ask request.
+http://127.0.0.1:9180 {
+	bind 127.0.0.1
+	handle /internal/domain-allowed {
+		reverse_proxy {$SENTINEL_API_UPSTREAM} {
+			header_up X-Edge-Secret {$EDGE_SHARED_SECRET}
+		}
+	}
+	respond 404
+}
+
+# Tenant custom domains (CNAME to EDGE_CNAME_TARGET).
+https:// {
+	tls {
+		on_demand
+	}
+
+	# Never expose edge-only routes through tenant domains.
+	respond /internal/* 404
+
+	reverse_proxy {$SENTINEL_API_UPSTREAM} {
+		# transportContext trusts X-Forwarded-Host only with a matching secret.
+		header_up X-Forwarded-Host {host}
+		header_up X-Edge-Secret {$EDGE_SHARED_SECRET}
+	}
+}
+```
+
+`SENTINEL_API_UPSTREAM` is the API address seen from the edge (for example
+`127.0.0.1:3000`). `EDGE_SHARED_SECRET` must match the API's value (at least
+32 characters).
+
 #### `POST /dashboard/keys/rotate`
 - **Middleware**: `dashboardAuth`
 - **Flow**: Generates new RSA 2048-bit keypair and new 32-byte API Secret Key -> Encrypts private key -> Updates tenant credentials in DB -> Revokes ALL active user sessions in `sessions` table (`isRevoked = true`) -> Logs `key_rotated` to `risk_logs` -> Returns new `publicKey` and `secretKey`.
 
 #### `GET /dashboard/audit-logs`
 - **Middleware**: `dashboardAuth`
-- **Query Params**: `eventType`, `fromDate` (ISO), `toDate` (ISO), `page` (default 1), `limit` (default 20).
-- **Flow**: Queries `risk_logs` joined with `users` on `userId` filtered by `tenantId`. Returns paginated list with total page count.
+- **Query Params**: `eventType` (comma-separated list, each matching `^[a-z][a-z0-9_]{0,63}$`; unknown well-formed types return an empty page), `user` (email substring), `ip` (prefix), `minRisk` (0..1), `mfa` (`true`/`false`), `fromDate` (ISO), `toDate` (ISO), `page` (default 1), `limit` (1..100, default 20).
+- **Flow**: Queries `risk_logs` left-joined with `users` on `userId`, filtered by `tenantId` and the filters above (LIKE input is escaped). Returns `{ entries, total, page, limit, totalPages }`. Scored entries carry `features.score_source` (`model` or `fallback`), `features.model_version` and `features.risk_threshold`; `login_failed` carries `features.reason`; MFA-completed `login_success` carries `features.completed_via = "mfa"`.
+
+#### `GET /dashboard/audit-logs/event-types`
+- **Middleware**: `dashboardAuth`
+- **Flow**: Returns the event types present in the tenant's `risk_logs` with their counts (feeds the dashboard's grouped event select).
+
+#### `GET /dashboard/analytics/overview`
+- **Middleware**: `dashboardAuth`
+- **Query Params**: `days` (1..365, default 30).
+- **Flow**: Returns totals (attempts, successes, failures, MFA challenges and outcomes, average risk, active and new users, security alerts, fallback scores), daily and hourly series, ten risk bands of width 0.1 with the tenant threshold, risk-signal frequencies, MFA and failure reasons, and the most targeted accounts. A sign-in attempt is a `login_failed`, an `mfa_triggered`, or a direct `login_success` (`mfa_triggered = false`).
 
 #### `GET /dashboard/users`
 - **Middleware**: `dashboardAuth`
@@ -726,14 +852,16 @@ export interface AuditLogPage {
 
 ---
 
-## 11. Refresh Token Transport: Body/Storage Mode (`REQ_BODY_TOKENS`)
+## 11. Refresh Token Transport: Per-Tenant Cookie and Body Modes
 
-SentinelAuth provides two orthogonal refresh-token transport mechanisms:
-1. **Cookie Mode (Default, `REQ_BODY_TOKENS=false`)**: Stores refresh tokens in an `HttpOnly`, `SameSite=Strict` cookie (`sentinel_refresh`). Recommended for first-party, same-origin or custom-domain architectures.
-2. **Body/Storage Mode (`REQ_BODY_TOKENS=true`)**: Emits and consumes refresh tokens strictly via JSON request/response payloads. Designed for third-party, cross-origin SPAs where browser third-party cookie restrictions (Safari ITP, Chrome Privacy Sandbox) prevent credentialed cookies.
+> The global `REQ_BODY_TOKENS` flag was removed. Transport is now chosen per tenant (`settings.tokenTransport`) and per request by `computeTransportContext` in `src/lib/transport.ts`; see `TENANT_TRANSPORT_PROGRESS.md` for the design and migration rules.
+
+SentinelAuth provides two refresh-token transport mechanisms:
+1. **Cookie Mode** (needs a verified custom domain that the request is served on): Stores refresh tokens in an `HttpOnly`, `SameSite=Strict` cookie (`sentinel_refresh`). Recommended for first-party, same-origin or custom-domain architectures.
+2. **Body/Storage Mode** (the default for every other tenant): Emits and consumes refresh tokens strictly via JSON request/response payloads. Designed for third-party, cross-origin SPAs where browser third-party cookie restrictions (Safari ITP, Chrome Privacy Sandbox) prevent credentialed cookies.
 
 ### 11.1 Configuration (`src/config/env.ts`)
-- `REQ_BODY_TOKENS`: Boolean flag (default `false`). When `true`, enables body-mode routes, rotation history, grace window, and per-tenant CORS.
+- Transport is not an environment setting: see the note at the top of this section.
 - `REFRESH_SUCCESSOR_ENC_KEY`: 64-hex-character AES-256-GCM symmetric key used to encrypt successor refresh tokens stored in `refresh_token_history`.
 - `REFRESH_IDLE_TTL`: Inactivity timeout string (default `"7d"`). Sliding window renewed on each refresh.
 - `REFRESH_ABSOLUTE_TTL`: Maximum session lifetime string (default `"30d"`). Hard ceiling never extended by rotation.
