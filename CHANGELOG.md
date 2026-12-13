@@ -1,6 +1,23 @@
 # Changelog
 
-## 0.2.0 — @sentinelauth/sdk and @sentinelauth/react
+Published packages (`@sentinelauth/sdk`, `@sentinelauth/react`) are listed by
+version. Changes to the hosted platform (Core API, AI engine, dashboard,
+deployment) are listed by release date.
+
+## Unreleased
+
+Nothing yet.
+
+## @sentinelauth/sdk and @sentinelauth/react 0.2.0 — 2026-12-13
+
+### Breaking changes
+
+- Removed the client-selected `tokenTransport` option from the SDK and the
+  `SentinelAuthProvider` props. Each tenant chooses its transport in the
+  dashboard, and every auth response describes it, so the SDK adapts on its
+  own.
+- Removed `tokenTransport` from the `useSentinelAuth()` return value. Use
+  `getTransportState()` to inspect the effective transport.
 
 ### Added
 
@@ -9,7 +26,10 @@
 - `appearance` prop on the provider and every component, mapped to the
   `--sentinel-*` CSS variables; components accept `className` and `style`.
 - SDK: `getUser()`, `isAuthenticated()`, `onAuthChange()`, the `auth-change`
-  event and `getValidAccessToken()` (refreshes shortly before expiry).
+  event, `getValidAccessToken()` (refreshes shortly before expiry) and
+  `getTransportState()`.
+- Body and cookie refresh-token transports, with a silent move of a stored
+  body token to the cookie when a tenant switches to cookie mode.
 - `SentinelAuthLoginFlow` `onForgotPassword`; logout button `label`.
 - The React bundle is marked `"use client"`, so Next.js server layouts can
   render the provider directly.
@@ -21,9 +41,24 @@
 - MFA setup starts on a "Set up authenticator app" button instead of an
   empty QR code.
 - One-time-code inputs accept autofill and fast typing.
-- `@sentinelauth/types` is bundled into the SDK: one package to install.
+- `@sentinelauth/types` is bundled into the SDK: one package to install. The
+  separate `@sentinelauth/types` package is no longer needed.
 
-## Unreleased
+### Fixed
+
+- Reconciled the cookie and body transport state, and kept the previous
+  cookie host until a reverse migration is confirmed.
+- Preserved refresh-token state on network and 5xx failures; only 401 and 403
+  refresh responses end the session.
+- Login resolves once the tokens are stored, without waiting for the
+  transport migration requests.
+- Late cross-tab refresh messages no longer restore an obsolete token to
+  shared storage.
+- `<sentinel-auth-mfa-disable>` recognises the API's "Invalid Password!"
+  message, so a wrong password marks the password field instead of clearing
+  the code boxes.
+
+## Platform — 2026-12-13
 
 ### Added
 
@@ -45,34 +80,20 @@
   and a 7/30/90-day overview backed by `GET /dashboard/analytics/overview`.
 - Docker images for the API, AI engine, dashboard and reference app, a
   full-stack compose file and a production stack behind Caddy.
-- CI covers every package: lint, API tests on PostgreSQL 15 and Redis 7, type
-  check of all packages, SDK and React tests, dashboard and reference-app
-  builds, and AI tests against a freshly trained model.
+- CI covers every package: lint, format check, API tests on PostgreSQL 15 and
+  Redis 7, type check of all packages, SDK and React tests, dashboard and
+  reference-app builds, and AI tests against a freshly trained model.
+- Contributor guide, security policy, issue and pull request templates, and a
+  `staging` integration branch.
 
-### Breaking changes
+### Changed
 
-- Removed the client-selected `tokenTransport` option from the SDK and the
-  `SentinelAuthProvider` props. Transport is selected through tenant settings
-  and server response metadata.
-- Removed `tokenTransport` from the `useSentinelAuth()` return value. Use
-  `getTransportState()` to inspect the effective transport.
-- Existing sessions must sign in again after a tenant changes transport mode.
+- End-users must sign in again after their tenant changes transport mode.
 
 ### Fixed
 
 - Closed a custom-domain DNS rebinding gap by validating resolved addresses
   inside the HTTPS probe's connect-time lookup, adding `198.18.0.0/15` to the
-  probe BlockList, and enforcing a five-second total probe deadline.
-- Reconciled the cookie/cookie/body transport state and retained the previous
-  cookie host until reverse migration confirmation succeeds.
-- Preserved refresh-token state on network and 5xx failures; only 401/403
-  refresh responses expire the session.
-- Allowed login to resolve after token persistence without waiting for the
-  forward migration requests.
-- Prevented late cross-tab refresh messages from restoring an obsolete token
-  to shared storage.
+  probe block list, and enforcing a five-second total probe deadline.
 - MFA fallback codes sent by email at login now come from `crypto.randomInt`
   instead of `Math.random`.
-- `<sentinel-auth-mfa-disable>` recognises the API's "Invalid Password!"
-  message, so a wrong password marks the password field instead of clearing
-  the code boxes.
