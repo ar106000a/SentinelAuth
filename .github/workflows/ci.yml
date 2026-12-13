@@ -9,9 +9,11 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# Job names are the status-check contexts required by the "Protecting main"
+# ruleset. Rename a job only together with that ruleset.
 jobs:
   lint:
-    name: Lint
+    name: Linting full repo
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -26,7 +28,7 @@ jobs:
       - run: pnpm lint
 
   api:
-    name: API typecheck & tests
+    name: Lint, Typecheck & Test   # API typecheck and tests
     runs-on: ubuntu-latest
 
     services:
@@ -90,7 +92,7 @@ jobs:
       - run: pnpm --filter @sentinelauth/api test -- --pool=threads --maxWorkers=1
 
   web:
-    name: SDK, React, dashboard & reference app
+    name: sdk-test   # SDK and React tests, typecheck, dashboard and reference-app builds
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -112,7 +114,7 @@ jobs:
       - run: pnpm --filter reference-app build
 
   ai:
-    name: AI engine train & tests
+    name: ai-test   # trains the model, then runs pytest
     runs-on: ubuntu-latest
     defaults:
       run:
