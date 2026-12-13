@@ -20,7 +20,6 @@ import {
 } from "../services/user.service";
 import {
   confirmRefreshToken,
-  logFailedLogin,
   loginUser,
   logoutUser,
   refreshAccessToken,
@@ -104,6 +103,11 @@ async function readOptionalRefreshBodyToken(c: Context): Promise<string | undefi
   }
   return undefined;
 }
+
+const logoutMeta = (c: Context) => ({
+  ipAddress: clientIp(c),
+  userAgent: c.req.header("user-agent") ?? null,
+});
 
 const auth = new Hono();
 auth.post("/register", async (c) => {
@@ -217,10 +221,10 @@ auth.post("/login", credentialStuffingGuard, async (c) => {
       error instanceof AuthenticationError ||
       error instanceof ForbiddenError
     ) {
+      // The audit row (with user, IP and reason) is written by loginUser.
       if (ip !== null) {
         await recordFailedAttempt(ip, parsed.data.email);
       }
-      await logFailedLogin(tenantId);
     }
     throw error;
   }
@@ -251,7 +255,7 @@ auth.post("/logout", async (c) => {
     }
 
     if (payload && payload.tenantId === tenantId) {
-      await logoutUser(tenantId, payload.sub, "", refreshToken);
+      await logoutUser(tenantId, payload.sub, "", refreshToken, logoutMeta(c));
       return successResponse(c, { message: "Logged out successfully!" }, 200);
     }
 
@@ -272,7 +276,7 @@ auth.post("/logout", async (c) => {
     throw new ValidationError("Token absent with request");
   }
 
-  await logoutUser(tenantId, userId!, token);
+  await logoutUser(tenantId, userId!, token, undefined, logoutMeta(c));
   return successResponse(c, { message: "Logged out successfully!" }, 200);
 });
 
@@ -573,6 +577,7 @@ auth.post("/mfa/verify", async (c) => {
     sessionChallenge: parsed.data.sessionChallenge,
     code: parsed.data.code,
     ipAddress: ip ?? undefined,
+    userAgent: c.req.header("user-agent") ?? null,
     fingerprint: parsed.data.fingerprint ?? null,
   });
 

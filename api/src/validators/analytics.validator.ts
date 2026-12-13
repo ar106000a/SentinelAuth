@@ -20,6 +20,10 @@ export const loginVolumeQuerySchema = dateRangeSchema.extend({
 
 export const mfaRateQuerySchema = dateRangeSchema;
 
+export const analyticsOverviewQuerySchema = z.object({
+  days: z.coerce.number().int().min(1).max(365).default(30),
+});
+
 export const riskDistributionQuerySchema = dateRangeSchema;
 
 export type LoginVolumeQuery = z.infer<typeof loginVolumeQuerySchema>;

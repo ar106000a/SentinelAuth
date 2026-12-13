@@ -2,8 +2,8 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import app from "../index.js";
 import { adminDb } from "../db/index.js";
-import { tenants, users, sessions, refreshTokenHistory, otpTokens } from "../db/schema/index.js";
-import { eq, and } from "drizzle-orm";
+import { tenants, users, sessions, refreshTokenHistory, otpTokens, riskLogs } from "../db/schema/index.js";
+import { eq, and, desc } from "drizzle-orm";
 import { cleanupTenants, seedTenant } from "./utils/seed.js";
 import { generateOtp } from "../utils/crypto.js";
 import { hashToken } from "../utils/jwt.js";
@@ -586,6 +586,15 @@ describe("Body-mode refresh-token transport", () => {
         })
       );
       expect(logoutRes.status).toBe(200);
+
+      // The sign-out is on the tenant's risk log.
+      const [logoutLog] = await adminDb
+        .select({ eventType: riskLogs.eventType, userId: riskLogs.userId })
+        .from(riskLogs)
+        .where(eq(riskLogs.eventType, "logout"))
+        .orderBy(desc(riskLogs.createdAt))
+        .limit(1);
+      expect(logoutLog?.userId).toBeTruthy();
 
       // Verify the family is revoked: refresh fails
       const refreshAttempt = await app.fetch(

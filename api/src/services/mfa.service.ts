@@ -3,7 +3,7 @@ import { PoolClient } from "pg";
 import { withTenant } from "../db/with-tenant";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { otpTokens, riskLogs, sessions, tenants, users } from "../db/schema";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, gte, isNull, sql } from "drizzle-orm";
 import {
   chargeAttempt,
   revokeToken,
@@ -195,6 +195,7 @@ export interface MfaVerifyInput {
   sessionChallenge: string;
   code: string;
   ipAddress?: string;
+  userAgent?: string | null;
   fingerprint?: string | null;
 }
 
@@ -208,7 +209,8 @@ export interface MfaVerifyOutput {
 export async function verifyMfaChallenge(
   input: MfaVerifyInput
 ): Promise<MfaVerifyOutput> {
-  const { tenantId, sessionChallenge, code, ipAddress, fingerprint } = input;
+  const { tenantId, sessionChallenge, code, ipAddress, userAgent, fingerprint } =
+    input;
 
   const [tenant] = await schema.adminDb
     .select({ privateKeyEncrypted: tenants.privateKeyEncrypted })
@@ -300,6 +302,9 @@ export async function verifyMfaChallenge(
         userId: user.id,
         eventType: "mfa_failed",
         mfaTriggered: true,
+        ipAddress: ipAddress ?? null,
+        userAgent: userAgent ?? null,
+        fingerprint: fingerprint ?? null,
       });
 
       if (attempts >= MAX_ATTEMPTS) {
@@ -383,11 +388,38 @@ export async function verifyMfaChallenge(
       })
       .where(eq(users.id, user.id));
 
-    await tenantDb.insert(riskLogs).values({
+    // Carry the risk assessment that triggered this challenge onto the
+    // completed sign-in, so MFA logins show their score like any other.
+    const [challengeLog] = await tenantDb
+      .select({ riskScore: riskLogs.riskScore, features: riskLogs.features })
+      .from(riskLogs)
+      .where(
+        and(
+          eq(riskLogs.userId, user.id),
+          eq(riskLogs.eventType, "mfa_triggered"),
+          gte(riskLogs.createdAt, new Date(Date.now() - 30 * 60 * 1000))
+        )
+      )
+      .orderBy(desc(riskLogs.createdAt))
+      .limit(1);
+
+    const requestMeta = {
       tenantId,
       userId: user.id,
-      eventType: "mfa_success",
       mfaTriggered: true,
+      riskScore: challengeLog?.riskScore ?? null,
+      ipAddress: ipAddress ?? null,
+      userAgent: userAgent ?? null,
+      fingerprint: fingerprint ?? null,
+    };
+    await tenantDb.insert(riskLogs).values({ ...requestMeta, eventType: "mfa_success" });
+    await tenantDb.insert(riskLogs).values({
+      ...requestMeta,
+      eventType: "login_success",
+      features: {
+        ...((challengeLog?.features as Record<string, unknown> | null) ?? {}),
+        completed_via: "mfa",
+      } as unknown as Record<string, number>,
     });
 
     userId = user.id;

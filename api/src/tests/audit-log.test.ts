@@ -203,15 +203,66 @@ describe("GET /dashboard/audit-logs", () => {
     expect(overlap).toHaveLength(0);
   });
 
-  it("rejects invalid event type with 400", async () => {
+  it("rejects a malformed event type with 400", async () => {
     const res = await app.fetch(
       new Request(
-        "http://localhost/dashboard/audit-logs?eventType=invalid_type",
+        "http://localhost/dashboard/audit-logs?eventType=Bad%20Type!",
         { headers: sessionHeaders() }
       )
     );
 
     expect(res.status).toBe(400);
+  });
+
+  it("returns an empty page for a well-formed type with no rows", async () => {
+    const res = await app.fetch(
+      new Request(
+        "http://localhost/dashboard/audit-logs?eventType=never_logged",
+        { headers: sessionHeaders() }
+      )
+    );
+    const body = (await res.json()) as ApiSuccessResponse<AuditLogPage>;
+    expect(res.status).toBe(200);
+    expect(body.data.total).toBe(0);
+  });
+
+  async function query(qs: string) {
+    const res = await app.fetch(
+      new Request(`http://localhost/dashboard/audit-logs?${qs}`, {
+        headers: sessionHeaders(),
+      })
+    );
+    expect(res.status).toBe(200);
+    return ((await res.json()) as ApiSuccessResponse<AuditLogPage>).data;
+  }
+
+  it("filters by several event types at once", async () => {
+    const data = await query("eventType=login_success,login_failed");
+    expect(data.total).toBe(2);
+    expect(new Set(data.entries.map((e) => e.eventType))).toEqual(
+      new Set(["login_success", "login_failed"])
+    );
+  });
+
+  it("filters by minimum risk score", async () => {
+    const data = await query("minRisk=0.5");
+    expect(data.entries.map((e) => e.eventType)).toEqual(["mfa_triggered"]);
+  });
+
+  it("filters by MFA involvement", async () => {
+    const data = await query("mfa=true");
+    expect(data.entries.every((e) => e.mfaTriggered)).toBe(true);
+    expect(data.total).toBe(1);
+  });
+
+  it("filters by IP prefix", async () => {
+    const data = await query("ip=5.6.");
+    expect(data.entries.map((e) => e.ipAddress)).toEqual(["5.6.7.8"]);
+  });
+
+  it("filters by user email without matching system rows", async () => {
+    const data = await query("user=nobody-here");
+    expect(data.total).toBe(0);
   });
 
   it("rejects limit above 100 with 400", async () => {
@@ -265,5 +316,55 @@ describe("GET /dashboard/audit-logs", () => {
     } finally {
       await cleanupTenants(["audit-other-tenant@sentineltest.com"]);
     }
+  });
+});
+
+describe("GET /dashboard/audit-logs/event-types", () => {
+  it("lists the tenant's event types with counts", async () => {
+    const res = await app.fetch(
+      new Request("http://localhost/dashboard/audit-logs/event-types", {
+        headers: sessionHeaders(),
+      })
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as ApiSuccessResponse<{
+      types: { eventType: string; count: number }[];
+    }>;
+    const byType = new Map(body.data.types.map((t) => [t.eventType, t.count]));
+    expect(byType.get("key_rotated")).toBe(1);
+    expect(byType.get("mfa_triggered")).toBe(1);
+  });
+});
+
+describe("GET /dashboard/analytics/overview", () => {
+  it("summarises the tenant's activity", async () => {
+    const res = await app.fetch(
+      new Request("http://localhost/dashboard/analytics/overview?days=7", {
+        headers: sessionHeaders(),
+      })
+    );
+    expect(res.status).toBe(200);
+    const { data } = (await res.json()) as ApiSuccessResponse<{
+      totals: Record<string, number | null>;
+      daily: unknown[];
+      hourly: unknown[];
+      riskBands: { min: number; count: number }[];
+    }>;
+    expect(data.totals.attempts).toBe(3);
+    expect(data.totals.failedLogins).toBe(1);
+    expect(data.totals.mfaChallenges).toBe(1);
+    expect(data.daily).toHaveLength(7);
+    expect(data.hourly).toHaveLength(24);
+    expect(data.riskBands.find((b) => b.min === 0.2)?.count).toBe(1);
+    expect(data.riskBands.find((b) => b.min === 0.8)?.count).toBe(1);
+  });
+
+  it("rejects an out-of-range window", async () => {
+    const res = await app.fetch(
+      new Request("http://localhost/dashboard/analytics/overview?days=0", {
+        headers: sessionHeaders(),
+      })
+    );
+    expect(res.status).toBe(400);
   });
 });

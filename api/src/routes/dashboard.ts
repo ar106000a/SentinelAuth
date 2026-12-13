@@ -11,7 +11,8 @@ import {
 } from "../services/tenant-settings.service";
 import { updateSettingsSchema } from "../validators/settings.validator";
 import { RotateTenantKeys } from "../services/key-rotation.service";
-import { getAuditLogs } from "../services/audit-log.service";
+import { getAuditEventTypes, getAuditLogs } from "../services/audit-log.service";
+import { getAnalyticsOverview } from "../services/analytics-overview.service";
 import { auditLogQuerySchema } from "../validators/audit-log.validator";
 import { gdprDeleteUser, listTenantUsers } from "../services/user-management.service";
 import { userListQuerySchema } from "../validators/user-management.validator";
@@ -24,6 +25,7 @@ import {
   loginVolumeQuerySchema,
   mfaRateQuerySchema,
   riskDistributionQuerySchema,
+  analyticsOverviewQuerySchema,
 } from "../validators/analytics.validator";
 import { loginSchema } from "../validators/dashboard.validator";
 import { clientIp } from "../lib/client-ip";
@@ -175,6 +177,11 @@ dashboard.get("/audit-logs", dashboardAuth, async (c) => {
   return successResponse(c, result, 200);
 });
 
+dashboard.get("/audit-logs/event-types", dashboardAuth, async (c) => {
+  const types = await getAuditEventTypes(c.get("tenantId"));
+  return successResponse(c, { types }, 200);
+});
+
 dashboard.get("/users", dashboardAuth, async (c) => {
   const tenantId = c.get("tenantId");
 
@@ -241,6 +248,17 @@ dashboard.get("/analytics/risk-distribution", dashboardAuth, async (c) => {
   }
   const { fromDate, toDate } = parsed.data;
   const result = await getRiskDistribution(tenantId, fromDate, toDate);
+  return successResponse(c, result, 200);
+});
+
+dashboard.get("/analytics/overview", dashboardAuth, async (c) => {
+  const parsed = analyticsOverviewQuerySchema.safeParse(c.req.query());
+  if (!parsed.success) {
+    throw new ValidationError(
+      parsed.error.issues.map((i) => i.message).join(", ")
+    );
+  }
+  const result = await getAnalyticsOverview(c.get("tenantId"), parsed.data.days);
   return successResponse(c, result, 200);
 });
 

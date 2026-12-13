@@ -279,6 +279,12 @@ export async function rotateRefreshToken(
       `UPDATE sessions SET is_revoked = true WHERE id = $1 AND tenant_id = $2`,
       [sessionId, tenantId]
     );
+    // A rotated-out token came back: likely stolen. Visible on the dashboard.
+    await client.query(
+      `INSERT INTO risk_logs (tenant_id, user_id, event_type, mfa_triggered)
+       VALUES ($1, $2, 'refresh_token_reuse_detected', false)`,
+      [tenantId, session.user_id]
+    );
     await client.query("COMMIT");
     throw new AuthenticationError(
       "Refresh token replay detected outside grace window. Family revoked.",

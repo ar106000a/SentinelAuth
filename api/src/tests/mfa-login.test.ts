@@ -3,7 +3,7 @@ import { generate } from "./utils/totp.js";
 import app from "../index.js";
 import { adminDb } from "../db/index.js";
 import { tenants, users, otpTokens, riskLogs } from "../db/schema/index.js";
-import { eq, and } from "drizzle-orm";
+import { eq, and, desc } from "drizzle-orm";
 import { cleanupTenants } from "./utils/seed.js";
 import {
   generateRSAKeyPair,
@@ -350,5 +350,36 @@ describe("POST /api/auth/mfa/verify", () => {
       );
 
     expect(logs.length).toBeGreaterThan(0);
+  });
+
+  it("writes a login_success that carries the challenge's risk score", async () => {
+    const sessionChallenge = await login();
+    const [challenge] = await adminDb
+      .select({ riskScore: riskLogs.riskScore })
+      .from(riskLogs)
+      .where(and(eq(riskLogs.tenantId, tenantId), eq(riskLogs.eventType, "mfa_triggered")))
+      .orderBy(desc(riskLogs.createdAt))
+      .limit(1);
+    const code = await generate({ secret: totpSecret });
+
+    const res = await app.fetch(
+      new Request("http://localhost/api/auth/mfa/verify", {
+        method: "POST",
+        headers: { ...authHeaders(), "user-agent": "mfa-test-agent" },
+        body: JSON.stringify({ sessionChallenge, code }),
+      })
+    );
+    expect(res.status).toBe(200);
+
+    const [row] = await adminDb
+      .select()
+      .from(riskLogs)
+      .where(and(eq(riskLogs.tenantId, tenantId), eq(riskLogs.eventType, "login_success")))
+      .orderBy(desc(riskLogs.createdAt))
+      .limit(1);
+    expect(row.mfaTriggered).toBe(true);
+    expect(row.riskScore).toBe(challenge.riskScore);
+    expect(row.userAgent).toBe("mfa-test-agent");
+    expect((row.features as Record<string, unknown>).completed_via).toBe("mfa");
   });
 });

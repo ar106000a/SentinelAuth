@@ -179,6 +179,28 @@ export async function updateTenantSettings(
       });
     }
 
+    // Other settings changes, with before/after, for the audit trail.
+    const changes: Record<string, { from: unknown; to: unknown }> = {};
+    if (merged.riskThreshold !== current.riskThreshold) {
+      changes.riskThreshold = { from: current.riskThreshold, to: merged.riskThreshold };
+    }
+    if (merged.failOpen !== current.failOpen) {
+      changes.failOpen = { from: current.failOpen, to: merged.failOpen };
+    }
+    const beforeOrigins = current.allowedOrigins ?? [];
+    if (JSON.stringify(merged.allowedOrigins) !== JSON.stringify(beforeOrigins)) {
+      changes.allowedOrigins = { from: beforeOrigins, to: merged.allowedOrigins };
+    }
+    if (Object.keys(changes).length > 0) {
+      await tx.insert(riskLogs).values({
+        tenantId,
+        userId: null,
+        eventType: "settings_updated",
+        mfaTriggered: false,
+        features: changes as unknown as Record<string, unknown>,
+      });
+    }
+
     return updated.settings as TenantSettings;
   });
 }

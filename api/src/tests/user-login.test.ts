@@ -158,6 +158,34 @@ describe("POST /api/auth/login", () => {
     expect(body.error.code).toBe("AUTHENTICATION_ERROR");
   });
 
+  it("logs each failed sign-in once, with the reason", async () => {
+    const before = await adminDb
+      .select({ id: riskLogs.id })
+      .from(riskLogs)
+      .where(and(eq(riskLogs.tenantId, tenantId), eq(riskLogs.eventType, "login_failed")));
+
+    await app.fetch(
+      new Request("http://localhost/api/auth/login", {
+        method: "POST",
+        headers: { ...authHeaders(), "user-agent": "reason-test" },
+        body: JSON.stringify({
+          email: "verified-login@example.com",
+          password: "WrongPassword!123",
+        }),
+      })
+    );
+
+    const rows = await adminDb
+      .select()
+      .from(riskLogs)
+      .where(and(eq(riskLogs.tenantId, tenantId), eq(riskLogs.eventType, "login_failed")))
+      .orderBy(desc(riskLogs.createdAt));
+    expect(rows.length).toBe(before.length + 1);
+    expect(rows[0].userId).not.toBeNull();
+    expect(rows[0].userAgent).toBe("reason-test");
+    expect((rows[0].features as Record<string, unknown>).reason).toBe("wrong_password");
+  });
+
   it("rejects unverified user with 403", async () => {
     // Register but don't verify
     await app.fetch(

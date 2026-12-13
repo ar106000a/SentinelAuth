@@ -1,9 +1,17 @@
-import { and, eq, gte, lte, sql, inArray } from "drizzle-orm";
+import { and, eq, gte, lte, sql } from "drizzle-orm";
 import { adminDb } from "../db";
 import { riskLogs } from "../db/schema";
 
-// Event types that count as a login attempt
-const LOGIN_ATTEMPT_EVENTS = ["login_success", "login_failed", "mfa_triggered"] as const;
+/**
+ * One row per login attempt. A sign-in that steps up to MFA writes
+ * mfa_triggered and, once the code is accepted, a login_success with
+ * mfa_triggered = true: only the first of those counts, so an MFA login
+ * is one attempt (and one risk score), not two.
+ */
+export const LOGIN_ATTEMPT_CONDITION = sql`(${riskLogs.eventType} in ('login_failed', 'mfa_triggered') or (${riskLogs.eventType} = 'login_success' and ${riskLogs.mfaTriggered} = false))`;
+
+/** Rows that carry the risk engine's assessment of an attempt, once each. */
+export const RISK_ASSESSMENT_CONDITION = sql`(${riskLogs.eventType} = 'mfa_triggered' or (${riskLogs.eventType} = 'login_success' and ${riskLogs.mfaTriggered} = false))`;
 
 // ─── Login Volume ────────────────────────────────────────────────────────────
 
@@ -24,7 +32,7 @@ export async function getLoginVolume(
 ): Promise<LoginVolumeResult> {
   const conditions = [
     eq(riskLogs.tenantId, tenantId),
-    inArray(riskLogs.eventType, [...LOGIN_ATTEMPT_EVENTS]),
+    LOGIN_ATTEMPT_CONDITION,
   ];
 
   if (fromDate) conditions.push(gte(riskLogs.createdAt, fromDate));
@@ -62,7 +70,7 @@ export async function getMfaRate(
 ): Promise<MfaRateResult> {
   const baseConditions = [
     eq(riskLogs.tenantId, tenantId),
-    inArray(riskLogs.eventType, [...LOGIN_ATTEMPT_EVENTS]),
+    LOGIN_ATTEMPT_CONDITION,
   ];
   if (fromDate) baseConditions.push(gte(riskLogs.createdAt, fromDate));
   if (toDate) baseConditions.push(lte(riskLogs.createdAt, toDate));
@@ -119,6 +127,7 @@ export async function getRiskDistribution(
   const conditions = [
     eq(riskLogs.tenantId, tenantId),
     sql`${riskLogs.riskScore} IS NOT NULL`,
+    RISK_ASSESSMENT_CONDITION,
   ];
   if (fromDate) conditions.push(gte(riskLogs.createdAt, fromDate));
   if (toDate) conditions.push(lte(riskLogs.createdAt, toDate));

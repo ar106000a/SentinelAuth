@@ -14,7 +14,11 @@ import { sha256, verifyPassword } from "../utils/crypto";
 import { hashToken, signJwt, verifyRefreshToken } from "../utils/jwt";
 import { env } from "../config/env";
 import { randomBytes, randomUUID } from "crypto";
-import { assembleFeatureVector, getRiskScore } from "./risk.service";
+import {
+  assembleFeatureVector,
+  getRiskScore,
+  type RiskScoreOutcome,
+} from "./risk.service";
 import { sendOtpEmail } from "./email.service";
 import {
   clearVelocityFlag,
@@ -112,9 +116,21 @@ export async function loginUser(input: LoginInput): Promise<LoginOutput> {
       .limit(1);
 
     if (!user) {
+      await logFailedLogin(tenantId, undefined, {
+        ipAddress: ipAddress ?? null,
+        userAgent: userAgent ?? null,
+        fingerprint: fingerprint ?? null,
+        reason: "unknown_email",
+      });
       throw new AuthenticationError("Invalid Email or password.");
     }
     if (!user.isVerified) {
+      await logFailedLogin(tenantId, user.id, {
+        ipAddress: ipAddress ?? null,
+        userAgent: userAgent ?? null,
+        fingerprint: fingerprint ?? null,
+        reason: "email_not_verified",
+      });
       throw new ForbiddenError(
         "Email not verified. Check your inbox for a verification code."
       );
@@ -124,7 +140,8 @@ export async function loginUser(input: LoginInput): Promise<LoginOutput> {
       await logFailedLogin(tenantId, user.id, {
         ipAddress: ipAddress ?? null,
         userAgent: userAgent ?? null,
-        mfaTriggered: false,
+        fingerprint: fingerprint ?? null,
+        reason: "wrong_password",
       });
       throw new AuthenticationError("Invalid email or password.");
     }
@@ -244,7 +261,16 @@ export async function loginUser(input: LoginInput): Promise<LoginOutput> {
     });
 
     const failOpen = (tenant.settings?.failOpen as boolean) ?? true;
-    const riskScore = await getRiskScore(featureVector, failOpen, traceId);
+    // Recorded with every scored event so the dashboard can tell a real
+    // model score from the fallback used while the AI engine is down.
+    let scoreOutcome: RiskScoreOutcome = { source: "model", modelVersion: null };
+    const riskScore = await getRiskScore(featureVector, failOpen, traceId, (o) => {
+      scoreOutcome = o;
+    });
+    const scoreMeta = {
+      score_source: scoreOutcome.source,
+      model_version: scoreOutcome.modelVersion,
+    };
     const riskThreshold = (tenant.settings?.riskThreshold as number) ?? 0.7;
 
     const mfaDecision = decideMfa({
@@ -291,9 +317,13 @@ export async function loginUser(input: LoginInput): Promise<LoginOutput> {
         riskScore,
         mfaTriggered: true,
         ipAddress: ipAddress ?? null,
+        userAgent: userAgent ?? null,
+        fingerprint: fingerprint ?? null,
         features: {
           ...featureVector,
+          ...scoreMeta,
           mfa_reason: mfaDecision.reason,
+          risk_threshold: riskThreshold,
         } as unknown as Record<string, number>,
       });
 
@@ -358,7 +388,11 @@ export async function loginUser(input: LoginInput): Promise<LoginOutput> {
       ipAddress: ipAddress ?? null,
       userAgent: userAgent ?? null, // was null
       fingerprint: fingerprint ?? null, // was null
-      features: featureVector as unknown as Record<string, unknown>,
+      features: {
+        ...featureVector,
+        ...scoreMeta,
+        risk_threshold: riskThreshold,
+      } as unknown as Record<string, unknown>,
     });
 
     await tenantDb
@@ -403,16 +437,31 @@ function parseExpiry(expiry: string): number {
   }
 }
 
+export interface LogoutRequestMeta {
+  ipAddress?: string | null;
+  userAgent?: string | null;
+}
+
 export async function logoutUser(
   tenantId: string,
   userId: string,
   token: string,
-  refreshToken?: string
+  refreshToken?: string,
+  meta: LogoutRequestMeta = {}
 ): Promise<void> {
   const tokenHash = hashToken(token);
 
   await withTenant(tenantId, async (client: PoolClient) => {
     const tenantDb = drizzle(client, { schema });
+
+    await tenantDb.insert(schema.riskLogs).values({
+      tenantId,
+      userId,
+      eventType: "logout",
+      mfaTriggered: false,
+      ipAddress: meta.ipAddress ?? null,
+      userAgent: meta.userAgent ?? null,
+    });
 
     if (refreshToken) {
       // Revoke by refresh-token family (session), which allows
@@ -565,7 +614,9 @@ export async function confirmRefreshToken(
 export interface LogFailedLoginOptions {
   ipAddress?: string | null;
   userAgent?: string | null;
+  fingerprint?: string | null;
   mfaTriggered?: boolean;
+  reason?: "unknown_email" | "email_not_verified" | "wrong_password";
 }
 
 export async function logFailedLogin(
@@ -573,7 +624,13 @@ export async function logFailedLogin(
   userId?: string,
   options: LogFailedLoginOptions = {}
 ): Promise<void> {
-  const { ipAddress = null, userAgent = null, mfaTriggered = false } = options;
+  const {
+    ipAddress = null,
+    userAgent = null,
+    fingerprint = null,
+    mfaTriggered = false,
+    reason,
+  } = options;
   await adminDb.insert(schema.riskLogs).values({
     tenantId,
     userId: userId ?? null,
@@ -582,5 +639,7 @@ export async function logFailedLogin(
     mfaTriggered,
     ipAddress,
     userAgent,
+    fingerprint,
+    features: reason ? ({ reason } as unknown as Record<string, unknown>) : null,
   });
 }

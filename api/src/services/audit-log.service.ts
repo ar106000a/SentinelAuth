@@ -1,11 +1,15 @@
-import { and, desc, eq, gte, lte, sql } from "drizzle-orm";
+import { and, desc, eq, gte, ilike, inArray, like, lte, sql } from "drizzle-orm";
 import { riskLogs, users } from "../db/schema";
 import { adminDb } from "../db";
 
 export interface AuditLogFilters {
-  eventType?: string;
+  eventType?: string[];
   fromDate?: Date;
   toDate?: Date;
+  user?: string;
+  ip?: string;
+  minRisk?: number;
+  mfa?: boolean;
   page: number;
   limit: number;
 }
@@ -36,10 +40,22 @@ export async function getAuditLogs(
   tenantId: string,
   filters: AuditLogFilters
 ): Promise<AuditLogPage> {
-  const { eventType, fromDate, toDate, page, limit } = filters;
+  const { eventType, fromDate, toDate, user, ip, minRisk, mfa, page, limit } = filters;
   const conditions = [eq(riskLogs.tenantId, tenantId)];
-  if (eventType) {
-    conditions.push(eq(riskLogs.eventType, eventType));
+  if (eventType && eventType.length > 0) {
+    conditions.push(inArray(riskLogs.eventType, eventType));
+  }
+  if (user) {
+    conditions.push(ilike(users.email, `%${escapeLike(user)}%`));
+  }
+  if (ip) {
+    conditions.push(like(riskLogs.ipAddress, `${escapeLike(ip)}%`));
+  }
+  if (minRisk !== undefined) {
+    conditions.push(gte(riskLogs.riskScore, minRisk));
+  }
+  if (mfa !== undefined) {
+    conditions.push(eq(riskLogs.mfaTriggered, mfa));
   }
   if (fromDate) {
     conditions.push(gte(riskLogs.createdAt, fromDate));
@@ -76,6 +92,7 @@ export async function getAuditLogs(
   const [{ count }] = await adminDb
     .select({ count: sql<number>`count(*)::int` })
     .from(riskLogs)
+    .leftJoin(users, eq(riskLogs.userId, users.id))
     .where(where);
 
   return {
@@ -85,4 +102,20 @@ export async function getAuditLogs(
     limit,
     totalPages: Math.ceil(count / limit),
   };
+}
+
+function escapeLike(value: string): string {
+  return value.replace(/[\\%_]/g, (m) => `\\${m}`);
+}
+
+/** Event types this tenant has logged, with counts, most frequent first. */
+export async function getAuditEventTypes(
+  tenantId: string
+): Promise<{ eventType: string; count: number }[]> {
+  return adminDb
+    .select({ eventType: riskLogs.eventType, count: sql<number>`count(*)::int` })
+    .from(riskLogs)
+    .where(eq(riskLogs.tenantId, tenantId))
+    .groupBy(riskLogs.eventType)
+    .orderBy(desc(sql`count(*)`));
 }
