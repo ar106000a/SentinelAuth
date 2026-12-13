@@ -10,7 +10,7 @@ import { withTenant } from "../db/with-tenant";
 import { PoolClient } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import * as schema from "../db/schema/index";
-import { sha256, verifyPassword } from "../utils/crypto";
+import { generateOtp, sha256, verifyPassword } from "../utils/crypto";
 import { hashToken, signJwt, verifyRefreshToken } from "../utils/jwt";
 import { env } from "../config/env";
 import { randomBytes, randomUUID } from "crypto";
@@ -295,8 +295,7 @@ export async function loginUser(input: LoginInput): Promise<LoginOutput> {
       });
 
       if (!user.mfaEnabled || !user.mfaSecret) {
-        const rawOtp = Math.floor(100000 + Math.random() * 900000).toString();
-        const otpHash = sha256(rawOtp);
+        const { rawOtp, otpHash } = generateOtp();
         const otpExpiresAt = new Date(Date.now() + 10 * 60 * 1000);
 
         await tenantDb.insert(schema.otpTokens).values({

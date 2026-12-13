@@ -195,7 +195,7 @@ describe("sentinel-auth-mfa-disable", () => {
   it("surfaces a wrong-password error distinctly, per the API's separate AuthenticationError for password", async () => {
     // ADDED: getAccessToken mock
     const sdk = createMockSdk({
-      disableMfa: vi.fn().mockRejectedValue(new Error("Invalid password!")),
+      disableMfa: vi.fn().mockRejectedValue(new Error("Invalid Password!")), // exact API message
       getAccessToken: vi.fn().mockReturnValue("token123"),
     });
 
@@ -217,7 +217,7 @@ describe("sentinel-auth-mfa-disable", () => {
         .classList.contains("invalid")
     ).toBe(true);
     expect(el.shadowRoot.querySelector(".form-error").textContent).toBe(
-      "Invalid password!"
+      "Invalid Password!"
     );
   });
 

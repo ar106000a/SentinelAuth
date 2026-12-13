@@ -169,7 +169,7 @@ export class SentinelAuthMfaDisableElement extends HTMLElementBase {
         err instanceof Error
           ? err.message
           : "Something went wrong!";
-          if (message === "Invalid password!") {
+          if (message.toLowerCase() === "invalid password!") {
             this.errorEl.textContent = message;
             this.passwordField.classList.add("invalid");
           }else{
