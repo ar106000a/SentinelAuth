@@ -66,6 +66,76 @@ describe("Phase 5 — SDK transport state, reconcile, forward & reverse migratio
     expect(validateHostUrl("not-a-url", "https:")).toBeNull();
   });
 
+  it("rejects a bare hostUrl from login metadata before persisting it", async () => {
+    const storage = createSpyStorage();
+    const fetchMock = global.fetch as ReturnType<typeof vi.fn>;
+    fetchMock.mockResolvedValue(
+      jsonResponse({
+        accessToken: "at-login",
+        refreshToken: "rt-login",
+        mfaRequired: false,
+        userId: "u-1",
+        transport: {
+          mode: "cookie",
+          carrier: "body",
+          hostUrl: "auth.sentinel.test",
+          version: 2,
+          migration: "none",
+        },
+      })
+    );
+
+    const sdk = new SentinelAuth({ apiUrl: API_URL, apiKey: API_KEY, storage });
+    await sdk.ready;
+    await sdk.login("u@acme.com", "Pass!123");
+
+    const storedMeta = JSON.parse(storage.store.get(metaKey)!) as TransportMeta;
+    expect(storedMeta.hostUrl).toBeNull();
+    expect(storedMeta.preferHost).toBe(false);
+    expect(sdk.getTransportState().hostUrl).toBeNull();
+    sdk.dispose();
+  });
+
+  it("falls back to apiUrl when stored metadata contains a bare hostUrl", async () => {
+    const storage = createSpyStorage({
+      [metaKey]: JSON.stringify({
+        marker: "body",
+        hostUrl: "auth.sentinel.test",
+        version: 2,
+        preferHost: true,
+        failedAt: null,
+        failedVersion: null,
+      }),
+    });
+    const fetchMock = global.fetch as ReturnType<typeof vi.fn>;
+    fetchMock.mockResolvedValue(
+      jsonResponse({
+        accessToken: "at-login",
+        refreshToken: "rt-login",
+        mfaRequired: false,
+        userId: "u-1",
+        transport: {
+          mode: "body",
+          carrier: "body",
+          hostUrl: null,
+          version: 2,
+          migration: "none",
+        },
+      })
+    );
+
+    const sdk = new SentinelAuth({ apiUrl: API_URL, apiKey: API_KEY, storage });
+    await sdk.ready;
+    await sdk.login("u@acme.com", "Pass!123");
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      `${API_URL}/api/auth/login`,
+      expect.any(Object)
+    );
+    expect(sdk.getTransportState().hostUrl).toBeNull();
+    sdk.dispose();
+  });
+
   it("reconciles body/body/body and cookie/cookie/cookie rows", async () => {
     const storage = createSpyStorage();
     const sdk = new SentinelAuth({ apiUrl: API_URL, apiKey: API_KEY, storage });

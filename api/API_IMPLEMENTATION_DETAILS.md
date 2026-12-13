@@ -536,6 +536,8 @@ Requests flow through middleware in the following order:
   checks, never downgrading an already-active domain.
 - `DELETE /dashboard/domain` removes a body-mode domain and is blocked while
   the tenant transport mode is cookie.
+- Transport metadata uses an absolute `hostUrl` origin (`scheme://host[:port]`)
+  only; it does not include a path or emit a hostname without its scheme.
 - Verification performs a CNAME/TXT check and an HTTPS probe. The probe uses
   `https.request` with a custom connect-time `dns.lookup` callback. Every
   resolved IPv4/IPv6 address is checked against `net.BlockList`; private,

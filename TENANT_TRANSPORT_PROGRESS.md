@@ -312,6 +312,19 @@ Branch: `feat/tenant-transport` (branched from `feature/p0-6-refresh-token-trans
   passed. This is consistent with the existing shared-database fixture
   interference observed in parallel API runs; the full serial API suite passed.
 
+### Host URL canonicalization follow-up — 2026-12-13
+
+- `buildHostUrl` now serializes its result through `URL.origin`, preserving the
+  required absolute `scheme://host[:port]` shape for both production HTTPS and
+  development HTTP with `DEV_HOST_PORT`.
+- SDK metadata is normalized on response, storage read/write, and
+  `BroadcastChannel` update. Invalid or bare hostnames are discarded, and
+  `preferHost` is disabled unless a valid host URL remains. Login and request
+  targets continue to validate before use and fall back to `apiUrl`.
+- Added one server test for absolute development `hostUrl` output and two SDK
+  tests covering invalid response metadata persistence and invalid stored
+  metadata falling back to `apiUrl`.
+
 ---
 
 ## Part A re-check and test isolation fix — 2026-12-13

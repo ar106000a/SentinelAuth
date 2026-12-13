@@ -8,6 +8,7 @@ import {
   computeTransportContext,
   isSameSiteOrigin,
   resolveRefreshMatrix,
+  buildHostUrl,
 } from "../lib/transport";
 import { transportContext } from "../middleware/transport-context";
 import type { DomainStatus, TokenTransportChoice } from "../db/schema/tenants";
@@ -202,6 +203,17 @@ describe("shouldBumpTransportVersion truth table", () => {
 });
 
 describe("extractRequestHost & computeTransportContext", () => {
+  it("builds an absolute hostUrl with the configured development port", () => {
+    const hostUrl = buildHostUrl(
+      { customDomain: "auth.sentinel.test", domainStatus: "active" },
+      undefined,
+      { devSkipDomainChecks: true, devHostPort: 3002 }
+    );
+
+    expect(hostUrl).toBe("http://auth.sentinel.test:3002");
+    expect(new URL(hostUrl!).pathname).toBe("/");
+  });
+
   it("strips port and lowercases Host when no edge secret is set", () => {
     expect(
       extractRequestHost(

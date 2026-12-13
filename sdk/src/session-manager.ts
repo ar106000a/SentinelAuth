@@ -302,7 +302,9 @@ export class SessionManager {
             this.accessToken = event.data.accessToken;
             this.refreshGeneration++;
           } else if (event.data?.type === "META_UPDATED" && event.data.meta) {
-            this.meta = event.data.meta as TransportMeta;
+            this.meta = this.normalizeMeta(
+              event.data.meta as Partial<TransportMeta>
+            );
             this.onTransportChanged(this.getTransportState());
           } else if (event.data?.type === "SIGNED_OUT") {
             this.accessToken = null;
@@ -336,32 +338,41 @@ export class SessionManager {
       const raw = await this.storage.getItem(this.metaKey);
       if (!raw) return defaultMeta();
       const parsed = JSON.parse(raw) as Partial<TransportMeta>;
-      return {
-        marker: parsed.marker === "cookie" ? "cookie" : "body",
-        hostUrl: validateHostUrl(parsed.hostUrl ?? null),
-        version: typeof parsed.version === "number" ? parsed.version : 0,
-        preferHost: Boolean(parsed.preferHost),
-        failedAt: typeof parsed.failedAt === "number" ? parsed.failedAt : null,
-        failedVersion:
-          typeof parsed.failedVersion === "number" ? parsed.failedVersion : null,
-      };
+      return this.normalizeMeta(parsed);
     } catch {
       return defaultMeta();
     }
   }
 
+  private normalizeMeta(meta: Partial<TransportMeta>): TransportMeta {
+    const hostUrl = validateHostUrl(meta.hostUrl ?? null);
+    return {
+      marker: meta.marker === "cookie" ? "cookie" : "body",
+      hostUrl,
+      version: typeof meta.version === "number" ? meta.version : 0,
+      preferHost: Boolean(meta.preferHost && hostUrl),
+      failedAt: typeof meta.failedAt === "number" ? meta.failedAt : null,
+      failedVersion:
+        typeof meta.failedVersion === "number" ? meta.failedVersion : null,
+    };
+  }
+
   private async writeMetaToStorage(next: TransportMeta): Promise<void> {
+    const safeNext = this.normalizeMeta(next);
     const changed =
-      this.meta.marker !== next.marker ||
-      this.meta.hostUrl !== next.hostUrl ||
-      this.meta.version !== next.version ||
-      this.meta.preferHost !== next.preferHost;
-    this.meta = next;
-    await this.storage.setItem(this.metaKey, JSON.stringify(next));
+      this.meta.marker !== safeNext.marker ||
+      this.meta.hostUrl !== safeNext.hostUrl ||
+      this.meta.version !== safeNext.version ||
+      this.meta.preferHost !== safeNext.preferHost;
+    this.meta = safeNext;
+    await this.storage.setItem(this.metaKey, JSON.stringify(safeNext));
     if (changed) {
       if (this.broadcastChannel) {
         try {
-          this.broadcastChannel.postMessage({ type: "META_UPDATED", meta: next });
+          this.broadcastChannel.postMessage({
+            type: "META_UPDATED",
+            meta: safeNext,
+          });
         } catch {
           /* ignore */
         }
@@ -644,8 +655,8 @@ export class SessionManager {
   private async updateMetaFromTransport(
     transport: TransportWire
   ): Promise<TransportMeta> {
-    this.lastTransport = transport;
     const validHost = validateHostUrl(transport.hostUrl);
+    this.lastTransport = { ...transport, hostUrl: validHost };
     const hostUrl =
       this.meta.marker === "cookie" ? this.meta.hostUrl : validHost;
     const nextMeta: TransportMeta = {

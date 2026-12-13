@@ -237,7 +237,9 @@ export function buildHostUrl(
     (env.DEV_SKIP_DOMAIN_CHECKS && env.NODE_ENV !== "production");
   const scheme = devSkip ? "http" : "https";
   const port = devSkip ? (options?.devHostPort ?? env.DEV_HOST_PORT) : undefined;
-  return port ? `${scheme}://${ctx.customDomain}:${port}` : `${scheme}://${ctx.customDomain}`;
+  const hostUrl = new URL(`${scheme}://${ctx.customDomain}`);
+  if (port) hostUrl.port = String(port);
+  return hostUrl.origin;
 }
 
 export function buildTransportWire(

@@ -317,6 +317,8 @@ All component events set `bubbles: true` and `composed: true`, allowing events t
 
 The tenant's settings and transport metadata returned by the API select the active mode. The SDK and React provider no longer accept a `tokenTransport` option; clients should not independently select a mode.
 
+The API emits `transport.hostUrl` as an absolute origin (`scheme://host[:port]`), never a hostname-only value or URL path. The SDK parses and validates it when accepting response metadata, loading `sentinel_meta_*`, and receiving cross-tab updates. Invalid values are removed from saved metadata and all requests fall back to `apiUrl`.
+
 ### 7.1 Cookie Transport
 - Refresh token is stored in an `HttpOnly` cookie managed entirely by the browser.
 - Authenticated, refresh, and logout requests target the validated tenant host with `credentials: 'include'`.
