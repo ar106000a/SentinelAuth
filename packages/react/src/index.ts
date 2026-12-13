@@ -13,7 +13,10 @@ export { useAuth } from "./useAuth.js";
 export { SignedIn, SignedOut, RequireAuth } from "./guards.js";
 export type { RequireAuthProps } from "./guards.js";
 export { appearanceToStyle } from "./appearance.js";
-export type { SentinelAuthAppearance, SentinelAuthElementProps } from "./appearance.js";
+export type {
+  SentinelAuthAppearance,
+  SentinelAuthElementProps,
+} from "./appearance.js";
 export { SentinelAuthLoginFlow } from "./SentinelAuthLoginFlow.js";
 export type { SentinelAuthLoginFlowProps } from "./SentinelAuthLoginFlow.js";
 export { SentinelAuthRegisterFlow } from "./SentinelAuthRegisterFlow.js";

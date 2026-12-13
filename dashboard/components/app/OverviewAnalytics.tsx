@@ -27,7 +27,11 @@ import {
   RankedBars,
   RiskBandsChart,
 } from "@/components/charts/OverviewCharts";
-import { fetchAnalyticsOverview, ApiError, type AnalyticsOverview } from "@/lib/api";
+import {
+  fetchAnalyticsOverview,
+  ApiError,
+  type AnalyticsOverview,
+} from "@/lib/api";
 import { formatReason } from "@/lib/audit-log-format";
 import { cn } from "@/lib/cn";
 
@@ -39,7 +43,9 @@ type LoadState =
   | { status: "ready"; data: AnalyticsOverview };
 
 const pct = (part: number, whole: number) =>
-  whole === 0 ? "—" : `${((part / whole) * 100).toFixed(part === whole ? 0 : 1)}%`;
+  whole === 0
+    ? "—"
+    : `${((part / whole) * 100).toFixed(part === whole ? 0 : 1)}%`;
 
 /** Everything on the overview, from one /dashboard/analytics/overview call. */
 export function OverviewAnalytics() {
@@ -53,7 +59,8 @@ export function OverviewAnalytics() {
       .catch((err) =>
         setState({
           status: "error",
-          message: err instanceof ApiError ? err.message : "Couldn't load analytics.",
+          message:
+            err instanceof ApiError ? err.message : "Couldn't load analytics.",
         })
       );
   }, []);
@@ -193,7 +200,12 @@ function OverviewBody({ data }: { data: AnalyticsOverview }) {
           value={t.activeUsers}
           hint="Signed in at least once"
         />
-        <MetricCard icon={<UserPlus />} label="New users" value={t.newUsers} hint="Registered" />
+        <MetricCard
+          icon={<UserPlus />}
+          label="New users"
+          value={t.newUsers}
+          hint="Registered"
+        />
         <MetricCard
           icon={<ShieldAlert />}
           label="Security alerts"
@@ -213,7 +225,10 @@ function OverviewBody({ data }: { data: AnalyticsOverview }) {
       </div>
 
       <div className="grid gap-6 lg:grid-cols-2">
-        <Panel title="Daily activity" hint="Successful sign-ins, step-ups to MFA and failures per day.">
+        <Panel
+          title="Daily activity"
+          hint="Successful sign-ins, step-ups to MFA and failures per day."
+        >
           <ActivityChart data={data.daily} />
         </Panel>
 
@@ -224,7 +239,10 @@ function OverviewBody({ data }: { data: AnalyticsOverview }) {
           {scored === 0 ? (
             <ChartEmptyState title="No scored sign-ins yet" />
           ) : (
-            <RiskBandsChart data={data.riskBands} threshold={data.riskThreshold} />
+            <RiskBandsChart
+              data={data.riskBands}
+              threshold={data.riskThreshold}
+            />
           )}
         </Panel>
 
@@ -233,19 +251,28 @@ function OverviewBody({ data }: { data: AnalyticsOverview }) {
           hint="How often each signal the model uses was present in a scored sign-in."
         >
           <RankedBars
-            items={data.signals.map((s) => ({ label: s.label, count: s.count }))}
+            items={data.signals.map((s) => ({
+              label: s.label,
+              count: s.count,
+            }))}
             total={scored || undefined}
             empty="No risk signals recorded in this range."
           />
         </Panel>
 
-        <Panel title="Sign-ins by hour" hint="Successful sign-ins by hour of day, UTC.">
+        <Panel
+          title="Sign-ins by hour"
+          hint="Successful sign-ins by hour of day, UTC."
+        >
           <HourlyChart data={data.hourly} />
         </Panel>
 
         <Panel title="Why MFA was required">
           <RankedBars
-            items={data.mfaReasons.map((r) => ({ label: formatReason(r.reason), count: r.count }))}
+            items={data.mfaReasons.map((r) => ({
+              label: formatReason(r.reason),
+              count: r.count,
+            }))}
             total={t.mfaChallenges || undefined}
             empty="No MFA challenges in this range."
           />
@@ -253,7 +280,10 @@ function OverviewBody({ data }: { data: AnalyticsOverview }) {
 
         <Panel title="Why sign-ins failed">
           <RankedBars
-            items={data.failureReasons.map((r) => ({ label: formatReason(r.reason), count: r.count }))}
+            items={data.failureReasons.map((r) => ({
+              label: formatReason(r.reason),
+              count: r.count,
+            }))}
             total={t.failedLogins || undefined}
             empty="No failed sign-ins in this range."
           />
@@ -265,7 +295,10 @@ function OverviewBody({ data }: { data: AnalyticsOverview }) {
           className="lg:col-span-2"
         >
           <RankedBars
-            items={data.targetedAccounts.map((a) => ({ label: a.email, count: a.failed }))}
+            items={data.targetedAccounts.map((a) => ({
+              label: a.email,
+              count: a.failed,
+            }))}
             empty="No failed sign-ins against existing accounts."
           />
           {data.targetedAccounts.length > 0 && (

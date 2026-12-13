@@ -13,14 +13,17 @@ function createMockSdk(overrides: Partial<SentinelAuth> = {}): SentinelAuth {
 function submitForgotPassword(el: any, email: string) {
   const forgotEl = el.shadowRoot.querySelector("sentinel-auth-forgot-password");
   forgotEl.shadowRoot.querySelector("#fp-email").value = email;
-  forgotEl.shadowRoot.querySelector("form")
+  forgotEl.shadowRoot
+    .querySelector("form")
     .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
 }
 
 function submitReset(el: any, code: string, password: string) {
   const resetEl = el.shadowRoot.querySelector("sentinel-auth-reset-password");
   const otpEl = resetEl.shadowRoot.querySelector("sentinel-auth-otp");
-  const inputs = Array.from(otpEl.shadowRoot.querySelectorAll("input.digit")) as HTMLInputElement[];
+  const inputs = Array.from(
+    otpEl.shadowRoot.querySelectorAll("input.digit")
+  ) as HTMLInputElement[];
   code.split("").forEach((digit, i) => {
     inputs[i].value = digit;
     inputs[i].dispatchEvent(new Event("input", { bubbles: true }));
@@ -46,16 +49,24 @@ describe("sentinel-auth-password-reset-flow", () => {
   });
 
   it("shows the request step by default", () => {
-    const el = document.createElement("sentinel-auth-password-reset-flow") as any;
+    const el = document.createElement(
+      "sentinel-auth-password-reset-flow"
+    ) as any;
     document.body.appendChild(el);
 
-    expect(el.shadowRoot.querySelector(".request-step").classList.contains("active")).toBe(true);
-    expect(el.shadowRoot.querySelector(".reset-step").classList.contains("active")).toBe(false);
+    expect(
+      el.shadowRoot.querySelector(".request-step").classList.contains("active")
+    ).toBe(true);
+    expect(
+      el.shadowRoot.querySelector(".reset-step").classList.contains("active")
+    ).toBe(false);
   });
 
   it("forwards SDK to both inner components", () => {
     const sdk = createMockSdk();
-    const el = document.createElement("sentinel-auth-password-reset-flow") as any;
+    const el = document.createElement(
+      "sentinel-auth-password-reset-flow"
+    ) as any;
     document.body.appendChild(el);
     el.setSdk(sdk);
 
@@ -67,18 +78,26 @@ describe("sentinel-auth-password-reset-flow", () => {
 
   it("switches to the reset step after a request is sent", async () => {
     const sdk = createMockSdk({
-      forgotPassword: vi.fn().mockResolvedValue({ message: "If this email is registered, a reset code has been sent." }),
+      forgotPassword: vi.fn().mockResolvedValue({
+        message: "If this email is registered, a reset code has been sent.",
+      }),
     });
 
-    const el = document.createElement("sentinel-auth-password-reset-flow") as any;
+    const el = document.createElement(
+      "sentinel-auth-password-reset-flow"
+    ) as any;
     document.body.appendChild(el);
     el.setSdk(sdk);
 
     submitForgotPassword(el, "user@example.com");
     await tick();
 
-    expect(el.shadowRoot.querySelector(".reset-step").classList.contains("active")).toBe(true);
-    expect(el.shadowRoot.querySelector(".request-step").classList.contains("active")).toBe(false);
+    expect(
+      el.shadowRoot.querySelector(".reset-step").classList.contains("active")
+    ).toBe(true);
+    expect(
+      el.shadowRoot.querySelector(".request-step").classList.contains("active")
+    ).toBe(false);
   });
 
   it("carries the email into the reset step so resetPassword is called with it", async () => {
@@ -88,7 +107,9 @@ describe("sentinel-auth-password-reset-flow", () => {
       resetPassword: mockReset,
     });
 
-    const el = document.createElement("sentinel-auth-password-reset-flow") as any;
+    const el = document.createElement(
+      "sentinel-auth-password-reset-flow"
+    ) as any;
     document.body.appendChild(el);
     el.setSdk(sdk);
 
@@ -97,18 +118,25 @@ describe("sentinel-auth-password-reset-flow", () => {
     submitReset(el, "123456", "NewSecurePass123");
     await tick();
 
-    expect(mockReset).toHaveBeenCalledWith("carried@example.com", "123456", "NewSecurePass123");
+    expect(mockReset).toHaveBeenCalledWith(
+      "carried@example.com",
+      "123456",
+      "NewSecurePass123"
+    );
   });
 
   it("dispatches sentinel-password-reset-complete after successful reset", async () => {
     const sdk = createMockSdk({
       forgotPassword: vi.fn().mockResolvedValue({ message: "sent" }),
       resetPassword: vi.fn().mockResolvedValue({
-        message: "Password reset successfully. Please log in with your new password.",
+        message:
+          "Password reset successfully. Please log in with your new password.",
       }),
     });
 
-    const el = document.createElement("sentinel-auth-password-reset-flow") as any;
+    const el = document.createElement(
+      "sentinel-auth-password-reset-flow"
+    ) as any;
     document.body.appendChild(el);
     el.setSdk(sdk);
 
@@ -121,17 +149,25 @@ describe("sentinel-auth-password-reset-flow", () => {
     await tick();
 
     expect(completeHandler).toHaveBeenCalledTimes(1);
-    expect(completeHandler.mock.calls[0][0].detail.email).toBe("user@example.com");
-    expect(completeHandler.mock.calls[0][0].detail.message).toContain("reset successfully");
+    expect(completeHandler.mock.calls[0][0].detail.email).toBe(
+      "user@example.com"
+    );
+    expect(completeHandler.mock.calls[0][0].detail.message).toContain(
+      "reset successfully"
+    );
   });
 
   it("stays on reset step and does not dispatch complete when resetPassword rejects", async () => {
     const sdk = createMockSdk({
       forgotPassword: vi.fn().mockResolvedValue({ message: "sent" }),
-      resetPassword: vi.fn().mockRejectedValue(new Error("Invalid or expired reset code")),
+      resetPassword: vi
+        .fn()
+        .mockRejectedValue(new Error("Invalid or expired reset code")),
     });
 
-    const el = document.createElement("sentinel-auth-password-reset-flow") as any;
+    const el = document.createElement(
+      "sentinel-auth-password-reset-flow"
+    ) as any;
     document.body.appendChild(el);
     el.setSdk(sdk);
 
@@ -144,7 +180,9 @@ describe("sentinel-auth-password-reset-flow", () => {
     await tick();
 
     expect(completeHandler).not.toHaveBeenCalled();
-    expect(el.shadowRoot.querySelector(".reset-step").classList.contains("active")).toBe(true);
+    expect(
+      el.shadowRoot.querySelector(".reset-step").classList.contains("active")
+    ).toBe(true);
   });
 
   it("reset() returns to the request step", async () => {
@@ -152,17 +190,25 @@ describe("sentinel-auth-password-reset-flow", () => {
       forgotPassword: vi.fn().mockResolvedValue({ message: "sent" }),
     });
 
-    const el = document.createElement("sentinel-auth-password-reset-flow") as any;
+    const el = document.createElement(
+      "sentinel-auth-password-reset-flow"
+    ) as any;
     document.body.appendChild(el);
     el.setSdk(sdk);
 
     submitForgotPassword(el, "user@example.com");
     await tick();
-    expect(el.shadowRoot.querySelector(".reset-step").classList.contains("active")).toBe(true);
+    expect(
+      el.shadowRoot.querySelector(".reset-step").classList.contains("active")
+    ).toBe(true);
 
     el.reset();
 
-    expect(el.shadowRoot.querySelector(".request-step").classList.contains("active")).toBe(true);
-    expect(el.shadowRoot.querySelector(".reset-step").classList.contains("active")).toBe(false);
+    expect(
+      el.shadowRoot.querySelector(".request-step").classList.contains("active")
+    ).toBe(true);
+    expect(
+      el.shadowRoot.querySelector(".reset-step").classList.contains("active")
+    ).toBe(false);
   });
 });

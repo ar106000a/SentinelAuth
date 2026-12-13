@@ -19,7 +19,16 @@ describe("computeHourFamiliarity", () => {
 
   it("is relative to the user's peak, not a share of all logins", () => {
     // Logs in evenly across 8 working hours: each hour is a usual hour.
-    const p = profile({ 9: 5, 10: 5, 11: 5, 12: 5, 13: 5, 14: 5, 15: 5, 16: 5 });
+    const p = profile({
+      9: 5,
+      10: 5,
+      11: 5,
+      12: 5,
+      13: 5,
+      14: 5,
+      15: 5,
+      16: 5,
+    });
     expect(computeHourFamiliarity(p, 12)).toBe(1);
     expect(computeHourFamiliarity(p, 9)).toBeGreaterThan(0.7);
   });

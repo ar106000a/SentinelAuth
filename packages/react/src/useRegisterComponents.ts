@@ -28,7 +28,9 @@ export function useRegisterComponents(): boolean {
     let cancelled = false;
 
     if (!registrationPromise) {
-      registrationPromise = import("@sentinelauth/sdk/components").then(() => {});
+      registrationPromise = import("@sentinelauth/sdk/components").then(
+        () => {}
+      );
     }
 
     registrationPromise.then(() => {

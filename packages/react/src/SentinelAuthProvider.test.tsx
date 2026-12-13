@@ -5,7 +5,11 @@ import { useSentinelAuth } from "./useSentinelAuth.js";
 import { SentinelAuth } from "@sentinelauth/sdk";
 
 vi.mock("@sentinelauth/sdk", () => {
-  const mockInstance = { ready: Promise.resolve(), getUser: vi.fn(() => null), getValidAccessToken: vi.fn(), onAuthChange: vi.fn(() => () => {}), 
+  const mockInstance = {
+    ready: Promise.resolve(),
+    getUser: vi.fn(() => null),
+    getValidAccessToken: vi.fn(),
+    onAuthChange: vi.fn(() => () => {}),
     register: vi.fn(),
     login: vi.fn(),
     getAccessToken: vi.fn(),

@@ -24,7 +24,10 @@ export interface SentinelAuthMfaSetupHandle {
 export const SentinelAuthMfaSetup = forwardRef<
   SentinelAuthMfaSetupHandle,
   SentinelAuthMfaSetupProps
->(function SentinelAuthMfaSetup({ onSuccess, onError, className, style, appearance }, forwardedRef) {
+>(function SentinelAuthMfaSetup(
+  { onSuccess, onError, className, style, appearance },
+  forwardedRef
+) {
   const { sdk } = useSentinelAuth();
   const registered = useRegisterComponents();
   const elementRef = useRef<SentinelAuthMfaSetupElement | null>(null);
@@ -66,6 +69,11 @@ export const SentinelAuthMfaSetup = forwardRef<
     return null;
   }
 
-  // @ts-expect-error custom element not in JSX.IntrinsicElements
-  return <sentinel-auth-mfa-setup ref={elementRef} {...hostProps({ className, style, appearance })} />;
+  return (
+    // @ts-expect-error custom element not in JSX.IntrinsicElements
+    <sentinel-auth-mfa-setup
+      ref={elementRef}
+      {...hostProps({ className, style, appearance })}
+    />
+  );
 });

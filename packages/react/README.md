@@ -22,14 +22,20 @@ You need your **API URL** and tenant **API key** from the SentinelAuth dashboard
 // app/layout.tsx
 import { SentinelAuthProvider } from "@sentinelauth/react";
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default function RootLayout({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
   return (
     <html lang="en">
       <body>
         <SentinelAuthProvider
           apiUrl={process.env.NEXT_PUBLIC_SENTINEL_API_URL!}
           apiKey={process.env.NEXT_PUBLIC_SENTINEL_API_KEY!}
-          appearance={{ variables: { primaryColor: "#0f766e", borderRadius: "10px" } }}
+          appearance={{
+            variables: { primaryColor: "#0f766e", borderRadius: "10px" },
+          }}
         >
           {children}
         </SentinelAuthProvider>
@@ -65,7 +71,11 @@ export default function Login() {
 "use client";
 import { RequireAuth } from "@sentinelauth/react";
 
-export default function DashboardLayout({ children }: { children: React.ReactNode }) {
+export default function DashboardLayout({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
   return (
     <RequireAuth fallback={<p>Loading…</p>} redirectTo="/login">
       {children}
@@ -85,7 +95,9 @@ export function Account() {
 
   async function loadInvoices() {
     const token = await getToken(); // refreshed automatically when near expiry
-    return fetch("/api/invoices", { headers: { Authorization: `Bearer ${token}` } });
+    return fetch("/api/invoices", {
+      headers: { Authorization: `Bearer ${token}` },
+    });
   }
 
   return (
@@ -136,14 +148,14 @@ The underlying SDK instance, for everything else (`refresh()`,
 
 ### Components
 
-| Component | Props (besides `className`, `style`, `appearance`) |
-|---|---|
-| `SentinelAuthLoginFlow` | `onSuccess`, `onError`, `onForgotPassword` |
-| `SentinelAuthRegisterFlow` | `onSuccess`, `onError` |
-| `SentinelAuthPasswordResetFlow` | `onSuccess`, `onError` |
-| `SentinelAuthMfaSetup` | `onSuccess` (shows its own "Set up authenticator app" button) |
-| `SentinelAuthMfaDisable` | `onSuccess`, `onError` |
-| `SentinelAuthLogoutButton` | `label`, `onSuccess`, `onError` |
+| Component                       | Props (besides `className`, `style`, `appearance`)            |
+| ------------------------------- | ------------------------------------------------------------- |
+| `SentinelAuthLoginFlow`         | `onSuccess`, `onError`, `onForgotPassword`                    |
+| `SentinelAuthRegisterFlow`      | `onSuccess`, `onError`                                        |
+| `SentinelAuthPasswordResetFlow` | `onSuccess`, `onError`                                        |
+| `SentinelAuthMfaSetup`          | `onSuccess` (shows its own "Set up authenticator app" button) |
+| `SentinelAuthMfaDisable`        | `onSuccess`, `onError`                                        |
+| `SentinelAuthLogoutButton`      | `label`, `onSuccess`, `onError`                               |
 
 The login flow asks for a second factor when SentinelAuth's risk engine flags
 the sign-in or the user has an authenticator app, and tells the user where the

@@ -9,7 +9,15 @@ import {
 } from "./SentinelAuthMfaSetup.js";
 
 vi.mock("@sentinelauth/sdk", () => {
-  const mockInstance = { ready: Promise.resolve(), getUser: vi.fn(() => null), getValidAccessToken: vi.fn(), onAuthChange: vi.fn(() => () => {}),  setupMfa: vi.fn(), enableMfa: vi.fn(), getAccessToken: vi.fn() };
+  const mockInstance = {
+    ready: Promise.resolve(),
+    getUser: vi.fn(() => null),
+    getValidAccessToken: vi.fn(),
+    onAuthChange: vi.fn(() => () => {}),
+    setupMfa: vi.fn(),
+    enableMfa: vi.fn(),
+    getAccessToken: vi.fn(),
+  };
   return { SentinelAuth: vi.fn().mockImplementation(() => mockInstance) };
 });
 
@@ -60,7 +68,9 @@ describe("SentinelAuthMfaSetup", () => {
 
   it("exposes start() via ref, calling through to the underlying element", async () => {
     const ref = createRef<SentinelAuthMfaSetupHandle>();
-    const { container } = renderWithProvider(<SentinelAuthMfaSetup ref={ref} />);
+    const { container } = renderWithProvider(
+      <SentinelAuthMfaSetup ref={ref} />
+    );
 
     let el: any;
     await waitFor(() => {

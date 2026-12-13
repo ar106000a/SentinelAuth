@@ -238,7 +238,8 @@ describe("sentinel-auth-logout-button", () => {
   it("takes its text from the label attribute or property (React 19 sets properties)", () => {
     const el = document.createElement("sentinel-auth-logout-button") as any;
     document.body.appendChild(el);
-    const btn = () => el.shadowRoot.querySelector(".logout-btn") as HTMLButtonElement;
+    const btn = () =>
+      el.shadowRoot.querySelector(".logout-btn") as HTMLButtonElement;
     expect(btn().textContent?.trim()).toBe("Logout");
     el.label = "Sign out";
     expect(btn().textContent).toBe("Sign out");

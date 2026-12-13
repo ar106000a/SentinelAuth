@@ -10,7 +10,10 @@ import {
   type SentinelAuthConfig,
   type SentinelAuthUser,
 } from "@sentinelauth/sdk";
-import { appearanceToStyle, type SentinelAuthAppearance } from "./appearance.js";
+import {
+  appearanceToStyle,
+  type SentinelAuthAppearance,
+} from "./appearance.js";
 
 export const SentinelAuthContext = createContext<SentinelAuth | null>(null);
 
@@ -53,7 +56,10 @@ export function SentinelAuthProvider({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     []
   );
-  const [state, setState] = useState<AuthState>({ status: "loading", user: null });
+  const [state, setState] = useState<AuthState>({
+    status: "loading",
+    user: null,
+  });
 
   useEffect(() => {
     let cancelled = false;
@@ -79,7 +85,11 @@ export function SentinelAuthProvider({
   return (
     <SentinelAuthContext.Provider value={sdk}>
       <SentinelAuthStateContext.Provider value={state}>
-        {themed ? <div style={{ display: "contents", ...themeStyle }}>{children}</div> : children}
+        {themed ? (
+          <div style={{ display: "contents", ...themeStyle }}>{children}</div>
+        ) : (
+          children
+        )}
       </SentinelAuthStateContext.Provider>
     </SentinelAuthContext.Provider>
   );

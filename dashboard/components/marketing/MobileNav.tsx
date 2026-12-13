@@ -31,13 +31,10 @@ export function MobileNav() {
     let mounted = true;
     (async () => {
       try {
-        const res = await fetch(
-          `${API_URL}/dashboard/me`,
-          {
-            credentials: "include",
-            cache: "no-store",
-          }
-        );
+        const res = await fetch(`${API_URL}/dashboard/me`, {
+          credentials: "include",
+          cache: "no-store",
+        });
         const body = await res.json();
         if (mounted && body?.success) setAuthenticated(true);
       } catch {

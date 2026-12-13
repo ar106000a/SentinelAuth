@@ -15,7 +15,12 @@ export default async function RegisterPage() {
           </p>
         </div>
         <RegisterForm />
-        <p className="text-caption text-text-secondary justify-center text-center">Already have an account. <Link href={"/login"} className="text-text-primary">Login here.</Link></p>
+        <p className="text-caption text-text-secondary justify-center text-center">
+          Already have an account.{" "}
+          <Link href={"/login"} className="text-text-primary">
+            Login here.
+          </Link>
+        </p>
       </Card>
     </main>
   );

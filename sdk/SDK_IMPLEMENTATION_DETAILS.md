@@ -5,6 +5,7 @@ This document provides a comprehensive technical reference for `@sentinelauth/sd
 ---
 
 ## Table of Contents
+
 1. [SDK Architecture & Package Structure](#1-sdk-architecture--package-structure)
 2. [Core SDK Client (`src/index.ts` & `src/client.ts`)](#2-core-sdk-client)
    - [Configuration (`SentinelAuthConfig`)](#configuration-sentinelauthconfig)
@@ -41,10 +42,12 @@ This document provides a comprehensive technical reference for `@sentinelauth/sd
 ## 1. SDK Architecture & Package Structure
 
 The `@sentinelauth/sdk` package provides a unified client library for web applications integrating with the SentinelAuth API. It features a dual-export structure:
+
 - **`@sentinelauth/sdk`** (`dist/index.js`, `dist/index.mjs`): Headless TypeScript client class (`SentinelAuth`), session manager, error types, and fingerprinting tools.
 - **`@sentinelauth/sdk/components`** (`dist/components.js`, `dist/components.mjs`): Autonomous Shadow DOM Web Components encapsulating login, registration, MFA, password reset, and logout UI flows.
 
 ### Build Target (`package.json`):
+
 Compiled via `tsup` targeting both CommonJS (`cjs`) and ES Modules (`esm`) with generated TypeScript declaration files (`.d.ts`).
 
 ---
@@ -72,6 +75,7 @@ export interface SentinelAuthConfig {
 All HTTP communication passes through the internal `HttpClient` class (`src/client.ts`).
 
 #### Features:
+
 1. **Server-Selected Target**: The SDK reconciles the transport metadata returned by the API. Cookie requests use the tenant's validated custom host with `credentials: "include"`; body requests use `apiUrl` with `credentials: "omit"` and carry the refresh token in the request body.
 2. **Tenant Key Authorization**: Automatically appends header `Authorization: Bearer ${this.apiKey}` to every outgoing HTTP request.
 3. **Request Tracing**: Every request uses an `X-Request-ID` header supplied by the caller or generated with `globalThis.crypto.randomUUID()`. The SDK emits enter, exit, and error flow trace events without logging credentials or request bodies. Retries reuse the original trace ID.
@@ -86,6 +90,7 @@ All HTTP communication passes through the internal `HttpClient` class (`src/clie
 ### SDK Event Emitter (`SentinelAuth extends EventTarget`)
 
 `SentinelAuth` extends the standard browser `EventTarget`.
+
 - On session expiration (when automatic token refresh fails), `SessionManager` fires `onSessionExpired()`.
 - A refresh response with status 401 or 403 clears the session and triggers session-expiration and signed-out callbacks. Network errors and server failures preserve the session and are rethrown.
 - `SentinelAuth` dispatches `"session-expired"` for session expiration and `"signed-out"` for successful or cross-tab logout. Application code can subscribe to these events:
@@ -108,12 +113,14 @@ The SDK exposes `getTransportState()` and `ready`. `ready` resolves after the st
 The `SessionManager` class manages the in-memory access token lifecycle.
 
 ### In-Memory Token Access
+
 - Access tokens are kept strictly in-memory (`private accessToken: string | null = null`) to protect against XSS token exfiltration.
 - `setAccessToken(token: string)`: Updates current active token.
 - `getAccessToken()`: Returns current active token or `null`.
 - `clearSession()`: Resets `accessToken` and `refreshPromise` to `null`, removes any persisted refresh token, and broadcasts `SIGNED_OUT` to other tabs.
 
 ### Single-Flight Guarded Refresh (`refreshIfNeeded`)
+
 When multiple API requests trigger simultaneous 401 responses or when multiple components request a token refresh at the same time, `SessionManager` uses a single-flight concurrency barrier (`refreshPromise`):
 
 ```typescript
@@ -129,9 +136,11 @@ async refreshIfNeeded(): Promise<string> {
   }
 }
 ```
+
 All concurrent calls join and await the exact same underlying `doRefresh()` execution.
 
 ### Cookie and Storage Refresh Behavior
+
 - In cookie mode, the refresh token is held in an HttpOnly cookie (`sentinel_refresh`). Refresh and logout requests use the tenant's validated custom host with `credentials: "include"`.
 - In body mode, `POST /api/auth/refresh` sends `{ refreshToken }` to `apiUrl` with `credentials: "omit"`. The returned refresh token replaces the stored token; the access token remains in memory.
 - On construction, the SDK may silently restore a session. `sdk.ready` represents completion of that attempt. Only an authentication failure (401/403) clears local refresh-token state; transient failures retain it.
@@ -142,11 +151,14 @@ All concurrent calls join and await the exact same underlying `doRefresh()` exec
 ## 4. Device Fingerprinting (`src/fingerprint.ts`)
 
 ### FingerprintJS Integration & Dual-Layer Caching
+
 Device fingerprinting uses `@fingerprintjs/fingerprintjs` (`^5.2.0`).
+
 - **Caching**: Fingerprint calculation executes canvas and audio context tests, which are CPU-intensive. The resulting `visitorId` string is cached in memory (`cachedFingerprint`).
 - **In-Flight Guarantee**: Concurrent calls reuse the active promise (`cachedPromise`), preventing FingerprintJS from initializing multiple browser probes simultaneously.
 
 ### Non-Blocking Fail-Safe Mechanism (`tryGetDeviceFingerprint`)
+
 Fingerprinting can fail in restrictive privacy browsers (Brave, Firefox Strict) or sandboxed iframes. `tryGetDeviceFingerprint()` wraps `getDeviceFingerprint()` in a try/catch and returns `null` on failure. Fingerprinting is treated as a risk scoring input, never a blocking credential.
 
 ---
@@ -154,9 +166,11 @@ Fingerprinting can fail in restrictive privacy browsers (Brave, Firefox Strict) 
 ## 5. Web Component Architecture (`src/components/`)
 
 ### Shadow DOM & Custom Elements Standards
+
 Every component extends `HTMLElement`, invokes `this.attachShadow({ mode: "open" })`, and defines a custom HTML tag via `customElements.define()`.
 
 ### CSS Custom Properties & Customization System
+
 Components are fully themeable via CSS variables injected into the host application or shadow boundary:
 
 ```css
@@ -178,12 +192,15 @@ Components are fully themeable via CSS variables injected into the host applicat
 ```
 
 ### SDK Instance Wiring Protocol (`setSdk`)
+
 Web components cannot receive complex JavaScript class instances via HTML string attributes. Components expose a mandatory method:
+
 ```typescript
 component.setSdk(sentinelAuthInstance);
 ```
 
 ### Composed Custom Events
+
 All component events set `bubbles: true` and `composed: true`, allowing events to cross the Shadow DOM boundary and be captured anywhere in the outer DOM tree.
 
 ---
@@ -191,6 +208,7 @@ All component events set `bubbles: true` and `composed: true`, allowing events t
 ## 6. Web Component Catalog Reference
 
 ### `<sentinel-auth-login>` (`src/components/login-form.ts`)
+
 - **Tag**: `sentinel-auth-login`
 - **Description**: Renders email & password inputs, sign-in button, error display, and "Forgot password?" trigger.
 - **Events Emitted**:
@@ -201,6 +219,7 @@ All component events set `bubbles: true` and `composed: true`, allowing events t
 ---
 
 ### `<sentinel-auth-otp>` (`src/components/otp-input.ts`)
+
 - **Tag**: `sentinel-auth-otp`
 - **Description**: 6-digit numeric input with auto-advance, backspace navigation, arrow key navigation, paste parsing, and error animation.
 - **Exposed Shadow Part**: `::part(submit)` — Allows parent components to hide or customize the submit button.
@@ -215,6 +234,7 @@ All component events set `bubbles: true` and `composed: true`, allowing events t
 ---
 
 ### `<sentinel-auth-flow>` (`src/components/auth-flow.ts`)
+
 - **Tag**: `sentinel-auth-flow`
 - **Description**: Two-step authentication orchestrator combining `<sentinel-auth-login>` and `<sentinel-auth-otp>`.
 - **Workflow**:
@@ -227,6 +247,7 @@ All component events set `bubbles: true` and `composed: true`, allowing events t
 ---
 
 ### `<sentinel-auth-register>` (`src/components/register-form.ts`)
+
 - **Tag**: `sentinel-auth-register`
 - **Description**: User registration form with email, password, and confirm password fields.
 - **Features**: Real-time password match validation. Maps API error codes to specific input fields (e.g. `CONFLICT` -> email field; breach `VALIDATION_ERROR` -> password hint).
@@ -237,6 +258,7 @@ All component events set `bubbles: true` and `composed: true`, allowing events t
 ---
 
 ### `<sentinel-auth-register-flow>` (`src/components/register-flow.ts`)
+
 - **Tag**: `sentinel-auth-register-flow`
 - **Description**: Two-step registration flow orchestrator.
 - **Workflow**:
@@ -249,6 +271,7 @@ All component events set `bubbles: true` and `composed: true`, allowing events t
 ---
 
 ### `<sentinel-auth-forgot-password>` (`src/components/forgot-password-form.ts`)
+
 - **Tag**: `sentinel-auth-forgot-password`
 - **Description**: Password reset request form.
 - **Privacy Preservation**: Shows identical success message whether email exists or not to preserve API account enumeration protection.
@@ -259,6 +282,7 @@ All component events set `bubbles: true` and `composed: true`, allowing events t
 ---
 
 ### `<sentinel-auth-reset-password>` (`src/components/reset-password-form.ts`)
+
 - **Tag**: `sentinel-auth-reset-password`
 - **Description**: Form combining `<sentinel-auth-otp>` with new password & confirm password inputs.
 - **Styling**: Hides internal OTP button (`sentinel-auth-otp::part(submit) { display: none; }`) and submits code + new password together via `sdk.resetPassword(email, code, newPassword)`.
@@ -272,6 +296,7 @@ All component events set `bubbles: true` and `composed: true`, allowing events t
 ---
 
 ### `<sentinel-auth-password-reset-flow>` (`src/components/password-reset-flow.ts`)
+
 - **Tag**: `sentinel-auth-password-reset-flow`
 - **Description**: Flow orchestrator linking `<sentinel-auth-forgot-password>` to `<sentinel-auth-reset-password>`. Passes `email` seamlessly between steps.
 - **Events Emitted**:
@@ -280,6 +305,7 @@ All component events set `bubbles: true` and `composed: true`, allowing events t
 ---
 
 ### `<sentinel-auth-mfa-setup>` (`src/components/mfa-setup.ts`)
+
 - **Tag**: `sentinel-auth-mfa-setup`
 - **Description**: Interactive TOTP MFA setup component.
 - **Workflow**:
@@ -294,6 +320,7 @@ All component events set `bubbles: true` and `composed: true`, allowing events t
 ---
 
 ### `<sentinel-auth-logout-button>` (`src/components/logout-button.ts`)
+
 - **Tag**: `sentinel-auth-logout-button`
 - **Description**: Single-action logout button element.
 - **Workflow**: Reads active access token from SDK (`sdk.getAccessToken()`), calls `sdk.logout(accessToken)`, clears local session.
@@ -304,6 +331,7 @@ All component events set `bubbles: true` and `composed: true`, allowing events t
 ---
 
 ### `<sentinel-auth-mfa-disable>` (`src/components/mfa-disable.ts`)
+
 - **Tag**: `sentinel-auth-mfa-disable`
 - **Description**: MFA deactivation component.
 - **Workflow**: Collects user password and 6-digit TOTP code via embedded `<sentinel-auth-otp>`. Calls `sdk.disableMfa(accessToken, password, code)`.
@@ -320,6 +348,7 @@ The tenant's settings and transport metadata returned by the API select the acti
 The API emits `transport.hostUrl` as an absolute origin (`scheme://host[:port]`), never a hostname-only value or URL path. The SDK parses and validates it when accepting response metadata, loading `sentinel_meta_*`, and receiving cross-tab updates. Invalid values are removed from saved metadata and all requests fall back to `apiUrl`.
 
 ### 7.1 Cookie Transport
+
 - Refresh token is stored in an `HttpOnly` cookie managed entirely by the browser.
 - Authenticated, refresh, and logout requests target the validated tenant host with `credentials: 'include'`.
 - Access token is kept purely in memory.
@@ -327,6 +356,7 @@ The API emits `transport.hostUrl` as an absolute origin (`scheme://host[:port]`)
 - Recommended when the frontend and auth backend share a top-level domain or custom domain.
 
 ### 7.2 Body Transport
+
 - Designed for SPAs that cannot rely on cross-site cookies.
 - Requests use `credentials: 'omit'` and send the refresh token explicitly in refresh and logout request bodies.
 - Refresh token is persisted via `StorageAdapter` (defaults to browser `localStorage`; unavailable storage operations fail safely and do not persist).
@@ -339,37 +369,41 @@ The API emits `transport.hostUrl` as an absolute origin (`scheme://host[:port]`)
 
 The SDK reconciles each response using `(mode, carrier, marker)`:
 
-| Mode | Carrier | Marker | SDK action |
-| --- | --- | --- | --- |
-| `body` | `body` | `body` | Persist the returned refresh token. |
-| `cookie` | `cookie` | `cookie` | Remove any stale body token. |
-| `cookie` | `body` | `body` | Persist the body token and attempt forward migration under the cross-tab lock. |
-| `cookie` | `both` | `body` | Persist the token, then confirm forward migration; switch marker only on success. |
-| `body` | `both` | `cookie` | Persist the token, then confirm reverse migration; retain cookie marker and host on failure. |
-| `body` | `body` | `cookie` | Persist the token, switch marker to body, and best-effort clear the old host cookie. |
-| `cookie` | `body` | `cookie` | Treat as an anomaly: persist the token and switch marker to body. |
-| `cookie` | `cookie` | `body` | Recovery row: remove the stale body token and switch marker to cookie. |
+| Mode     | Carrier  | Marker   | SDK action                                                                                   |
+| -------- | -------- | -------- | -------------------------------------------------------------------------------------------- |
+| `body`   | `body`   | `body`   | Persist the returned refresh token.                                                          |
+| `cookie` | `cookie` | `cookie` | Remove any stale body token.                                                                 |
+| `cookie` | `body`   | `body`   | Persist the body token and attempt forward migration under the cross-tab lock.               |
+| `cookie` | `both`   | `body`   | Persist the token, then confirm forward migration; switch marker only on success.            |
+| `body`   | `both`   | `cookie` | Persist the token, then confirm reverse migration; retain cookie marker and host on failure. |
+| `body`   | `body`   | `cookie` | Persist the token, switch marker to body, and best-effort clear the old host cookie.         |
+| `cookie` | `body`   | `cookie` | Treat as an anomaly: persist the token and switch marker to body.                            |
+| `cookie` | `cookie` | `body`   | Recovery row: remove the stale body token and switch marker to cookie.                       |
 
 Unknown combinations warn once and leave the current state unchanged.
 
 #### Storage Key Namespacing
+
 To avoid cross-tenant collisions on the same origin (e.g. `localhost`), storage keys are deterministically namespaced:
 `sentinel_rt_<sha16>`, where `<sha16>` is the first 16 hexadecimal characters of SHA-256(`apiUrl:apiKey`).
 
 #### Silent Session Restore (`sdk.ready`)
+
 The SDK constructor starts a silent restore when persisted session state indicates a refresh token or cookie session:
+
 - The property `sdk.ready: Promise<void>` resolves once silent restore succeeds (or fails).
 - If restore succeeds, the in-memory access token is populated and storage updated with the rotated refresh token.
 - A 401/403 clears local refresh state and dispatches `"session-expired"` and `"signed-out"`; network and 5xx failures preserve session state.
 
 #### Cross-Tab Coordination
+
 - **`navigator.locks`**: Serializes concurrent refresh calls across tabs under `sentinel_lock_<sha16>`.
 - **`BroadcastChannel`**: The winning tab broadcasts `REFRESH_SUCCESS` with the new access token across `sentinel_channel_<sha16>`. The winning tab has already persisted the rotated refresh token; receivers never write a refresh token from a late message.
 - **Cross-tab Logout**: When a tab calls `logout()`, a `SIGNED_OUT` message is broadcasted, clearing session state and dispatching `"signed-out"` across all open tabs.
 
 #### Migration and React API compatibility
+
 - A forward cookie migration runs in the background after login has persisted the body token; migration requests remain serialized under the cross-tab lock.
 - Reverse migration retains the old custom host while confirmation is pending, then clears the old host cookie after success.
 - `tokenTransport` was removed from `SentinelAuthConfig`, `<SentinelAuthProvider>`, and the `useSentinelAuth()` return value. Configure transport in tenant settings instead. Existing TypeScript consumers must remove the prop/property and use `getTransportState()` for inspection.
 - Switching tenant transport invalidates sessions from the prior mode; users must sign in again after a transport switch.
-

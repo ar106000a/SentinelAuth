@@ -1,6 +1,6 @@
-import { Context } from 'hono';
-import { getConnInfo } from '@hono/node-server/conninfo';
-import { env } from '../config/env';
+import { Context } from "hono";
+import { getConnInfo } from "@hono/node-server/conninfo";
+import { env } from "../config/env";
 
 /**
  * Return the validated client IP address.
@@ -37,13 +37,13 @@ export function clientIp(c: Context): string | null {
     }
   }
 
-  const raw = c.req.header('x-forwarded-for');
+  const raw = c.req.header("x-forwarded-for");
   if (!raw) {
     return null;
   }
 
   const chain = raw
-    .split(',')
+    .split(",")
     .map((s) => s.trim())
     .filter((s) => s.length > 0);
 

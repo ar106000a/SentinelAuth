@@ -1,6 +1,10 @@
 "use client";
 
-import { RequireAuth, SentinelAuthLogoutButton, useAuth } from "@sentinelauth/react";
+import {
+  RequireAuth,
+  SentinelAuthLogoutButton,
+  useAuth,
+} from "@sentinelauth/react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, type ReactNode } from "react";
@@ -16,7 +20,12 @@ const nav = [
 
 // The sidebar's sign-out button: a quieter variant of the brand theme.
 const quietButton = {
-  variables: { primaryColor: "#f5f5f4", primaryHoverColor: "#e7e5e4", buttonTextColor: "#1c1917", borderRadius: "8px" },
+  variables: {
+    primaryColor: "#f5f5f4",
+    primaryHoverColor: "#e7e5e4",
+    buttonTextColor: "#1c1917",
+    borderRadius: "8px",
+  },
 };
 
 /**
@@ -38,7 +47,11 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
     <RequireAuth
       fallback={<Restoring />}
       onUnauthenticated={() => {
-        const flash = signingOut.current ? "signed-out" : hadSession.current ? "expired" : null;
+        const flash = signingOut.current
+          ? "signed-out"
+          : hadSession.current
+            ? "expired"
+            : null;
         router.replace(flash ? `/login?flash=${flash}` : "/login");
       }}
     >
@@ -83,7 +96,13 @@ function Shell({
   }, [onMount]);
   if (!user) return null;
   const initials = user.email.slice(0, 2).toUpperCase();
-  const signOut = <SentinelAuthLogoutButton label="Sign out" appearance={quietButton} onSuccess={onSignOut} />;
+  const signOut = (
+    <SentinelAuthLogoutButton
+      label="Sign out"
+      appearance={quietButton}
+      onSuccess={onSignOut}
+    />
+  );
 
   return (
     <div className="min-h-screen lg:grid lg:grid-cols-[240px_1fr]">
@@ -93,13 +112,18 @@ function Shell({
         </div>
         <nav className="mt-8 flex gap-1 overflow-x-auto lg:flex-col">
           {nav.map((item) => {
-            const active = item.href === "/dashboard" ? pathname === item.href : pathname.startsWith(item.href);
+            const active =
+              item.href === "/dashboard"
+                ? pathname === item.href
+                : pathname.startsWith(item.href);
             return (
               <Link
                 key={item.href}
                 href={item.href}
                 className={`rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
-                  active ? "bg-brand-soft/70 text-brand-strong" : "text-stone-600 hover:bg-stone-100 hover:text-foreground"
+                  active
+                    ? "bg-brand-soft/70 text-brand-strong"
+                    : "text-stone-600 hover:bg-stone-100 hover:text-foreground"
                 }`}
               >
                 {item.label}
@@ -115,7 +139,9 @@ function Shell({
             </span>
             <div className="min-w-0">
               <p className="truncate text-sm font-medium">{user.email}</p>
-              <p className="text-xs text-muted">{user.isVerified ? "Verified email" : "Email not verified"}</p>
+              <p className="text-xs text-muted">
+                {user.isVerified ? "Verified email" : "Email not verified"}
+              </p>
             </div>
           </div>
           <div className="mt-4 px-2">{signOut}</div>

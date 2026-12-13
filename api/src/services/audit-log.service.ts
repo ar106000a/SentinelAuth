@@ -1,4 +1,14 @@
-import { and, desc, eq, gte, ilike, inArray, like, lte, sql } from "drizzle-orm";
+import {
+  and,
+  desc,
+  eq,
+  gte,
+  ilike,
+  inArray,
+  like,
+  lte,
+  sql,
+} from "drizzle-orm";
 import { riskLogs, users } from "../db/schema";
 import { adminDb } from "../db";
 
@@ -40,7 +50,8 @@ export async function getAuditLogs(
   tenantId: string,
   filters: AuditLogFilters
 ): Promise<AuditLogPage> {
-  const { eventType, fromDate, toDate, user, ip, minRisk, mfa, page, limit } = filters;
+  const { eventType, fromDate, toDate, user, ip, minRisk, mfa, page, limit } =
+    filters;
   const conditions = [eq(riskLogs.tenantId, tenantId)];
   if (eventType && eventType.length > 0) {
     conditions.push(inArray(riskLogs.eventType, eventType));
@@ -113,7 +124,10 @@ export async function getAuditEventTypes(
   tenantId: string
 ): Promise<{ eventType: string; count: number }[]> {
   return adminDb
-    .select({ eventType: riskLogs.eventType, count: sql<number>`count(*)::int` })
+    .select({
+      eventType: riskLogs.eventType,
+      count: sql<number>`count(*)::int`,
+    })
     .from(riskLogs)
     .where(eq(riskLogs.tenantId, tenantId))
     .groupBy(riskLogs.eventType)

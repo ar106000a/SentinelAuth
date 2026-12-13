@@ -14,7 +14,10 @@ export default function RegisterPage() {
       footer={
         <>
           Already have an account?{" "}
-          <Link href="/login" className="font-medium text-brand hover:underline">
+          <Link
+            href="/login"
+            className="font-medium text-brand hover:underline"
+          >
             Sign in
           </Link>
         </>
@@ -22,7 +25,9 @@ export default function RegisterPage() {
     >
       {/* Registration and the emailed one-time code are both handled by
           this single SentinelAuth component. */}
-      <SentinelAuthRegisterFlow onSuccess={() => router.push("/login?flash=registered")} />
+      <SentinelAuthRegisterFlow
+        onSuccess={() => router.push("/login?flash=registered")}
+      />
     </AuthShell>
   );
 }

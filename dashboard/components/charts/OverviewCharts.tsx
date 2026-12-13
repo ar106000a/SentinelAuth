@@ -59,8 +59,14 @@ export function ActivityChart({
     <div>
       <div className="mb-3 flex flex-wrap gap-4" aria-hidden="true">
         {ACTIVITY_SERIES.map((s) => (
-          <span key={s.key} className="text-caption inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-sm" style={{ background: s.color }} />
+          <span
+            key={s.key}
+            className="text-caption inline-flex items-center gap-1.5"
+          >
+            <span
+              className="h-2.5 w-2.5 rounded-sm"
+              style={{ background: s.color }}
+            />
             {s.label}
           </span>
         ))}
@@ -80,7 +86,9 @@ export function ActivityChart({
               fill={s.color}
               stroke="var(--color-surface)"
               strokeWidth={1}
-              radius={i === ACTIVITY_SERIES.length - 1 ? [4, 4, 0, 0] : undefined}
+              radius={
+                i === ACTIVITY_SERIES.length - 1 ? [4, 4, 0, 0] : undefined
+              }
               maxBarSize={28}
             />
           ))}
@@ -111,7 +119,9 @@ export function RiskBandsChart({
         <Tooltip
           {...tooltipProps}
           labelFormatter={(_, p) => {
-            const b = p?.[0]?.payload as { min: number; max: number } | undefined;
+            const b = p?.[0]?.payload as
+              | { min: number; max: number }
+              | undefined;
             return b ? `Risk ${b.min.toFixed(1)}–${b.max.toFixed(1)}` : "";
           }}
         />
@@ -126,7 +136,12 @@ export function RiskBandsChart({
             fontSize: 11,
           }}
         />
-        <Bar dataKey="count" name="Sign-ins" radius={[4, 4, 0, 0]} maxBarSize={36}>
+        <Bar
+          dataKey="count"
+          name="Sign-ins"
+          radius={[4, 4, 0, 0]}
+          maxBarSize={36}
+        >
           {rows.map((b) => (
             <Cell key={b.label} fill={riskColor(b.min + 0.05)} />
           ))}
@@ -143,14 +158,20 @@ export function HourlyChart({
   data: AnalyticsOverview["hourly"];
   height?: number;
 }) {
-  const rows = data.map((h) => ({ ...h, label: String(h.hour).padStart(2, "0") }));
+  const rows = data.map((h) => ({
+    ...h,
+    label: String(h.hour).padStart(2, "0"),
+  }));
   return (
     <ResponsiveContainer width="100%" height={height}>
       <BarChart data={rows} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
         <CartesianGrid {...chartGridProps} />
         <XAxis dataKey="label" {...chartAxisProps} interval={2} />
         <YAxis {...chartAxisProps} allowDecimals={false} width={32} />
-        <Tooltip {...tooltipProps} labelFormatter={(l) => `${l}:00–${l}:59 UTC`} />
+        <Tooltip
+          {...tooltipProps}
+          labelFormatter={(l) => `${l}:00–${l}:59 UTC`}
+        />
         <Bar
           dataKey="count"
           name="Sign-ins"
@@ -183,7 +204,9 @@ export function RankedBars({
       {visible.map((item) => (
         <li key={item.label}>
           <div className="flex justify-between gap-4 text-sm">
-            <span className="truncate text-[var(--color-text-primary)]">{item.label}</span>
+            <span className="truncate text-[var(--color-text-primary)]">
+              {item.label}
+            </span>
             <span className="text-data text-xs text-[var(--color-text-secondary)]">
               {item.count}
               {total ? ` · ${Math.round((item.count / total) * 100)}%` : ""}

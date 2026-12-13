@@ -1,7 +1,13 @@
 "use client";
 
 import { Fragment, useState, useEffect, useCallback } from "react";
-import { AlertTriangle, ChevronDown, ChevronRight, ScrollText, X } from "lucide-react";
+import {
+  AlertTriangle,
+  ChevronDown,
+  ChevronRight,
+  ScrollText,
+  X,
+} from "lucide-react";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -130,7 +136,9 @@ export function AuditLogTable() {
 
   useEffect(() => {
     fetchAuditEventTypes()
-      .then((res) => setCounts(new Map(res.types.map((t) => [t.eventType, t.count]))))
+      .then((res) =>
+        setCounts(new Map(res.types.map((t) => [t.eventType, t.count])))
+      )
       .catch(() => {});
   }, []);
 
@@ -235,10 +243,14 @@ export function AuditLogTable() {
           className={filterInputClass}
         />
         {active && (
-          <Button variant="ghost" size="sm" onClick={() => {
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => {
               setFilters(EMPTY_FILTERS);
               setPage(1);
-            }}>
+            }}
+          >
             <X className="h-4 w-4" /> Clear
           </Button>
         )}
@@ -259,7 +271,11 @@ export function AuditLogTable() {
             title="Couldn't load the risk log"
             description={error}
             action={
-              <Button variant="secondary" size="sm" onClick={() => load(effective, page)}>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => load(effective, page)}
+              >
                 Try again
               </Button>
             }
@@ -344,7 +360,9 @@ export function AuditLogTable() {
                       </TableCell>
                       <TableCell>{entry.mfaTriggered ? "Yes" : "No"}</TableCell>
                       <TableCell>
-                        {entry.userEmail ?? <span className="text-caption">—</span>}
+                        {entry.userEmail ?? (
+                          <span className="text-caption">—</span>
+                        )}
                       </TableCell>
                       <TableCell className="text-data text-xs">
                         {entry.ipAddress ?? "—"}
@@ -369,7 +387,9 @@ export function AuditLogTable() {
 
           <div className="flex items-center justify-between">
             <p className="text-caption">
-              {data.totalPages > 1 ? `Page ${data.page} of ${data.totalPages} · ` : ""}
+              {data.totalPages > 1
+                ? `Page ${data.page} of ${data.totalPages} · `
+                : ""}
               {data.total} event{data.total === 1 ? "" : "s"}
             </p>
             {data.totalPages > 1 && (
@@ -423,7 +443,8 @@ function formatValue(key: string, value: unknown): string {
   if (key === "is_new_device" || key === "velocity_anomaly") {
     return value === 1 || value === true ? "Yes" : "No";
   }
-  if (key === "mfa_reason" || key === "reason") return formatReason(String(value));
+  if (key === "mfa_reason" || key === "reason")
+    return formatReason(String(value));
   if (typeof value === "number") {
     return Number.isInteger(value) ? String(value) : value.toFixed(2);
   }
@@ -445,11 +466,15 @@ function EntryDetails({ entry }: { entry: AuditLogEntry }) {
   const extra = Object.keys(f).filter((k) => !shown.has(k));
   const rows: [string, string][] = [
     ...known.map(([k, l]) => [l, formatValue(k, f[k])] as [string, string]),
-    ...extra.map((k) => [formatEventType(k), formatValue(k, f[k])] as [string, string]),
+    ...extra.map(
+      (k) => [formatEventType(k), formatValue(k, f[k])] as [string, string]
+    ),
   ];
-  const userAgent = entry.userAgent ?? (typeof f.user_agent === "string" ? f.user_agent : null);
+  const userAgent =
+    entry.userAgent ?? (typeof f.user_agent === "string" ? f.user_agent : null);
   const fingerprint =
-    entry.fingerprint ?? (typeof f.fingerprint === "string" ? f.fingerprint : null);
+    entry.fingerprint ??
+    (typeof f.fingerprint === "string" ? f.fingerprint : null);
 
   return (
     <div className="space-y-3 py-2">
@@ -469,13 +494,17 @@ function EntryDetails({ entry }: { entry: AuditLogEntry }) {
         <div className="space-y-1 text-xs">
           {userAgent && (
             <p className="text-caption break-all">
-              <span className="text-[var(--color-text-secondary)]">User agent: </span>
+              <span className="text-[var(--color-text-secondary)]">
+                User agent:{" "}
+              </span>
               {userAgent}
             </p>
           )}
           {fingerprint && (
             <p className="text-caption break-all">
-              <span className="text-[var(--color-text-secondary)]">Device: </span>
+              <span className="text-[var(--color-text-secondary)]">
+                Device:{" "}
+              </span>
               {fingerprint}
             </p>
           )}

@@ -84,10 +84,8 @@ export class SentinelAuthLogoutElement extends HTMLElementBase {
     this.sdk = sdk;
   }
 
-  
-
   handleLogout = async () => {
-    const accessToken= this.sdk?.getAccessToken();
+    const accessToken = this.sdk?.getAccessToken();
     if (!this.sdk) {
       this.setFormError("SDK not connected! Start over.");
       return;

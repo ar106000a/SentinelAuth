@@ -52,7 +52,9 @@ describe("HttpClient", () => {
       .calls[0];
     const traceId = options.headers["X-Request-ID"];
     expect(traceId).toMatch(/^[0-9a-f-]{36}$/i);
-    const events = logSpy.mock.calls.map(([line]) => JSON.parse(line as string));
+    const events = logSpy.mock.calls.map(([line]) =>
+      JSON.parse(line as string)
+    );
     expect(events.map((event) => event.direction)).toEqual(["enter", "exit"]);
     expect(events.every((event) => event.traceId === traceId)).toBe(true);
     expect(logSpy.mock.calls.flat().join(" ")).not.toContain("test-secret-key");

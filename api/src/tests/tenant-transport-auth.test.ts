@@ -211,7 +211,9 @@ describe("Phase 2 — Per-tenant transport matrix, confirm, cookie-clear, logout
         body: JSON.stringify({ email: USER_EMAIL, password: USER_PASSWORD }),
       })
     );
-    let currentToken = ((await loginRes.json()) as { data: { refreshToken: string } }).data.refreshToken;
+    let currentToken = (
+      (await loginRes.json()) as { data: { refreshToken: string } }
+    ).data.refreshToken;
 
     // Row 1: body + body + any -> body, none
     const r1 = await app.fetch(
@@ -224,7 +226,10 @@ describe("Phase 2 — Per-tenant transport matrix, confirm, cookie-clear, logout
     expect(r1.status).toBe(200);
     expect(r1.headers.get("set-cookie")).toBeNull();
     const b1 = (await r1.json()) as {
-      data: { refreshToken?: string; transport: { carrier: string; migration: string } };
+      data: {
+        refreshToken?: string;
+        transport: { carrier: string; migration: string };
+      };
     };
     expect(b1.data.refreshToken).toBeTruthy();
     expect(b1.data.transport.carrier).toBe("body");
@@ -245,7 +250,10 @@ describe("Phase 2 — Per-tenant transport matrix, confirm, cookie-clear, logout
     expect(r3.status).toBe(200);
     expect(r3.headers.get("set-cookie")).toBeNull();
     const b3 = (await r3.json()) as {
-      data: { refreshToken?: string; transport: { carrier: string; migration: string } };
+      data: {
+        refreshToken?: string;
+        transport: { carrier: string; migration: string };
+      };
     };
     expect(b3.data.refreshToken).toBeTruthy();
     expect(b3.data.transport.carrier).toBe("body");
@@ -263,7 +271,10 @@ describe("Phase 2 — Per-tenant transport matrix, confirm, cookie-clear, logout
     expect(r2.status).toBe(200);
     const cookie2 = extractCookiePair(r2.headers.get("set-cookie"));
     const b2 = (await r2.json()) as {
-      data: { refreshToken?: string; transport: { carrier: string; migration: string } };
+      data: {
+        refreshToken?: string;
+        transport: { carrier: string; migration: string };
+      };
     };
     expect(b2.data.refreshToken).toBeTruthy();
     expect(b2.data.transport.carrier).toBe("both");
@@ -279,7 +290,10 @@ describe("Phase 2 — Per-tenant transport matrix, confirm, cookie-clear, logout
     );
     expect(r2Replay.status).toBe(200);
     const b2Replay = (await r2Replay.json()) as {
-      data: { refreshToken?: string; transport: { carrier: string; migration: string } };
+      data: {
+        refreshToken?: string;
+        transport: { carrier: string; migration: string };
+      };
     };
     expect(b2Replay.data.refreshToken).toBe(b2.data.refreshToken);
     expect(b2Replay.data.transport.carrier).toBe("both");
@@ -326,7 +340,10 @@ describe("Phase 2 — Per-tenant transport matrix, confirm, cookie-clear, logout
     expect(r4.status).toBe(200);
     const cookie4 = extractCookiePair(r4.headers.get("set-cookie"));
     const b4 = (await r4.json()) as {
-      data: { refreshToken?: string; transport: { carrier: string; migration: string } };
+      data: {
+        refreshToken?: string;
+        transport: { carrier: string; migration: string };
+      };
     };
     expect(b4.data.refreshToken).toBeUndefined();
     expect(b4.data.transport.carrier).toBe("cookie");
@@ -348,7 +365,10 @@ describe("Phase 2 — Per-tenant transport matrix, confirm, cookie-clear, logout
     expect(r6.status).toBe(200);
     expect(r6.headers.get("set-cookie")).toBeTruthy();
     const b6 = (await r6.json()) as {
-      data: { refreshToken?: string; transport: { carrier: string; migration: string } };
+      data: {
+        refreshToken?: string;
+        transport: { carrier: string; migration: string };
+      };
     };
     expect(b6.data.refreshToken).toBeTruthy();
     expect(b6.data.transport.carrier).toBe("both");
@@ -384,7 +404,11 @@ describe("Phase 2 — Per-tenant transport matrix, confirm, cookie-clear, logout
       })
     );
     expect(okCookie.status).toBe(200);
-    expect((await okCookie.json()) as { data: { transport: { migration: string; carrier: string } } }).toMatchObject({
+    expect(
+      (await okCookie.json()) as {
+        data: { transport: { migration: string; carrier: string } };
+      }
+    ).toMatchObject({
       data: { transport: { migration: "successful", carrier: "cookie" } },
     });
 
@@ -438,7 +462,9 @@ describe("Phase 2 — Per-tenant transport matrix, confirm, cookie-clear, logout
         body: JSON.stringify({ email: USER_EMAIL, password: USER_PASSWORD }),
       })
     );
-    const bodyToken = ((await bodyLogin.json()) as { data: { refreshToken: string } }).data.refreshToken;
+    const bodyToken = (
+      (await bodyLogin.json()) as { data: { refreshToken: string } }
+    ).data.refreshToken;
 
     const okBody = await app.fetch(
       new Request("http://localhost/api/auth/transport-confirm", {
@@ -529,7 +555,9 @@ describe("Phase 2 — Per-tenant transport matrix, confirm, cookie-clear, logout
         body: JSON.stringify({ email: USER_EMAIL, password: USER_PASSWORD }),
       })
     );
-    const token = ((await loginRes.json()) as { data: { refreshToken: string } }).data.refreshToken;
+    const token = (
+      (await loginRes.json()) as { data: { refreshToken: string } }
+    ).data.refreshToken;
 
     await updateTenantSettings(tenantId, { tokenTransport: "cookie" });
 
@@ -601,7 +629,10 @@ describe("Phase 2 — Per-tenant transport matrix, confirm, cookie-clear, logout
     expect(refreshRes.status).toBe(200);
     expect(refreshRes.headers.get("set-cookie")).toBeNull();
     const json = (await refreshRes.json()) as {
-      data: { refreshToken?: string; transport: { carrier: string; migration: string } };
+      data: {
+        refreshToken?: string;
+        transport: { carrier: string; migration: string };
+      };
     };
     expect(json.data.refreshToken).toBeTruthy();
     expect(json.data.transport.carrier).toBe("body");

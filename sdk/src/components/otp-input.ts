@@ -166,7 +166,7 @@ export class SentinelAuthOtpElement extends HTMLElementBase {
     }
   };
 
-    public readOtp(): string {
+  public readOtp(): string {
     const inputs = Array.from(
       this.shadowRoot?.querySelectorAll("input.digit") ?? []
     ) as HTMLInputElement[];

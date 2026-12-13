@@ -16,7 +16,7 @@ const DASHBOARD_PASSWORD = "SuperSecure!Password123";
 const USER_EMAIL = "analytics-user@example.com";
 const USER_PASSWORD = "SecureUser!123";
 
-let tenantId: string;        // API tenant — owns the user + their risk_logs
+let tenantId: string; // API tenant — owns the user + their risk_logs
 let tenantSecret: string;
 let sessionCookie: string;
 let dashboardTenantId: string; // Dashboard tenant — what the session cookie scopes to
@@ -53,7 +53,10 @@ async function createVerifiedUser(email: string, password: string) {
     .update(otpTokens)
     .set({ tokenHash: otpHash })
     .where(
-      and(eq(otpTokens.userId, user.id), eq(otpTokens.type, "email_verification"))
+      and(
+        eq(otpTokens.userId, user.id),
+        eq(otpTokens.type, "email_verification")
+      )
     );
 
   await app.fetch(
@@ -100,7 +103,10 @@ async function loginDashboard() {
     new Request("http://localhost/dashboard/login", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ adminEmail: TENANT_EMAIL, password: DASHBOARD_PASSWORD }),
+      body: JSON.stringify({
+        adminEmail: TENANT_EMAIL,
+        password: DASHBOARD_PASSWORD,
+      }),
     })
   );
   const cookie = res.headers.get("set-cookie")!;
@@ -112,7 +118,10 @@ async function loginDashboard() {
 beforeAll(async () => {
   // API tenant — seeded directly in DB with a known secret key
   // (used for /api/auth/* routes which require the raw secret key in the Bearer token)
-  const seeded = await seedTenant({ adminEmail: `api-${TENANT_EMAIL}`, isVerified: true });
+  const seeded = await seedTenant({
+    adminEmail: `api-${TENANT_EMAIL}`,
+    isVerified: true,
+  });
   tenantId = seeded.tenant.id;
   tenantSecret = seeded.rawSecret;
 
@@ -138,9 +147,21 @@ beforeAll(async () => {
   // Seed synthetic risk_log rows directly for the dashboard tenant so that
   // the login-volume "today's events" test has data scoped to the right tenant.
   await adminDb.insert(riskLogs).values([
-    { tenantId: dashboardTenantId, eventType: "login_success", mfaTriggered: false },
-    { tenantId: dashboardTenantId, eventType: "login_failed",  mfaTriggered: false },
-    { tenantId: dashboardTenantId, eventType: "mfa_triggered", mfaTriggered: true  },
+    {
+      tenantId: dashboardTenantId,
+      eventType: "login_success",
+      mfaTriggered: false,
+    },
+    {
+      tenantId: dashboardTenantId,
+      eventType: "login_failed",
+      mfaTriggered: false,
+    },
+    {
+      tenantId: dashboardTenantId,
+      eventType: "mfa_triggered",
+      mfaTriggered: true,
+    },
   ]);
 });
 

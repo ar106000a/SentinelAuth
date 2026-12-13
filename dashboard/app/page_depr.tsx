@@ -7,8 +7,8 @@ export default function Home() {
       <Card className="max-w-md p-8 text-center space-y-3">
         <h1 className="text-display-lg">SentinelAuth Dashboard</h1>
         <p className="text-body text-[var(--color-text-secondary)]">
-          Design tokens and primitives are in place. The app shell, auth flow, and real screens land over the
-          next few days.
+          Design tokens and primitives are in place. The app shell, auth flow,
+          and real screens land over the next few days.
         </p>
         <Link
           href="/design-system"

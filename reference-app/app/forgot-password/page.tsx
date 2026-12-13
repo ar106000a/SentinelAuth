@@ -17,7 +17,9 @@ export default function ForgotPasswordPage() {
         </Link>
       }
     >
-      <SentinelAuthPasswordResetFlow onSuccess={() => router.push("/login?flash=reset")} />
+      <SentinelAuthPasswordResetFlow
+        onSuccess={() => router.push("/login?flash=reset")}
+      />
     </AuthShell>
   );
 }

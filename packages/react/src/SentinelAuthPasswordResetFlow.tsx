@@ -11,7 +11,10 @@ export interface SentinelAuthPasswordResetFlowProps extends SentinelAuthElementP
 
 export function SentinelAuthPasswordResetFlow({
   onSuccess,
-  onError, className, style, appearance,
+  onError,
+  className,
+  style,
+  appearance,
 }: SentinelAuthPasswordResetFlowProps) {
   const { sdk } = useSentinelAuth();
   const registered = useRegisterComponents();
@@ -43,6 +46,11 @@ export function SentinelAuthPasswordResetFlow({
     return null;
   }
 
-  // @ts-expect-error custom element not in JSX.IntrinsicElements
-  return <sentinel-auth-password-reset-flow ref={elementRef} {...hostProps({ className, style, appearance })} />;
+  return (
+    // @ts-expect-error custom element not in JSX.IntrinsicElements
+    <sentinel-auth-password-reset-flow
+      ref={elementRef}
+      {...hostProps({ className, style, appearance })}
+    />
+  );
 }

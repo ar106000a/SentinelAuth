@@ -12,12 +12,12 @@
     "typecheck": {
       "dependsOn": ["^build"]
     },
-    "lint": { 
-      "dependsOn": ["^build"] 
+    "lint": {
+      "dependsOn": ["^build"]
     },
     "lint:fix": {
-       "cache": false 
-      },
+      "cache": false
+    },
     "test": {
       "dependsOn": ["^build"],
       "cache": false

@@ -504,7 +504,9 @@ describe("GET /internal/domain-allowed", () => {
 
   it("returns 404 for unknown or missing domains", async () => {
     env.EDGE_SHARED_SECRET = EDGE_SECRET;
-    expect((await ask("auth.nobody-owns-this.example.com", authed())).status).toBe(404);
+    expect(
+      (await ask("auth.nobody-owns-this.example.com", authed())).status
+    ).toBe(404);
     expect((await ask(null, authed())).status).toBe(404);
     expect((await ask("", authed())).status).toBe(404);
   });
@@ -512,7 +514,9 @@ describe("GET /internal/domain-allowed", () => {
   it("normalizes case and a trailing dot", async () => {
     const f = await seedDomainTenant({ status: "active" });
     env.EDGE_SHARED_SECRET = EDGE_SECRET;
-    expect((await ask(`${f.domain.toUpperCase()}.`, authed())).status).toBe(200);
+    expect((await ask(`${f.domain.toUpperCase()}.`, authed())).status).toBe(
+      200
+    );
   });
 
   it("is outside /api: no API key needed and no CORS headers", async () => {

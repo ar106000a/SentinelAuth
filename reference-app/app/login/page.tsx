@@ -7,9 +7,18 @@ import { useEffect } from "react";
 import { AuthShell, FormSkeleton, Notice } from "../components/AuthShell";
 import { useFlash } from "../lib/useFlash";
 
-const FLASH: Record<string, { tone: "success" | "warn" | "info"; text: string }> = {
-  registered: { tone: "success", text: "Email verified. Sign in to set up your workspace." },
-  reset: { tone: "success", text: "Password updated. Sign in with your new password." },
+const FLASH: Record<
+  string,
+  { tone: "success" | "warn" | "info"; text: string }
+> = {
+  registered: {
+    tone: "success",
+    text: "Email verified. Sign in to set up your workspace.",
+  },
+  reset: {
+    tone: "success",
+    text: "Password updated. Sign in with your new password.",
+  },
   expired: { tone: "warn", text: "Your session ended. Please sign in again." },
   "signed-out": { tone: "info", text: "You've been signed out." },
 };
@@ -34,7 +43,10 @@ export default function LoginPage() {
       footer={
         <>
           New to Ledgerline?{" "}
-          <Link href="/register" className="font-medium text-brand hover:underline">
+          <Link
+            href="/register"
+            className="font-medium text-brand hover:underline"
+          >
             Create a free account
           </Link>
         </>

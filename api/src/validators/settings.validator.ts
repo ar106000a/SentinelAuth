@@ -13,10 +13,14 @@ export const allowedOriginSchema = z.string().transform((val, ctx) => {
     const url = new URL(trimmed);
     const isLocalhost =
       url.hostname === "localhost" || url.hostname === "127.0.0.1";
-    if (url.protocol !== "https:" && !(url.protocol === "http:" && isLocalhost)) {
+    if (
+      url.protocol !== "https:" &&
+      !(url.protocol === "http:" && isLocalhost)
+    ) {
       ctx.addIssue({
         code: "custom",
-        message: "Origin must use https (http is only allowed for localhost and 127.0.0.1)",
+        message:
+          "Origin must use https (http is only allowed for localhost and 127.0.0.1)",
       });
       return z.NEVER;
     }

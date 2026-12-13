@@ -3,7 +3,9 @@ import { z } from "zod";
 // Event types are open-ended (new features add new ones), so they are
 // validated by shape rather than a fixed list; the dashboard asks
 // GET /dashboard/audit-logs/event-types for the ones a tenant actually has.
-const eventTypeSchema = z.string().regex(/^[a-z][a-z0-9_]{0,63}$/, "Invalid event type");
+const eventTypeSchema = z
+  .string()
+  .regex(/^[a-z][a-z0-9_]{0,63}$/, "Invalid event type");
 
 const booleanString = z
   .enum(["true", "false"])
@@ -15,7 +17,14 @@ export const auditLogQuerySchema = z.object({
   eventType: z
     .string()
     .optional()
-    .transform((v) => (v ? v.split(",").map((s) => s.trim()).filter(Boolean) : undefined))
+    .transform((v) =>
+      v
+        ? v
+            .split(",")
+            .map((s) => s.trim())
+            .filter(Boolean)
+        : undefined
+    )
     .pipe(z.array(eventTypeSchema).max(30).optional()),
   fromDate: z.iso
     .datetime()

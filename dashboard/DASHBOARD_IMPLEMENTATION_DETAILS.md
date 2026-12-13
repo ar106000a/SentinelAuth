@@ -22,6 +22,7 @@ credentials.
 ---
 
 ## 2. Route map
+
 /marketing landing page (marketing) group
 /login (marketing) group
 /register (marketing) group
@@ -36,7 +37,6 @@ credentials.
 /app/audit-logs Audit Log } session-gated by app/app/layout.tsx
 /app/settings Settings }
 /app/api-keys API Keys /
-
 
 The shell used to live at bare `/` — it moved to `/app` in Week B once the
 marketing page needed the root. If you're looking for the Overview page
