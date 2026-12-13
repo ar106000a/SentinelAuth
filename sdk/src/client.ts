@@ -1,5 +1,6 @@
 import type { SessionManager } from "./session-manager";
 import { traceFlowEvent } from "@sentinelauth/types";
+import { randomId } from "./utils/randomId";
 
 export interface StorageAdapter {
   getItem(key: string): string | null | Promise<string | null>;
@@ -57,8 +58,7 @@ export class HttpClient {
     isRetry: boolean,
     targetOverride?: RequestTarget
   ): Promise<TResponse> {
-    const traceId =
-      extraHeaders["X-Request-ID"] ?? globalThis.crypto.randomUUID();
+    const traceId = extraHeaders["X-Request-ID"] ?? randomId();
     const startedAt = Date.now();
     const target: RequestTarget = targetOverride ??
       this.sessionManager?.getRequestTarget?.() ?? {
