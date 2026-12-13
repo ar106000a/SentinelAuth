@@ -11,7 +11,7 @@ import {
   encryptPrivateKey,
   generateOtp,
 } from "../utils/crypto.js";
-import { generate } from "otplib";
+import { generate } from "./utils/totp.js";
 
 vi.mock("../services/email.service.js", () => ({
   sendOtpEmail: vi.fn().mockResolvedValue(undefined),

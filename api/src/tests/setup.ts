@@ -7,6 +7,16 @@ vi.mock("../services/hibp.service.js", () => ({
   isPasswordPwned: vi.fn().mockResolvedValue(false),
 }));
 
+// Never call the live AI risk engine from tests. Its score depends on the
+// wall-clock UTC hour versus the user's login-hour profile, so a run crossing
+// an hour boundary flips plain logins into mfaRequired. Use the fail-open
+// neutral score; files that test risk-based MFA override this mock.
+vi.mock("../services/risk.service.js", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("../services/risk.service.js")>();
+  return { ...actual, getRiskScore: vi.fn().mockResolvedValue(0.5) };
+});
+
 // Default to 1 proxy hop in test runs so that test requests using x-forwarded-for
 // resolve to the provided IP address.
 process.env.TRUSTED_PROXY_HOPS = "1";

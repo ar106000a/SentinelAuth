@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
-import { generate } from "otplib";
+import { generate } from "./utils/totp.js";
 import app from "../index.js";
 import { adminDb } from "../db/index.js";
 import { tenants, users, otpTokens, riskLogs } from "../db/schema/index.js";
