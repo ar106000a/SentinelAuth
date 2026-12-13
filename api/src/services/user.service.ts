@@ -64,6 +64,13 @@ export async function registerUser(
       .values({ tenantId, email, passwordHash, isVerified: false })
       .returning({ id: schema.users.id });
 
+    await tenantDb.insert(schema.riskLogs).values({
+      tenantId,
+      userId: user.id,
+      eventType: "user_registered",
+      mfaTriggered: false,
+    });
+
     const { rawOtp, otpHash } = generateOtp();
     const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
 
@@ -157,6 +164,13 @@ export async function verifyUserEmail(
       .where(
         and(eq(schema.users.tenantId, tenantId), eq(schema.users.id, user.id))
       );
+
+    await tenantDb.insert(schema.riskLogs).values({
+      tenantId,
+      userId: user.id,
+      eventType: "email_verified",
+      mfaTriggered: false,
+    });
   });
   return { message: "Email Verified Successfully, You may now log in." };
 }

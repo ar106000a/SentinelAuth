@@ -1,3 +1,4 @@
+import { defineCustomElement, HTMLElementBase } from "./platform.js";
 import { type SentinelAuth } from "../index";
 import { SentinelAuthOtpElement } from "./otp-input";
 import "./otp-input";
@@ -90,7 +91,7 @@ const template = `
 </div>
  `;
 
-export class SentinelAuthMfaDisableElement extends HTMLElement {
+export class SentinelAuthMfaDisableElement extends HTMLElementBase {
   private sdk: SentinelAuth | null = null;
   private otpEl: SentinelAuthOtpElement;
   private passwordField: HTMLInputElement;
@@ -125,13 +126,13 @@ export class SentinelAuthMfaDisableElement extends HTMLElement {
   
 
   handleSubmit = async () => {
-    const accessToken=this.sdk?.getAccessToken();
+    const accessToken = await this.sdk?.getValidAccessToken();
     if (!this.sdk) {
       this.setFormError("SDK not connected. Start over again!");
       return;
     }
     if (!accessToken) {
-      this.setFormError("SDK not initialized with access token!");
+      this.setFormError("Please sign in again to change two-factor settings.");
       return;
     }
     const password = this.passwordField.value;
@@ -168,7 +169,7 @@ export class SentinelAuthMfaDisableElement extends HTMLElement {
         err instanceof Error
           ? err.message
           : "Something went wrong!";
-          if (message === "Invalid password!") {
+          if (message.toLowerCase() === "invalid password!") {
             this.errorEl.textContent = message;
             this.passwordField.classList.add("invalid");
           }else{
@@ -197,7 +198,7 @@ export class SentinelAuthMfaDisableElement extends HTMLElement {
     this.errorEl.textContent = error;
   }
 }
-customElements.define(
+defineCustomElement(
   "sentinel-auth-mfa-disable",
   SentinelAuthMfaDisableElement
 );

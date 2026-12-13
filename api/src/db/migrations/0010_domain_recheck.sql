@@ -1,0 +1,1 @@
+ALTER TABLE "tenants" ADD COLUMN "domain_check_failures" integer DEFAULT 0 NOT NULL;

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, waitFor } from "@testing-library/react";
+import { act, render, waitFor } from "@testing-library/react";
 import { SentinelAuthProvider } from "./SentinelAuthProvider.js";
 import { SentinelAuthLoginFlow } from "./SentinelAuthLoginFlow.js";
 import { SentinelAuthFlowElement } from "@sentinelauth/sdk/components";
@@ -8,7 +8,7 @@ import { SentinelAuthFlowElement } from "@sentinelauth/sdk/components";
 // wrapper's behavior, not re-testing sentinel-auth-flow's own internal
 // logic, which already has its own full jsdom suite in the sdk package.
 vi.mock("@sentinelauth/sdk", () => {
-  const mockInstance = { login: vi.fn(), getAccessToken: vi.fn() };
+  const mockInstance = { ready: Promise.resolve(), getUser: vi.fn(() => null), getValidAccessToken: vi.fn(), onAuthChange: vi.fn(() => () => {}),  login: vi.fn(), getAccessToken: vi.fn() };
   return { SentinelAuth: vi.fn().mockImplementation(() => mockInstance) };
 });
 
@@ -91,6 +91,8 @@ describe("SentinelAuthLoginFlow", () => {
       el = container.querySelector("sentinel-auth-flow");
       expect(el).toBeTruthy();
     });
+    // Let the wrapper's effect attach its listeners before dispatching.
+    await act(async () => {});
 
     el!.dispatchEvent(
       new CustomEvent("sentinel-auth-complete", {
@@ -112,6 +114,8 @@ describe("SentinelAuthLoginFlow", () => {
       el = container.querySelector("sentinel-auth-flow");
       expect(el).toBeTruthy();
     });
+    // Let the wrapper's effect attach its listeners before dispatching.
+    await act(async () => {});
 
     expect(() => {
       el!.dispatchEvent(
@@ -133,6 +137,8 @@ describe("SentinelAuthLoginFlow", () => {
       el = container.querySelector("sentinel-auth-flow");
       expect(el).toBeTruthy();
     });
+    // Let the wrapper's effect attach its listeners before dispatching.
+    await act(async () => {});
 
     unmount();
 

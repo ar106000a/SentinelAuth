@@ -1,8 +1,22 @@
 import type { SessionManager } from "./session-manager";
+import { traceFlowEvent } from "@sentinelauth/types";
+import { randomId } from "./utils/randomId";
+
+export interface StorageAdapter {
+  getItem(key: string): string | null | Promise<string | null>;
+  setItem(key: string, value: string): void | Promise<void>;
+  removeItem(key: string): void | Promise<void>;
+}
 
 export interface SentinelAuthConfig {
   apiUrl: string;
   apiKey: string; // the tenant's secretKey — used as Bearer token
+  storage?: StorageAdapter;
+}
+
+export interface RequestTarget {
+  baseUrl: string;
+  credentials: RequestCredentials;
 }
 
 export class SentinelAuthError extends Error {
@@ -26,6 +40,10 @@ export class HttpClient {
     this.apiKey = config.apiKey;
   }
 
+  getApiUrl(): string {
+    return this.baseUrl;
+  }
+
   /** Wired up by SentinelAuth once both instances exist -- same
    * deferred-wiring convention as every component's setSdk(). */
   attachSessionManager(sessionmanager: SessionManager) {
@@ -37,43 +55,106 @@ export class HttpClient {
     path: string,
     body: unknown,
     extraHeaders: Record<string, string>,
-    isRetry: boolean
+    isRetry: boolean,
+    targetOverride?: RequestTarget
   ): Promise<TResponse> {
-    const res = await fetch(`${this.baseUrl}${path}`, {
-      method,
-      credentials: "include",
-      headers: {
-        ...(method === "POST" ? { "content-type": "application/json" } : {}),
-        ...extraHeaders,
-        Authorization: `Bearer ${this.apiKey}`,
-      },
-      ...(method === "POST" ? { body: JSON.stringify(body) } : {}),
+    const traceId = extraHeaders["X-Request-ID"] ?? randomId();
+    const startedAt = Date.now();
+    const target: RequestTarget = targetOverride ??
+      this.sessionManager?.getRequestTarget?.() ?? {
+        baseUrl: this.baseUrl,
+        credentials: "omit",
+      };
+
+    traceFlowEvent({
+      traceId,
+      workspace: "sdk",
+      file: "sdk/src/client.ts",
+      fnOrRoute: `HttpClient.${method} ${path}`,
+      direction: "enter",
+      durationMs: 0,
+      metadata: { method },
     });
+    let res: Response;
+    try {
+      res = await fetch(`${target.baseUrl}${path}`, {
+        method,
+        credentials: target.credentials,
+        headers: {
+          ...(method === "POST" ? { "content-type": "application/json" } : {}),
+          ...extraHeaders,
+          "X-Request-ID": traceId,
+          Authorization: `Bearer ${this.apiKey}`,
+        },
+        ...(method === "POST" ? { body: JSON.stringify(body) } : {}),
+      });
+    } catch (error) {
+      traceFlowEvent({
+        traceId,
+        workspace: "sdk",
+        file: "sdk/src/client.ts",
+        fnOrRoute: `HttpClient.${method} ${path}`,
+        direction: "error",
+        durationMs: Date.now() - startedAt,
+        metadata: {
+          method,
+          errorType: error instanceof Error ? error.name : "UnknownError",
+        },
+      });
+      throw error;
+    }
     const parsed = await res.json();
 
     if (res.ok && parsed.success !== false) {
+      traceFlowEvent({
+        traceId,
+        workspace: "sdk",
+        file: "sdk/src/client.ts",
+        fnOrRoute: `HttpClient.${method} ${path}`,
+        direction: "exit",
+        durationMs: Date.now() - startedAt,
+        metadata: { method, status: res.status },
+      });
       return parsed.data as TResponse;
     }
 
+    traceFlowEvent({
+      traceId,
+      workspace: "sdk",
+      file: "sdk/src/client.ts",
+      fnOrRoute: `HttpClient.${method} ${path}`,
+      direction: "error",
+      durationMs: Date.now() - startedAt,
+      metadata: {
+        method,
+        status: res.status,
+        errorCode: parsed.error?.code,
+      },
+    });
+
     // Only ever attempt a refresh-and-retry for requests that carried
-    // an authenticated user's token in the first place. login/register/
-    // forgot-password calls never send X-User-Token, and must never
-    // trigger this path -- a 401 there means "wrong credentials," not
-    // "session expired."
+    // an authenticated user's token in the first place.
     const isUserAuthenticated = "X-User-Token" in extraHeaders;
     const is401 = res.status === 401;
 
     if (isUserAuthenticated && is401 && !isRetry && this.sessionManager) {
       try {
         const newToken = await this.sessionManager.refreshIfNeeded();
-        const retriedHeaders = { ...extraHeaders, "X-User-Token": newToken };
-        // Exactly one retry -- isRetry=true this time, so a 401 on the
-        // retried request itself falls straight through below rather
-        // than looping.
-        return this.request<TResponse>(method, path, body, retriedHeaders, true);
+        const retriedHeaders = {
+          ...extraHeaders,
+          "X-User-Token": newToken,
+          "X-Request-ID": traceId,
+        };
+        return this.request<TResponse>(
+          method,
+          path,
+          body,
+          retriedHeaders,
+          true,
+          targetOverride
+        );
       } catch {
-        // Refresh failed -- fall through and surface the ORIGINAL 401,
-        // not a confusing "refresh also failed" error at this call site.
+        // Refresh failed -- fall through and surface the ORIGINAL 401
       }
     }
 
@@ -91,6 +172,23 @@ export class HttpClient {
   ): Promise<TResponse> {
     return this.request<TResponse>("POST", path, body, extraHeaders, false);
   }
+
+  async postWithTarget<TResponse>(
+    target: RequestTarget,
+    path: string,
+    body: unknown,
+    extraHeaders: Record<string, string> = {}
+  ): Promise<TResponse> {
+    return this.request<TResponse>(
+      "POST",
+      path,
+      body,
+      extraHeaders,
+      false,
+      target
+    );
+  }
+
   async get<TResponse>(
     path: string,
     extraHeaders: Record<string, string> = {}

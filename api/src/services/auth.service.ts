@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, count, eq, gte } from "drizzle-orm";
 import { adminDb } from "../db";
 import { tenants } from "../db/schema";
 import {
@@ -10,16 +10,15 @@ import { withTenant } from "../db/with-tenant";
 import { PoolClient } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import * as schema from "../db/schema/index";
-import { sha256, verifyPassword } from "../utils/crypto";
-import {
-  hashToken,
-  signJwt,
-  signRefreshToken,
-  verifyRefreshToken,
-} from "../utils/jwt";
+import { generateOtp, sha256, verifyPassword } from "../utils/crypto";
+import { hashToken, signJwt, verifyRefreshToken } from "../utils/jwt";
 import { env } from "../config/env";
-import { randomBytes } from "crypto";
-import { assembleFeatureVector, getRiskScore } from "./risk.service";
+import { randomBytes, randomUUID } from "crypto";
+import {
+  assembleFeatureVector,
+  getRiskScore,
+  type RiskScoreOutcome,
+} from "./risk.service";
 import { sendOtpEmail } from "./email.service";
 import {
   clearVelocityFlag,
@@ -27,8 +26,15 @@ import {
   recordLoginAttempt,
 } from "../lib/velocity-anomaly";
 import { lookupIp } from "../lib/geoip";
+import { computeHourFamiliarity } from "../lib/hour-familiarity";
 import { computeGeoVelocity, isImpossibleTravel } from "../lib/geo-velocity";
 import { checkAndRecordDeviceFingerprint } from "./device-fingerprint.service.js";
+import {
+  issueInitialRefreshToken,
+  rotateRefreshToken,
+  verifyTransportConfirmToken,
+  type ConfirmTokenCheckResult,
+} from "./refresh-issuance.service";
 
 export interface LoginInput {
   tenantId: string;
@@ -37,12 +43,16 @@ export interface LoginInput {
   ipAddress?: string | null;
   fingerprint?: string | null;
   userAgent?: string | null;
+  traceId?: string;
 }
 export interface LoginOutput {
   accessToken?: string;
   refreshToken?: string;
+  cookieMaxAgeSeconds?: number;
   mfaRequired: boolean;
   sessionChallenge?: string;
+  /** How the MFA code reaches the user: an authenticator app, or an emailed one-time code. */
+  mfaMethod?: "totp" | "email";
   userId: string;
 }
 
@@ -62,13 +72,22 @@ function decideMfa(args: {
 }
 
 export async function loginUser(input: LoginInput): Promise<LoginOutput> {
-  const { tenantId, email, password, ipAddress, userAgent, fingerprint } =
-    input;
+  const {
+    tenantId,
+    email,
+    password,
+    ipAddress,
+    userAgent,
+    fingerprint,
+    traceId,
+  } = input;
 
   let mfaRequired = false;
   let sessionChallengeOut: string | undefined;
+  let mfaMethodOut: "totp" | "email" | undefined;
   let accessToken: string | undefined;
   let refreshToken: string | undefined;
+  let cookieMaxAgeSeconds: number | undefined;
   let userId: string;
 
   //checking if the tenant exists or not
@@ -97,9 +116,21 @@ export async function loginUser(input: LoginInput): Promise<LoginOutput> {
       .limit(1);
 
     if (!user) {
+      await logFailedLogin(tenantId, undefined, {
+        ipAddress: ipAddress ?? null,
+        userAgent: userAgent ?? null,
+        fingerprint: fingerprint ?? null,
+        reason: "unknown_email",
+      });
       throw new AuthenticationError("Invalid Email or password.");
     }
     if (!user.isVerified) {
+      await logFailedLogin(tenantId, user.id, {
+        ipAddress: ipAddress ?? null,
+        userAgent: userAgent ?? null,
+        fingerprint: fingerprint ?? null,
+        reason: "email_not_verified",
+      });
       throw new ForbiddenError(
         "Email not verified. Check your inbox for a verification code."
       );
@@ -109,7 +140,8 @@ export async function loginUser(input: LoginInput): Promise<LoginOutput> {
       await logFailedLogin(tenantId, user.id, {
         ipAddress: ipAddress ?? null,
         userAgent: userAgent ?? null,
-        mfaTriggered: false,
+        fingerprint: fingerprint ?? null,
+        reason: "wrong_password",
       });
       throw new AuthenticationError("Invalid email or password.");
     }
@@ -192,25 +224,53 @@ export async function loginUser(input: LoginInput): Promise<LoginOutput> {
       });
     }
 
-    const loginHour = new Date().getUTCHours();
+    // Failed passwords on this account in the last hour (brute force /
+    // spraying that just succeeded). Counted before this attempt is logged.
+    const [{ failedRecent }] = await tenantDb
+      .select({ failedRecent: count() })
+      .from(schema.riskLogs)
+      .where(
+        and(
+          eq(schema.riskLogs.userId, user.id),
+          eq(schema.riskLogs.eventType, "login_failed"),
+          gte(schema.riskLogs.createdAt, new Date(Date.now() - 60 * 60 * 1000))
+        )
+      );
+
+    const now = new Date();
+    const loginHour = now.getUTCHours();
     const featureVector = assembleFeatureVector({
       ipAddress: ipAddress ?? "",
       userAgent: userAgent ?? "",
       fingerprint: fingerprint ?? null,
       loginHour,
-      hourFrequencyScore: computeHourFrequencyScore(
+      hourFrequencyScore: computeHourFamiliarity(
         user.loginHourProfile as number[] | null,
         loginHour
       ),
-      geoLat: user.lastLoginLat ? parseFloat(user.lastLoginLat) : null,
-      geoLng: user.lastLoginLng ? parseFloat(user.lastLoginLng) : null,
+      // Where this login comes from (the model uses it as "GeoIP resolved").
+      geoLat: currentLocation?.lat ?? null,
+      geoLng: currentLocation?.lng ?? null,
       geoVelocityKmh: geoVelocityKmh,
       isNewDevice,
       velocityAnomaly: hasVelocityAnomaly,
+      recentFailedAttempts: Number(failedRecent),
+      daysSinceLastLogin: previousLoginAt
+        ? Math.max(0, (now.getTime() - new Date(previousLoginAt).getTime()) / 86_400_000)
+        : null,
     });
 
     const failOpen = (tenant.settings?.failOpen as boolean) ?? true;
-    const riskScore = await getRiskScore(featureVector, failOpen);
+    // Recorded with every scored event so the dashboard can tell a real
+    // model score from the fallback used while the AI engine is down.
+    let scoreOutcome: RiskScoreOutcome = { source: "model", modelVersion: null };
+    const riskScore = await getRiskScore(featureVector, failOpen, traceId, (o) => {
+      scoreOutcome = o;
+    });
+    const scoreMeta = {
+      score_source: scoreOutcome.source,
+      model_version: scoreOutcome.modelVersion,
+    };
     const riskThreshold = (tenant.settings?.riskThreshold as number) ?? 0.7;
 
     const mfaDecision = decideMfa({
@@ -235,8 +295,7 @@ export async function loginUser(input: LoginInput): Promise<LoginOutput> {
       });
 
       if (!user.mfaEnabled || !user.mfaSecret) {
-        const rawOtp = Math.floor(100000 + Math.random() * 900000).toString();
-        const otpHash = sha256(rawOtp);
+        const { rawOtp, otpHash } = generateOtp();
         const otpExpiresAt = new Date(Date.now() + 10 * 60 * 1000);
 
         await tenantDb.insert(schema.otpTokens).values({
@@ -257,25 +316,32 @@ export async function loginUser(input: LoginInput): Promise<LoginOutput> {
         riskScore,
         mfaTriggered: true,
         ipAddress: ipAddress ?? null,
+        userAgent: userAgent ?? null,
+        fingerprint: fingerprint ?? null,
         features: {
           ...featureVector,
+          ...scoreMeta,
           mfa_reason: mfaDecision.reason,
+          risk_threshold: riskThreshold,
         } as unknown as Record<string, number>,
       });
 
       mfaRequired = true;
       sessionChallengeOut = sessionChallenge;
+      mfaMethodOut = user.mfaEnabled && user.mfaSecret ? "totp" : "email";
       userId = user.id;
 
       return;
     }
 
+    const sessionId = randomUUID();
     accessToken = signJwt(
       {
         sub: user.id,
         tenantId,
         email: user.email,
         isVerified: user.isVerified,
+        sessionId,
       },
       tenant.privateKeyEncrypted
     );
@@ -286,6 +352,7 @@ export async function loginUser(input: LoginInput): Promise<LoginOutput> {
     const [session] = await tenantDb
       .insert(schema.sessions)
       .values({
+        id: sessionId,
         tenantId,
         userId: user.id,
         tokenHash,
@@ -294,11 +361,14 @@ export async function loginUser(input: LoginInput): Promise<LoginOutput> {
       })
       .returning({ id: schema.sessions.id });
 
-    refreshToken = signRefreshToken({
-      sub: user.id,
+    const issued = await issueInitialRefreshToken({
+      client,
       tenantId,
+      userId: user.id,
       sessionId: session.id,
     });
+    refreshToken = issued.refreshToken;
+    cookieMaxAgeSeconds = issued.cookieMaxAgeSeconds;
 
     //Update Login Hour Profile
     const currentProfile =
@@ -312,11 +382,16 @@ export async function loginUser(input: LoginInput): Promise<LoginOutput> {
       tenantId,
       userId: user.id,
       eventType: "login_success",
-      riskScore: null, // Phase 3 will populate this
-      mfaTriggered: false, // Phase 3 will set this dynamically
+      riskScore, // was null
+      mfaTriggered: false,
       ipAddress: ipAddress ?? null,
-      userAgent: null, // Phase 3 will wire this in
-      fingerprint: null, // Phase 3 will wire this in
+      userAgent: userAgent ?? null, // was null
+      fingerprint: fingerprint ?? null, // was null
+      features: {
+        ...featureVector,
+        ...scoreMeta,
+        risk_threshold: riskThreshold,
+      } as unknown as Record<string, unknown>,
     });
 
     await tenantDb
@@ -337,8 +412,10 @@ export async function loginUser(input: LoginInput): Promise<LoginOutput> {
   return {
     accessToken: accessToken,
     refreshToken: refreshToken,
+    cookieMaxAgeSeconds,
     mfaRequired,
     sessionChallenge: sessionChallengeOut,
+    mfaMethod: mfaMethodOut,
     userId: userId!,
   };
 }
@@ -359,16 +436,52 @@ function parseExpiry(expiry: string): number {
   }
 }
 
+export interface LogoutRequestMeta {
+  ipAddress?: string | null;
+  userAgent?: string | null;
+}
+
 export async function logoutUser(
   tenantId: string,
   userId: string,
-  token: string
+  token: string,
+  refreshToken?: string,
+  meta: LogoutRequestMeta = {}
 ): Promise<void> {
   const tokenHash = hashToken(token);
 
   await withTenant(tenantId, async (client: PoolClient) => {
     const tenantDb = drizzle(client, { schema });
 
+    await tenantDb.insert(schema.riskLogs).values({
+      tenantId,
+      userId,
+      eventType: "logout",
+      mfaTriggered: false,
+      ipAddress: meta.ipAddress ?? null,
+      userAgent: meta.userAgent ?? null,
+    });
+
+    if (refreshToken) {
+      // Revoke by refresh-token family (session), which allows
+      // logout even after the access token has expired.
+      const refreshHash = hashToken(refreshToken);
+      const historyRows = await client.query<{ session_id: string }>(
+        `SELECT session_id FROM refresh_token_history WHERE tenant_id = $1 AND token_hash = $2 LIMIT 1`,
+        [tenantId, refreshHash]
+      );
+      if (historyRows.rows.length > 0) {
+        const sessionId = historyRows.rows[0].session_id;
+        await client.query(
+          `UPDATE sessions SET is_revoked = true WHERE id = $1 AND tenant_id = $2 AND user_id = $3`,
+          [sessionId, tenantId, userId]
+        );
+        return;
+      }
+      // Fall through to access-token-based revocation if refresh not found.
+    }
+
+    // Access-token fallback: revoke by access token hash.
     await tenantDb
       .update(schema.sessions)
       .set({ isRevoked: true })
@@ -384,15 +497,27 @@ export async function logoutUser(
 export interface RefreshOutput {
   accessToken: string;
   refreshToken: string;
+  cookieMaxAgeSeconds: number;
 }
 
 export async function refreshAccessToken(
   tenantId: string,
   refreshToken: string
 ): Promise<RefreshOutput> {
-  const payload = verifyRefreshToken(refreshToken);
+  let payload: ReturnType<typeof verifyRefreshToken>;
+  try {
+    payload = verifyRefreshToken(refreshToken);
+  } catch {
+    throw new AuthenticationError(
+      "Invalid or expired refresh token",
+      "REFRESH_TOKEN_INVALID"
+    );
+  }
   if (payload.tenantId !== tenantId) {
-    throw new AuthenticationError("Token tenant mismatch");
+    throw new AuthenticationError(
+      "Token tenant mismatch",
+      "REFRESH_TOKEN_INVALID"
+    );
   }
 
   const [tenant] = await adminDb
@@ -404,46 +529,36 @@ export async function refreshAccessToken(
   if (!tenant?.privateKeyEncrypted) {
     throw new AuthenticationError("Tenant configuration error");
   }
-  let accessToken: string;
+
+  let accessToken!: string;
+  let newRefreshToken!: string;
+  let cookieMaxAgeSeconds!: number;
+
   await withTenant(tenantId, async (client: PoolClient) => {
+    const rotated = await rotateRefreshToken({
+      client,
+      tenantId,
+      refreshToken,
+    });
+
     const tenantDb = drizzle(client, { schema });
-
-    const [session] = await tenantDb
-      .select()
-      .from(schema.sessions)
-      .where(
-        and(
-          eq(schema.sessions.tenantId, tenantId),
-          eq(schema.sessions.userId, payload.sub),
-          eq(schema.sessions.id, payload.sessionId)
-        )
-      )
-      .limit(1);
-
-    if (!session || session.isRevoked) {
-      throw new AuthenticationError("Session is invalid or has been revoked");
-    }
-
     const [user] = await tenantDb
       .select()
       .from(schema.users)
       .where(
         and(
-          eq(schema.users.id, payload.sub),
+          eq(schema.users.id, rotated.accessTokenSub),
           eq(schema.users.tenantId, tenantId)
         )
       )
       .limit(1);
 
     if (!user) {
-      throw new AuthenticationError("User not found");
+      throw new AuthenticationError("User not found", "REFRESH_TOKEN_INVALID");
     }
 
-    refreshToken = signRefreshToken({
-      sub: user.id,
-      tenantId,
-      sessionId: session.id,
-    });
+    newRefreshToken = rotated.newRefreshToken;
+    cookieMaxAgeSeconds = rotated.cookieMaxAgeSeconds;
 
     accessToken = signJwt(
       {
@@ -451,6 +566,7 @@ export async function refreshAccessToken(
         tenantId: user.tenantId,
         email: user.email,
         isVerified: user.isVerified,
+        sessionId: rotated.sessionId,
       },
       tenant.privateKeyEncrypted
     );
@@ -459,29 +575,47 @@ export async function refreshAccessToken(
     const newExpiresAt = new Date(
       Date.now() + parseExpiry(env.JWT_ACCESS_EXPIRY)
     );
-
-    await tenantDb
-      .update(schema.sessions)
-      .set({
-        tokenHash: newTokenHash,
-        expiresAt: newExpiresAt,
-      })
-      .where(
-        and(
-          eq(schema.sessions.id, session.id),
-          eq(schema.sessions.tenantId, tenantId)
-        )
-      );
-    // console.log("✅ Updated tokenHash to:", newTokenHash);
-    // console.log("✅ For sessionId:", session.id);
+    await client.query(
+      `UPDATE sessions SET token_hash = $1, expires_at = $2 WHERE id = $3 AND tenant_id = $4`,
+      [newTokenHash, newExpiresAt, rotated.sessionId, tenantId]
+    );
   });
-  return { accessToken: accessToken!, refreshToken: refreshToken };
+
+  return {
+    accessToken,
+    refreshToken: newRefreshToken,
+    cookieMaxAgeSeconds,
+  };
+}
+
+/**
+ * Read-only verification for POST /api/auth/transport-confirm (Section 7.3).
+ */
+export async function confirmRefreshToken(
+  tenantId: string,
+  refreshToken: string
+): Promise<ConfirmTokenCheckResult> {
+  let payload: ReturnType<typeof verifyRefreshToken>;
+  try {
+    payload = verifyRefreshToken(refreshToken);
+  } catch {
+    return { ok: false, reason: "invalid_token" };
+  }
+  if (payload.tenantId !== tenantId) {
+    return { ok: false, reason: "invalid_token" };
+  }
+
+  return withTenant(tenantId, async (client: PoolClient) =>
+    verifyTransportConfirmToken({ client, tenantId, refreshToken })
+  );
 }
 
 export interface LogFailedLoginOptions {
   ipAddress?: string | null;
   userAgent?: string | null;
+  fingerprint?: string | null;
   mfaTriggered?: boolean;
+  reason?: "unknown_email" | "email_not_verified" | "wrong_password";
 }
 
 export async function logFailedLogin(
@@ -489,7 +623,13 @@ export async function logFailedLogin(
   userId?: string,
   options: LogFailedLoginOptions = {}
 ): Promise<void> {
-  const { ipAddress = null, userAgent = null, mfaTriggered = false } = options;
+  const {
+    ipAddress = null,
+    userAgent = null,
+    fingerprint = null,
+    mfaTriggered = false,
+    reason,
+  } = options;
   await adminDb.insert(schema.riskLogs).values({
     tenantId,
     userId: userId ?? null,
@@ -498,18 +638,7 @@ export async function logFailedLogin(
     mfaTriggered,
     ipAddress,
     userAgent,
+    fingerprint,
+    features: reason ? ({ reason } as unknown as Record<string, unknown>) : null,
   });
-}
-function computeHourFrequencyScore(
-  profile: number[] | null,
-  currentHour: number
-): number {
-  // Cold start — no login history yet
-  if (!profile || profile.length !== 24) return 0.5;
-
-  const total = profile.reduce((sum, count) => sum + count, 0);
-  if (total === 0) return 0.5;
-
-  // Frequency of logins at this hour as a fraction of all logins
-  return profile[currentHour] / total;
 }

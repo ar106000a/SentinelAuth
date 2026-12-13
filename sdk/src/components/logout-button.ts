@@ -1,3 +1,4 @@
+import { defineCustomElement, HTMLElementBase } from "./platform.js";
 import { type SentinelAuth } from "../index.js";
 
 const template = /*html*/ `
@@ -42,7 +43,7 @@ const template = /*html*/ `
 
 
 `;
-export class SentinelAuthLogoutElement extends HTMLElement {
+export class SentinelAuthLogoutElement extends HTMLElementBase {
   private sdk: SentinelAuth | null = null;
   private logoutBtn: HTMLButtonElement;
   private errorElem: HTMLElement;
@@ -60,6 +61,25 @@ export class SentinelAuthLogoutElement extends HTMLElement {
       this.handleLogout as EventListener
     );
   }
+  static get observedAttributes() {
+    return ["label"];
+  }
+
+  /** Button text, as the `label` attribute or property. Defaults to "Logout". */
+  get label(): string {
+    return this.getAttribute("label") || "Logout";
+  }
+
+  set label(value: string | null | undefined) {
+    // React 19 assigns props to custom elements as properties.
+    if (value) this.setAttribute("label", value);
+    else this.removeAttribute("label");
+  }
+
+  attributeChangedCallback() {
+    if (!this.logoutBtn.disabled) this.logoutBtn.textContent = this.label;
+  }
+
   setSdk(sdk: SentinelAuth) {
     this.sdk = sdk;
   }
@@ -73,12 +93,12 @@ export class SentinelAuthLogoutElement extends HTMLElement {
       return;
     }
     if (!accessToken) {
-      this.setFormError("Access Token not initialized!");
+      this.setFormError("You're already signed out.");
       return;
     }
 
     this.logoutBtn.disabled = true;
-    this.logoutBtn.textContent = "Logging out...";
+    this.logoutBtn.textContent = "Signing out…";
 
     try {
       const result = await this.sdk.logout(accessToken);
@@ -101,7 +121,7 @@ export class SentinelAuthLogoutElement extends HTMLElement {
         })
       );
     } finally {
-      this.logoutBtn.textContent = "Logout";
+      this.logoutBtn.textContent = this.label;
       this.logoutBtn.disabled = false;
     }
   };
@@ -110,9 +130,9 @@ export class SentinelAuthLogoutElement extends HTMLElement {
     this.errorElem.textContent = error;
   }
   reset() {
-    this.logoutBtn.textContent = "Logout";
+    this.logoutBtn.textContent = this.label;
     this.logoutBtn.disabled = false;
     this.errorElem.textContent = "";
   }
 }
-customElements.define("sentinel-auth-logout-button", SentinelAuthLogoutElement);
+defineCustomElement("sentinel-auth-logout-button", SentinelAuthLogoutElement);

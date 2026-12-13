@@ -1,3 +1,5 @@
+import { defineCustomElement, HTMLElementBase } from "./platform.js";
+
 const DIGIT_COUNT = 6;
 
 const TEMPLATE = /* html */ `
@@ -79,7 +81,7 @@ const TEMPLATE = /* html */ `
 </div>
 `;
 
-export class SentinelAuthOtpElement extends HTMLElement {
+export class SentinelAuthOtpElement extends HTMLElementBase {
   private inputs: HTMLInputElement[] = [];
   private errorEl: HTMLElement;
   private submitBtn: HTMLButtonElement;
@@ -94,7 +96,9 @@ export class SentinelAuthOtpElement extends HTMLElement {
       const input = document.createElement("input");
       input.type = "text";
       input.inputMode = "numeric";
-      input.maxLength = 1;
+      // No maxLength: OS one-time-code autofill and fast typing can put the
+      // whole code into one box; handleInput spreads it across the boxes.
+      if (i === 0) input.autocomplete = "one-time-code";
       input.classList.add("digit");
       input.setAttribute("aria-label", `Digit ${i + 1} of ${DIGIT_COUNT}`);
       digitsContainer.appendChild(input);
@@ -116,9 +120,15 @@ export class SentinelAuthOtpElement extends HTMLElement {
   private handleInput = (e: Event, index: number) => {
     const input = e.target as HTMLInputElement;
     // Only allow digits — strip anything else
-    input.value = input.value.replace(/\D/g, "").slice(0, 1);
-
+    const digits = input.value.replace(/\D/g, "");
     this.clearError();
+
+    if (digits.length > 1) {
+      // Autofill or fast typing: fill this box and the ones after it.
+      this.fillFrom(index, digits);
+      return;
+    }
+    input.value = digits;
 
     if (input.value && index < DIGIT_COUNT - 1) {
       this.inputs[index + 1].focus();
@@ -167,18 +177,20 @@ export class SentinelAuthOtpElement extends HTMLElement {
     e.preventDefault();
     const pasted = e.clipboardData?.getData("text") ?? "";
     const digits = pasted.replace(/\D/g, "").slice(0, DIGIT_COUNT);
-
-    digits.split("").forEach((digit, i) => {
-      if (this.inputs[i]) this.inputs[i].value = digit;
-    });
-
-    // Focus the box after the last pasted digit, or the last box if fully filled
-    const nextIndex = Math.min(digits.length, DIGIT_COUNT - 1);
-    this.inputs[nextIndex].focus();
-
     this.clearError();
-    this.updateSubmitState();
+    this.fillFrom(0, digits);
   };
+
+  /** Writes digits into the boxes from `start`, then focuses the next box. */
+  private fillFrom(start: number, digits: string) {
+    const chars = digits.slice(0, DIGIT_COUNT - start).split("");
+    chars.forEach((digit, i) => {
+      this.inputs[start + i].value = digit;
+    });
+    const nextIndex = Math.min(start + chars.length, DIGIT_COUNT - 1);
+    this.inputs[nextIndex].focus();
+    this.updateSubmitState();
+  }
 
   private updateSubmitState() {
     const complete = this.inputs.every((input) => input.value.length === 1);
@@ -234,4 +246,4 @@ export class SentinelAuthOtpElement extends HTMLElement {
   }
 }
 
-customElements.define("sentinel-auth-otp", SentinelAuthOtpElement);
+defineCustomElement("sentinel-auth-otp", SentinelAuthOtpElement);

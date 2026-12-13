@@ -3,7 +3,7 @@ import { AuthenticationError } from "../utils/error";
 import { adminDb } from "../db";
 import { tenants } from "../db/schema";
 import { and, eq } from "drizzle-orm";
-import { hashToken, verifyJwt } from "../utils/jwt";
+import { verifyJwt } from "../utils/jwt";
 import { withTenant } from "../db/with-tenant";
 import { PoolClient } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
@@ -25,7 +25,6 @@ export async function userAuth(c: Context, next: Next) {
     .where(eq(tenants.id, tenantId))
     .limit(1);
 
-  //   console.log("🔑 publicKey present:", !!tenant?.publicKey);
   if (!tenant?.publicKey) {
     throw new AuthenticationError("Tenant configuration error");
   }
@@ -34,21 +33,18 @@ export async function userAuth(c: Context, next: Next) {
   let payload;
   try {
     payload = verifyJwt(authHeader, tenant.publicKey);
-    // console.log(
-    //   "✅ JWT verified, sub:",
-    //   payload.sub,
-    //   "tenantId:",
-    //   payload.tenantId
-    // );
   } catch {
-    // console.log("❌ verifyJwt threw:", e);
     throw new AuthenticationError("Invalid or expired token");
   }
-  //   console.log("tenantId from context:", tenantId);
-  //   console.log("tenantId from token:", payload.tenantId);
+
   if (!payload || typeof payload.sub !== "string" || !payload.sub) {
     throw new AuthenticationError(
       "Malformed token payload: missing user identity"
+    );
+  }
+  if (typeof payload.sessionId !== "string" || !payload.sessionId) {
+    throw new AuthenticationError(
+      "Malformed token payload: missing session identity"
     );
   }
   //checking payload signature validation
@@ -56,11 +52,11 @@ export async function userAuth(c: Context, next: Next) {
     throw new AuthenticationError("Token tenant mismatch");
   }
 
-  const tokenHash = hashToken(authHeader);
-
   await withTenant(tenantId, async (client: PoolClient) => {
     const tenantDb = drizzle(client, { schema });
 
+    // Unified P0-6 session check: do NOT require access-token hash equality
+    // so multi-tab refresh rotation does not invalidate other tabs' access tokens.
     const [session] = await tenantDb
       .select({
         id: schema.sessions.id,
@@ -70,26 +66,20 @@ export async function userAuth(c: Context, next: Next) {
       .from(schema.sessions)
       .where(
         and(
-          eq(schema.sessions.tokenHash, tokenHash),
-          eq(schema.sessions.userId, payload.sub)
+          eq(schema.sessions.id, payload.sessionId as string),
+          eq(schema.sessions.userId, payload.sub),
+          eq(schema.sessions.tenantId, tenantId)
         )
       )
       .limit(1);
 
-    // console.log("tokenHash:", tokenHash);
-    // console.log("payload.sub:", payload.sub);
-    // console.log("session found:", session);
     if (!session) {
-      //   console.log("❌ Session not found");
       throw new AuthenticationError("Session Not Found");
     }
-
     if (session.isRevoked) {
-      //   console.log("❌ Session Revoked");
       throw new AuthenticationError("Session has been revoked");
     }
     if (new Date() > session.expiresAt) {
-      //   console.log("❌ Session expired   ");
       throw new AuthenticationError("Session has expired");
     }
 

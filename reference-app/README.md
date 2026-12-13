@@ -1,36 +1,70 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Ledgerline: SentinelAuth reference app
 
-## Getting Started
+Ledgerline is a small, fictional invoicing app for freelancers and studios. It shows
+what a real product looks like with SentinelAuth handling every part of
+authentication, styled to match the product's own brand.
 
-First, run the development server:
+| Route | What it shows |
+| --- | --- |
+| `/` | Marketing site. The header switches to "Open dashboard" when a session is restored. |
+| `/register` | `<SentinelAuthRegisterFlow>`: sign-up and the emailed one-time code |
+| `/login` | `<SentinelAuthLoginFlow>`: sign-in, plus the 2FA challenge when the user has it on |
+| `/forgot-password` | `<SentinelAuthPasswordResetFlow>` |
+| `/dashboard` | Signed-in app: overview, invoices, clients |
+| `/dashboard/settings` | `<SentinelAuthMfaSetup>`, `<SentinelAuthMfaDisable>`, live session and token-transport details |
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+## Running it
+
+1. Run the stack and create demo accounts: see [VIVA.md](../VIVA.md)
+   (`./scripts/setup-local.sh` writes this app's `.env.local` for you).
+2. Or configure it by hand: copy `.env.example` to `.env.local` and set
+
+   ```bash
+   NEXT_PUBLIC_SENTINEL_API_URL=http://localhost:3000
+   NEXT_PUBLIC_SENTINEL_API_KEY=<your tenant API key>
+   ```
+
+3. `pnpm --filter reference-app dev`, then open http://localhost:3002.
+
+## The whole integration
+
+Ledgerline depends only on `@sentinelauth/react`. Everything auth-related is
+these few pieces:
+
+**Provider and theme** ([`app/providers.tsx`](app/providers.tsx)): one
+`appearance` object restyles every SentinelAuth component to the brand.
+
+```tsx
+<SentinelAuthProvider
+  apiUrl={process.env.NEXT_PUBLIC_SENTINEL_API_URL}
+  apiKey={process.env.NEXT_PUBLIC_SENTINEL_API_KEY}
+  appearance={{ variables: { primaryColor: "#0f766e", borderRadius: "10px", /* … */ } }}
+>
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+**Sign-in** ([`app/login/page.tsx`](app/login/page.tsx)):
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```tsx
+<SentinelAuthLoginFlow
+  onSuccess={() => router.replace("/dashboard")}
+  onForgotPassword={() => router.push("/forgot-password")}
+/>
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+**Protected area** ([`app/dashboard/layout.tsx`](app/dashboard/layout.tsx)):
+`<RequireAuth>` shows "Restoring your session…" while the SDK silently restores
+the session, then renders the dashboard or redirects to `/login`. It also
+reacts when the session ends while the page is open (sign-out in another tab,
+expiry). This guard is UX: a real backend must verify the access token on
+every request.
 
-## Learn More
+**The user** (any page): `const { user } = useAuth();`
 
-To learn more about Next.js, take a look at the following resources:
+**Settings** ([`app/dashboard/settings/page.tsx`](app/dashboard/settings/page.tsx)):
+`<SentinelAuthMfaSetup>`, `<SentinelAuthMfaDisable>`, and the session card
+(token expiry, refresh-token storage, manual renew) built on
+`useSentinelAuth()`.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Invoices and clients are demo data stored per user in `localStorage`
+([`app/lib/store.ts`](app/lib/store.ts)), so the app runs with only the
+SentinelAuth API. In a real product they'd come from your own API.

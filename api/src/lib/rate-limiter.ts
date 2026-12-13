@@ -38,6 +38,12 @@ export const MAINT_RATE_LIMIT: RateLimitConfig = {
   refillRate: 15,
 };
 
+export const DOMAIN_VERIFY_RATE_LIMIT: RateLimitConfig = {
+  name: 'domain_verify',
+  maxTokens: 10,
+  refillRate: 0.2, // 10 burst, refills 1 every 5s
+};
+
 // ─── Layer / Result types ─────────────────────────────────────────────────────
 
 /**
@@ -172,7 +178,8 @@ export async function limit(layers: Layer[]): Promise<LimitResult> {
   )) as [number, number, number, number];
 
   const [allowed, failedIdx, remaining, resetInSeconds] = raw;
-
+  //BackLog: Failed index must go to observability
+  
   return {
     allowed: allowed === 1,
     failedIndex: allowed === 1 ? null : failedIdx,

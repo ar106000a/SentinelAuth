@@ -1,0 +1,21 @@
+# HTTPS front door. Certificates are issued and renewed automatically.
+# Each hostname needs a DNS A/AAAA record pointing at this server.
+{
+	email {$ACME_EMAIL}
+}
+
+{$API_DOMAIN} {
+	encode gzip
+	reverse_proxy api:3000
+}
+
+{$DASHBOARD_DOMAIN} {
+	encode gzip
+	reverse_proxy dashboard:3001
+}
+
+# Optional Ledgerline demo (start with: --profile demo)
+{$DEMO_DOMAIN} {
+	encode gzip
+	reverse_proxy reference-app:3002
+}

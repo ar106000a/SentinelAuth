@@ -34,6 +34,7 @@ This document provides a comprehensive technical reference for `@sentinelauth/sd
    - [`<sentinel-auth-mfa-setup>` (`mfa-setup.ts`)](#sentinel-auth-mfa-setup-mfa-setupts)
    - [`<sentinel-auth-logout-button>` (`logout-button.ts`)](#sentinel-auth-logout-button-logout-buttonts)
    - [`<sentinel-auth-mfa-disable>` (`mfa-disable.ts`)](#sentinel-auth-mfa-disable-mfa-disablets)
+7. [Tenant-Selected Token Transport](#7-tenant-selected-token-transport)
 
 ---
 
@@ -53,9 +54,16 @@ Compiled via `tsup` targeting both CommonJS (`cjs`) and ES Modules (`esm`) with 
 ### Configuration (`SentinelAuthConfig`)
 
 ```typescript
+export interface StorageAdapter {
+  getItem: (key: string) => Promise<string | null> | string | null;
+  setItem: (key: string, value: string) => Promise<void> | void;
+  removeItem: (key: string) => Promise<void> | void;
+}
+
 export interface SentinelAuthConfig {
   apiUrl: string; // Base URL of SentinelAuth API (e.g., "http://localhost:3000")
   apiKey: string; // Tenant API Secret Key (passed as Bearer token in Authorization header)
+  storage?: StorageAdapter; // Custom storage adapter (defaults to localStorage in browser)
 }
 ```
 
@@ -64,9 +72,10 @@ export interface SentinelAuthConfig {
 All HTTP communication passes through the internal `HttpClient` class (`src/client.ts`).
 
 #### Features:
-1. **Credentials Inclusion**: Every request sets `credentials: "include"`, allowing the browser to attach HttpOnly refresh cookies (`sentinel_refresh`) automatically across origins.
+1. **Server-Selected Target**: The SDK reconciles the transport metadata returned by the API. Cookie requests use the tenant's validated custom host with `credentials: "include"`; body requests use `apiUrl` with `credentials: "omit"` and carry the refresh token in the request body.
 2. **Tenant Key Authorization**: Automatically appends header `Authorization: Bearer ${this.apiKey}` to every outgoing HTTP request.
-3. **Automatic 401 Interception & Single Retry**:
+3. **Request Tracing**: Every request uses an `X-Request-ID` header supplied by the caller or generated with `globalThis.crypto.randomUUID()`. The SDK emits enter, exit, and error flow trace events without logging credentials or request bodies. Retries reuse the original trace ID.
+4. **Automatic 401 Interception & Single Retry**:
    - When a request containing the `X-User-Token` header receives an HTTP `401 Unauthorized` status response, `HttpClient` intercepts the response before throwing an error.
    - It checks `if (isUserAuthenticated && is401 && !isRetry && this.sessionManager)`.
    - It invokes `sessionManager.refreshIfNeeded()`.
@@ -78,13 +87,19 @@ All HTTP communication passes through the internal `HttpClient` class (`src/clie
 
 `SentinelAuth` extends the standard browser `EventTarget`.
 - On session expiration (when automatic token refresh fails), `SessionManager` fires `onSessionExpired()`.
-- `SentinelAuth` dispatches a custom DOM event `"session-expired"`. Application code can subscribe to this event to redirect users to login:
+- A refresh response with status 401 or 403 clears the session and triggers session-expiration and signed-out callbacks. Network errors and server failures preserve the session and are rethrown.
+- `SentinelAuth` dispatches `"session-expired"` for session expiration and `"signed-out"` for successful or cross-tab logout. Application code can subscribe to these events:
   ```typescript
   const sentinel = new SentinelAuth({ apiUrl, apiKey });
   sentinel.addEventListener("session-expired", () => {
     window.location.href = "/login";
   });
+  sentinel.addEventListener("signed-out", () => {
+    // Clear application state or redirect if needed.
+  });
   ```
+
+The SDK exposes `getTransportState()` and `ready`. `ready` resolves after the startup restore attempt completes.
 
 ---
 
@@ -96,7 +111,7 @@ The `SessionManager` class manages the in-memory access token lifecycle.
 - Access tokens are kept strictly in-memory (`private accessToken: string | null = null`) to protect against XSS token exfiltration.
 - `setAccessToken(token: string)`: Updates current active token.
 - `getAccessToken()`: Returns current active token or `null`.
-- `clearSession()`: Resets `accessToken` and `refreshPromise` to `null`.
+- `clearSession()`: Resets `accessToken` and `refreshPromise` to `null`, removes any persisted refresh token, and broadcasts `SIGNED_OUT` to other tabs.
 
 ### Single-Flight Guarded Refresh (`refreshIfNeeded`)
 When multiple API requests trigger simultaneous 401 responses or when multiple components request a token refresh at the same time, `SessionManager` uses a single-flight concurrency barrier (`refreshPromise`):
@@ -116,8 +131,11 @@ async refreshIfNeeded(): Promise<string> {
 ```
 All concurrent calls join and await the exact same underlying `doRefresh()` execution.
 
-### HttpOnly Cookie Alignment
-The SDK JavaScript code cannot read or manipulate the refresh token because it is stored in an HttpOnly cookie (`sentinel_refresh`). `SessionManager.doRefresh()` executes `POST /api/auth/refresh` with an empty JSON body and relies on browser `credentials: "include"` header handling.
+### Cookie and Storage Refresh Behavior
+- In cookie mode, the refresh token is held in an HttpOnly cookie (`sentinel_refresh`). Refresh and logout requests use the tenant's validated custom host with `credentials: "include"`.
+- In body mode, `POST /api/auth/refresh` sends `{ refreshToken }` to `apiUrl` with `credentials: "omit"`. The returned refresh token replaces the stored token; the access token remains in memory.
+- On construction, the SDK may silently restore a session. `sdk.ready` represents completion of that attempt. Only an authentication failure (401/403) clears local refresh-token state; transient failures retain it.
+- `dispose()` closes the `BroadcastChannel` and removes the storage listener, if initialized.
 
 ---
 
@@ -292,3 +310,66 @@ All component events set `bubbles: true` and `composed: true`, allowing events t
 - **Events Emitted**:
   - `sentinel-mfa-disable-complete` (`detail: { message: string }`)
   - `sentinel-mfa-disable-error` (`detail: { message: string }`)
+
+---
+
+## 7. Tenant-Selected Token Transport
+
+The tenant's settings and transport metadata returned by the API select the active mode. The SDK and React provider no longer accept a `tokenTransport` option; clients should not independently select a mode.
+
+The API emits `transport.hostUrl` as an absolute origin (`scheme://host[:port]`), never a hostname-only value or URL path. The SDK parses and validates it when accepting response metadata, loading `sentinel_meta_*`, and receiving cross-tab updates. Invalid values are removed from saved metadata and all requests fall back to `apiUrl`.
+
+### 7.1 Cookie Transport
+- Refresh token is stored in an `HttpOnly` cookie managed entirely by the browser.
+- Authenticated, refresh, and logout requests target the validated tenant host with `credentials: 'include'`.
+- Access token is kept purely in memory.
+- Safest against XSS (script execution cannot extract the refresh token).
+- Recommended when the frontend and auth backend share a top-level domain or custom domain.
+
+### 7.2 Body Transport
+- Designed for SPAs that cannot rely on cross-site cookies.
+- Requests use `credentials: 'omit'` and send the refresh token explicitly in refresh and logout request bodies.
+- Refresh token is persisted via `StorageAdapter` (defaults to browser `localStorage`; unavailable storage operations fail safely and do not persist).
+- Refresh tokens are stripped from all public return values (`sdk.login`, `sdk.verifyMfa`, `sdk.refresh`) to prevent accidental leaks.
+- Login and MFA verification persist the returned refresh token before reporting success.
+- Logout sends the persisted refresh token in the `/api/auth/logout` JSON body (`{ refreshToken }`) and clears local state even if the request fails.
+- **XSS tradeoff:** scripts running in the host app can read a persisted refresh token. Use a strict CSP, minimize third-party scripts, keep token lifetimes short, and prefer custom-domain cookie transport when available.
+
+### 7.3 Reconciliation rows
+
+The SDK reconciles each response using `(mode, carrier, marker)`:
+
+| Mode | Carrier | Marker | SDK action |
+| --- | --- | --- | --- |
+| `body` | `body` | `body` | Persist the returned refresh token. |
+| `cookie` | `cookie` | `cookie` | Remove any stale body token. |
+| `cookie` | `body` | `body` | Persist the body token and attempt forward migration under the cross-tab lock. |
+| `cookie` | `both` | `body` | Persist the token, then confirm forward migration; switch marker only on success. |
+| `body` | `both` | `cookie` | Persist the token, then confirm reverse migration; retain cookie marker and host on failure. |
+| `body` | `body` | `cookie` | Persist the token, switch marker to body, and best-effort clear the old host cookie. |
+| `cookie` | `body` | `cookie` | Treat as an anomaly: persist the token and switch marker to body. |
+| `cookie` | `cookie` | `body` | Recovery row: remove the stale body token and switch marker to cookie. |
+
+Unknown combinations warn once and leave the current state unchanged.
+
+#### Storage Key Namespacing
+To avoid cross-tenant collisions on the same origin (e.g. `localhost`), storage keys are deterministically namespaced:
+`sentinel_rt_<sha16>`, where `<sha16>` is the first 16 hexadecimal characters of SHA-256(`apiUrl:apiKey`).
+
+#### Silent Session Restore (`sdk.ready`)
+The SDK constructor starts a silent restore when persisted session state indicates a refresh token or cookie session:
+- The property `sdk.ready: Promise<void>` resolves once silent restore succeeds (or fails).
+- If restore succeeds, the in-memory access token is populated and storage updated with the rotated refresh token.
+- A 401/403 clears local refresh state and dispatches `"session-expired"` and `"signed-out"`; network and 5xx failures preserve session state.
+
+#### Cross-Tab Coordination
+- **`navigator.locks`**: Serializes concurrent refresh calls across tabs under `sentinel_lock_<sha16>`.
+- **`BroadcastChannel`**: The winning tab broadcasts `REFRESH_SUCCESS` with the new access token across `sentinel_channel_<sha16>`. The winning tab has already persisted the rotated refresh token; receivers never write a refresh token from a late message.
+- **Cross-tab Logout**: When a tab calls `logout()`, a `SIGNED_OUT` message is broadcasted, clearing session state and dispatching `"signed-out"` across all open tabs.
+
+#### Migration and React API compatibility
+- A forward cookie migration runs in the background after login has persisted the body token; migration requests remain serialized under the cross-tab lock.
+- Reverse migration retains the old custom host while confirmation is pending, then clears the old host cookie after success.
+- `tokenTransport` was removed from `SentinelAuthConfig`, `<SentinelAuthProvider>`, and the `useSentinelAuth()` return value. Configure transport in tenant settings instead. Existing TypeScript consumers must remove the prop/property and use `getTransportState()` for inspection.
+- Switching tenant transport invalidates sessions from the prior mode; users must sign in again after a transport switch.
+

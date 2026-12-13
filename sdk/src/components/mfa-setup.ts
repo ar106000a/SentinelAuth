@@ -1,3 +1,4 @@
+import { defineCustomElement, HTMLElementBase } from "./platform.js";
 import type { SentinelAuth } from "../index.js";
 import "./otp-input.js";
 import type { SentinelAuthOtpElement } from "./otp-input.js";
@@ -81,7 +82,12 @@ const TEMPLATE = /* html */ `
 </style>
 
 <div class="container">
-  <div class="step qr-step active">
+  <div class="step idle-step active">
+    <p class="instructions">Protect your account with a code from an authenticator app.</p>
+    <button type="button" class="primary start-btn">Set up authenticator app</button>
+  </div>
+
+  <div class="step qr-step">
     <p class="instructions">Scan this code with your authenticator app, then continue.</p>
     <div class="qr-wrap"><img alt="MFA setup QR code" /></div>
     <p class="instructions">Or enter this code manually:</p>
@@ -98,8 +104,10 @@ const TEMPLATE = /* html */ `
 </div>
 `;
 
-export class SentinelAuthMfaSetupElement extends HTMLElement {
+export class SentinelAuthMfaSetupElement extends HTMLElementBase {
   private sdk: SentinelAuth | null = null;
+  private idleStep: HTMLElement;
+  private startBtn: HTMLButtonElement;
   private qrStep: HTMLElement;
   private confirmStep: HTMLElement;
   private qrImg: HTMLImageElement;
@@ -113,6 +121,8 @@ export class SentinelAuthMfaSetupElement extends HTMLElement {
     const shadow = this.attachShadow({ mode: "open" });
     shadow.innerHTML = TEMPLATE;
 
+    this.idleStep = shadow.querySelector(".idle-step")!;
+    this.startBtn = shadow.querySelector(".start-btn")!;
     this.qrStep = shadow.querySelector(".qr-step")!;
     this.confirmStep = shadow.querySelector(".confirm-step")!;
     this.qrImg = shadow.querySelector(".qr-wrap img")!;
@@ -121,6 +131,7 @@ export class SentinelAuthMfaSetupElement extends HTMLElement {
     this.otpEl = shadow.querySelector("sentinel-auth-otp")!;
     this.errorEl = shadow.querySelector(".form-error")!;
 
+    this.startBtn.addEventListener("click", () => void this.start());
     this.continueBtn.addEventListener("click", () => this.showStep("confirm"));
     this.otpEl.addEventListener("sentinel-otp-submit", this.handleConfirm as EventListener);
   }
@@ -140,12 +151,13 @@ export class SentinelAuthMfaSetupElement extends HTMLElement {
    */
   async start() {
     this.errorEl.textContent = "";
-    const accessToken=this.sdk?.getAccessToken();
+    const accessToken = await this.sdk?.getValidAccessToken();
     if (!this.sdk || !accessToken) {
-      this.errorEl.textContent = "MFA setup not initialized — missing SDK or access token.";
+      this.errorEl.textContent = "Please sign in again to set up two-factor authentication.";
       return;
     }
 
+    this.startBtn.disabled = true;
     try {
       const result = await this.sdk.setupMfa(accessToken);
       this.qrImg.src = result.qrCodeDataUri;
@@ -154,13 +166,15 @@ export class SentinelAuthMfaSetupElement extends HTMLElement {
     } catch (err) {
       const message = err instanceof Error ? err.message : "Failed to start MFA setup";
       this.errorEl.textContent = message;
+    } finally {
+      this.startBtn.disabled = false;
     }
   }
 
   private handleConfirm = async (e: Event) => {
     const {code} = (e as CustomEvent<{ code: string }>).detail;
     this.errorEl.textContent = "";
-    const accessToken= this.sdk?.getAccessToken();
+    const accessToken = await this.sdk?.getValidAccessToken();
 
     if (!this.sdk || !accessToken) {
       this.otpEl.showError("MFA setup session expired. Please start over.");
@@ -185,7 +199,8 @@ export class SentinelAuthMfaSetupElement extends HTMLElement {
     }
   };
 
-  private showStep(step: "qr" | "confirm") {
+  private showStep(step: "idle" | "qr" | "confirm") {
+    this.idleStep.classList.toggle("active", step === "idle");
     this.qrStep.classList.toggle("active", step === "qr");
     this.confirmStep.classList.toggle("active", step === "confirm");
 
@@ -200,8 +215,8 @@ export class SentinelAuthMfaSetupElement extends HTMLElement {
     this.qrImg.src = "";
     this.secretEl.textContent = "";
     this.errorEl.textContent = "";
-    this.showStep("qr");
+    this.showStep("idle");
   }
 }
 
-customElements.define("sentinel-auth-mfa-setup", SentinelAuthMfaSetupElement);
+defineCustomElement("sentinel-auth-mfa-setup", SentinelAuthMfaSetupElement);

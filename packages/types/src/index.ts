@@ -1,4 +1,18 @@
 // Shared response shapes — SDK and Dashboard consume these
+export {
+  clearFlowTraceEvents,
+  getFlowTraceEvents,
+  printFlowTraceSummary,
+  setFlowTraceLogging,
+  traceFlowEvent,
+} from "./flow-trace.js";
+export type {
+  FlowTraceEvent,
+  FlowTraceInput,
+  TraceDirection,
+  TraceWorkspace,
+} from "./flow-trace.js";
+
 export interface AuthResponse {
   accessToken: string;
   mfaRequired: boolean;
@@ -40,18 +54,49 @@ export interface UserRegistrationResponse {
 export interface UserVerifyEmailResponse {
   message: string;
 }
+export type TransportMode = "body" | "cookie";
+export type TransportCarrier = "body" | "cookie" | "both";
+export type TransportMigration = "none" | "pending" | "successful" | "failed";
+export type TransportConfirmFailureReason =
+  | "no_token"
+  | "invalid_token"
+  | "not_current"
+  | "host_mismatch";
+
+export interface TransportWire {
+  mode: TransportMode;
+  carrier: TransportCarrier;
+  hostUrl: string | null;
+  version: number;
+  migration: TransportMigration;
+}
+
+export interface TransportConfirmResponse {
+  transport: TransportWire;
+  reason?: TransportConfirmFailureReason;
+}
+
+export interface CookieClearResponse {
+  cleared: boolean;
+}
+
 // When MFA is not required — all token fields present
 export interface LoginSuccessResponse {
   accessToken: string;
+  refreshToken?: string;
   mfaRequired: false;
   userId: string;
+  transport?: TransportWire;
 }
 
 // When MFA is required — challenge fields present, no tokens
 export interface LoginMfaResponse {
   mfaRequired: true;
   sessionChallenge: string;
+  /** "totp": code from the user's authenticator app. "email": a one-time code was emailed. */
+  mfaMethod?: "totp" | "email";
   userId: string;
+  transport?: TransportWire;
 }
 
 // Union — what the login endpoint actually returns
@@ -59,11 +104,15 @@ export type LoginResponse = LoginSuccessResponse | LoginMfaResponse;
 
 export interface MfaVerifyResponse {
   accessToken: string;
+  refreshToken?: string;
   userId: string;
+  transport?: TransportWire;
 }
 
 export interface RefreshResponse {
   accessToken: string;
+  refreshToken?: string;
+  transport?: TransportWire;
 }
 export interface TenantLoginResponse {
   tenantId: string;

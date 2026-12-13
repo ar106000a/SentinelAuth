@@ -25,6 +25,9 @@ export async function tenantContext(c: Context, next: Next) {
       name: tenants.name,
       isVerified: tenants.isVerified,
       settings: tenants.settings,
+      customDomain: tenants.customDomain,
+      domainStatus: tenants.domainStatus,
+      transportVersion: tenants.transportVersion,
     })
     .from(tenants)
     .where(eq(tenants.secretKeyHash, secretKeyHash))
@@ -43,6 +46,12 @@ export async function tenantContext(c: Context, next: Next) {
   c.set("tenantId", tenant.id);
   c.set("tenantName", tenant.name);
   c.set("tenantSettings", tenant.settings);
+  c.set("tenantTransportMeta", {
+    customDomain: tenant.customDomain,
+    domainStatus: tenant.domainStatus,
+    transportVersion: tenant.transportVersion,
+    settings: tenant.settings,
+  });
 
   await next();
 }

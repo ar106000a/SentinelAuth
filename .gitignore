@@ -10,3 +10,17 @@ astra-recommendation.md
 api/src/check.js
 AUDIT-v1.md
 repomix-output.xml
+P0-6-refresh-token-transport-plan.md
+.pnpm-store/
+
+# local demo sign-in details written by db:seed-demo
+.demo-credentials
+
+# deploy secrets
+deploy/.env
+
+# Scratch patches and OS / local tool files
+*.diff
+*.patch
+.DS_Store
+.claude/launch.json

@@ -1,3 +1,4 @@
+import { defineCustomElement, HTMLElementBase } from "./platform.js";
 import { SentinelAuth } from "../index";
 import "./otp-input.js";
 import type { SentinelAuthOtpElement } from "./otp-input.js";
@@ -105,7 +106,7 @@ const template = /*html*/ `
 </div>
 `;
 
-export class SentinelAuthResetPasswordElement extends HTMLElement {
+export class SentinelAuthResetPasswordElement extends HTMLElementBase {
   private sdk: SentinelAuth | null = null;
   private email: string | null = null;
   private otpEl: SentinelAuthOtpElement;
@@ -245,7 +246,7 @@ export class SentinelAuthResetPasswordElement extends HTMLElement {
   }
 }
 
-customElements.define(
+defineCustomElement(
   "sentinel-auth-reset-password",
   SentinelAuthResetPasswordElement
 );

@@ -1,25 +1,27 @@
 {
   "name": "@sentinelauth/react",
-  "version": "0.1.1",
-  "description": "React/Next.js bindings for SentinelAuth",
+  "version": "0.2.0",
+  "description": "React and Next.js bindings for SentinelAuth: provider, useAuth, route guards and themeable login, sign-up, reset and MFA components.",
   "main": "dist/index.js",
   "module": "dist/index.mjs",
   "types": "dist/index.d.ts",
   "files": [
-    "dist"
+    "dist",
+    "README.md",
+    "LICENSE"
   ],
   "scripts": {
-    "build": "tsup src/index.ts --format cjs,esm --dts",
-    "dev": "tsup src/index.ts --format cjs,esm --dts --watch",
+    "build": "tsup",
+    "dev": "tsup --watch",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "prepublishOnly": "pnpm run build && pnpm run test"
   },
   "peerDependencies": {
     "react": "^18.0.0 || ^19.0.0"
   },
   "dependencies": {
-    "@sentinelauth/sdk": "workspace:*",
-    "@sentinelauth/types": "workspace:*"
+    "@sentinelauth/sdk": "workspace:^"
   },
   "devDependencies": {
     "@testing-library/react": "^16.3.2",
@@ -29,6 +31,39 @@
     "react-dom": "^19.2.4",
     "tsup": "^8.5.1",
     "typescript": "^5.9.3",
-    "vitest": "^2.1.9"
+    "vitest": "^2.1.9",
+    "@sentinelauth/types": "workspace:*"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.mjs",
+      "require": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "keywords": [
+    "authentication",
+    "auth",
+    "react",
+    "nextjs",
+    "login",
+    "mfa",
+    "2fa",
+    "hooks",
+    "sentinelauth"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ar106000a/SentinelAuth.git",
+    "directory": "packages/react"
+  },
+  "homepage": "https://github.com/ar106000a/SentinelAuth/tree/main/packages/react#readme",
+  "bugs": {
+    "url": "https://github.com/ar106000a/SentinelAuth/issues"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

@@ -14,6 +14,7 @@ health.get("/", async (c) => {
   const allHealthy = redisOk && pgOk;
   return c.json(
     {
+      service: "sentinelauth",
       status: allHealthy ? "ok" : "degraded",
       timestamp: new Date().toISOString(),
       services: {

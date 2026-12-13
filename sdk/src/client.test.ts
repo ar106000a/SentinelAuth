@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { HttpClient, SentinelAuthError } from "./client.js";
+import { setFlowTraceLogging } from "@sentinelauth/types";
 
 const originalFetch = global.fetch;
 
@@ -9,6 +10,7 @@ beforeEach(() => {
 
 afterEach(() => {
   global.fetch = originalFetch;
+  setFlowTraceLogging(false);
   vi.restoreAllMocks();
 });
 
@@ -34,6 +36,29 @@ describe("HttpClient", () => {
     const [, options] = (global.fetch as ReturnType<typeof vi.fn>).mock
       .calls[0];
     expect(options.headers.Authorization).toBe("Bearer test-secret-key");
+  });
+
+  it("propagates a trace ID without logging credentials or request bodies", async () => {
+    setFlowTraceLogging(true);
+    const logSpy = vi.spyOn(console, "info").mockImplementation(() => {});
+    mockFetchResponse({ success: true, data: {} });
+
+    await client.post("/api/auth/login", {
+      email: "person@example.com",
+      password: "never-log-this-password",
+    });
+
+    const [, options] = (global.fetch as ReturnType<typeof vi.fn>).mock
+      .calls[0];
+    const traceId = options.headers["X-Request-ID"];
+    expect(traceId).toMatch(/^[0-9a-f-]{36}$/i);
+    const events = logSpy.mock.calls.map(([line]) => JSON.parse(line as string));
+    expect(events.map((event) => event.direction)).toEqual(["enter", "exit"]);
+    expect(events.every((event) => event.traceId === traceId)).toBe(true);
+    expect(logSpy.mock.calls.flat().join(" ")).not.toContain("test-secret-key");
+    expect(logSpy.mock.calls.flat().join(" ")).not.toContain(
+      "never-log-this-password"
+    );
   });
 
   it("strips trailing slash from apiUrl", async () => {
@@ -232,7 +257,7 @@ describe("HttpClient — 401 interception", () => {
     expect(mockSessionManager.refreshIfNeeded).toHaveBeenCalledTimes(1);
   });
 
-  it("sends credentials: include on every request", async () => {
+  it("sends credentials: omit by default and follows sessionManager.getRequestTarget()", async () => {
     const client = new HttpClient({
       apiUrl: "https://api.example.com",
       apiKey: "key",
@@ -244,9 +269,21 @@ describe("HttpClient — 401 interception", () => {
     } as Response);
 
     await client.get("/test");
-
-    const [, options] = (global.fetch as ReturnType<typeof vi.fn>).mock
+    const [, optsDefault] = (global.fetch as ReturnType<typeof vi.fn>).mock
       .calls[0];
-    expect(options.credentials).toBe("include");
+    expect(optsDefault.credentials).toBe("omit");
+
+    client.attachSessionManager({
+      getRequestTarget: () => ({
+        baseUrl: "https://auth.acme.com",
+        credentials: "include",
+      }),
+    } as any);
+
+    await client.get("/test");
+    const [urlCookie, optsCookie] = (global.fetch as ReturnType<typeof vi.fn>)
+      .mock.calls[1];
+    expect(urlCookie).toBe("https://auth.acme.com/test");
+    expect(optsCookie.credentials).toBe("include");
   });
 });

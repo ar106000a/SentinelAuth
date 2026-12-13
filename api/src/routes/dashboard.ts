@@ -11,7 +11,8 @@ import {
 } from "../services/tenant-settings.service";
 import { updateSettingsSchema } from "../validators/settings.validator";
 import { RotateTenantKeys } from "../services/key-rotation.service";
-import { getAuditLogs } from "../services/audit-log.service";
+import { getAuditEventTypes, getAuditLogs } from "../services/audit-log.service";
+import { getAnalyticsOverview } from "../services/analytics-overview.service";
 import { auditLogQuerySchema } from "../validators/audit-log.validator";
 import { gdprDeleteUser, listTenantUsers } from "../services/user-management.service";
 import { userListQuerySchema } from "../validators/user-management.validator";
@@ -24,9 +25,18 @@ import {
   loginVolumeQuerySchema,
   mfaRateQuerySchema,
   riskDistributionQuerySchema,
+  analyticsOverviewQuerySchema,
 } from "../validators/analytics.validator";
 import { loginSchema } from "../validators/dashboard.validator";
 import { clientIp } from "../lib/client-ip";
+import { tenantRateLimit } from "../middleware/rate-limit";
+import { DOMAIN_VERIFY_RATE_LIMIT } from "../lib/rate-limiter";
+import {
+  deleteCustomDomain,
+  getDomainState,
+  setCustomDomain,
+  verifyCustomDomain,
+} from "../services/domain.service";
 
 const dashboard = new Hono();
 
@@ -111,6 +121,39 @@ dashboard.put("/settings", dashboardAuth, async (c) => {
   return successResponse(c, updated, 200);
 });
 
+dashboard.get("/domain", dashboardAuth, async (c) => {
+  const tenantId = c.get("tenantId");
+  const result = await getDomainState(tenantId);
+  return successResponse(c, result, 200);
+});
+
+dashboard.post("/domain", dashboardAuth, async (c) => {
+  const tenantId = c.get("tenantId");
+  const body = (await c.req.json().catch(() => {
+    throw new ValidationError("Request body must be a valid JSON");
+  })) as { domain?: unknown } | null;
+
+  const result = await setCustomDomain(tenantId, body?.domain as string);
+  return successResponse(c, result, 200);
+});
+
+dashboard.post(
+  "/domain/verify",
+  dashboardAuth,
+  tenantRateLimit(DOMAIN_VERIFY_RATE_LIMIT),
+  async (c) => {
+    const tenantId = c.get("tenantId");
+    const result = await verifyCustomDomain(tenantId);
+    return successResponse(c, result, 200);
+  }
+);
+
+dashboard.delete("/domain", dashboardAuth, async (c) => {
+  const tenantId = c.get("tenantId");
+  const result = await deleteCustomDomain(tenantId);
+  return successResponse(c, result, 200);
+});
+
 dashboard.post("/keys/rotate", dashboardAuth, async (c) => {
   const tenantId = c.get("tenantId");
   const ip = clientIp(c);
@@ -132,6 +175,11 @@ dashboard.get("/audit-logs", dashboardAuth, async (c) => {
 
   const result = await getAuditLogs(tenantId, parsed.data);
   return successResponse(c, result, 200);
+});
+
+dashboard.get("/audit-logs/event-types", dashboardAuth, async (c) => {
+  const types = await getAuditEventTypes(c.get("tenantId"));
+  return successResponse(c, { types }, 200);
 });
 
 dashboard.get("/users", dashboardAuth, async (c) => {
@@ -200,6 +248,17 @@ dashboard.get("/analytics/risk-distribution", dashboardAuth, async (c) => {
   }
   const { fromDate, toDate } = parsed.data;
   const result = await getRiskDistribution(tenantId, fromDate, toDate);
+  return successResponse(c, result, 200);
+});
+
+dashboard.get("/analytics/overview", dashboardAuth, async (c) => {
+  const parsed = analyticsOverviewQuerySchema.safeParse(c.req.query());
+  if (!parsed.success) {
+    throw new ValidationError(
+      parsed.error.issues.map((i) => i.message).join(", ")
+    );
+  }
+  const result = await getAnalyticsOverview(c.get("tenantId"), parsed.data.days);
   return successResponse(c, result, 200);
 });
 

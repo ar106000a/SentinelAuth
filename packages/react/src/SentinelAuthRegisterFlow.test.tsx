@@ -1,10 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, waitFor } from "@testing-library/react";
+import { act, render, waitFor } from "@testing-library/react";
 import { SentinelAuthProvider } from "./SentinelAuthProvider.js";
 import { SentinelAuthRegisterFlow } from "./SentinelAuthRegisterFlow.js";
 
 vi.mock("@sentinelauth/sdk", () => {
-  const mockInstance = { register: vi.fn(), verifyEmail: vi.fn() };
+  const mockInstance = { ready: Promise.resolve(), getUser: vi.fn(() => null), getValidAccessToken: vi.fn(), onAuthChange: vi.fn(() => () => {}),  register: vi.fn(), verifyEmail: vi.fn() };
   return { SentinelAuth: vi.fn().mockImplementation(() => mockInstance) };
 });
 
@@ -57,6 +57,8 @@ describe("SentinelAuthRegisterFlow", () => {
       el = container.querySelector("sentinel-auth-register-flow");
       expect(el).toBeTruthy();
     });
+    // Let the wrapper's effect attach its listeners before dispatching.
+    await act(async () => {});
 
     el!.dispatchEvent(
       new CustomEvent("sentinel-register-complete", {
@@ -81,6 +83,8 @@ describe("SentinelAuthRegisterFlow", () => {
       el = container.querySelector("sentinel-auth-register-flow");
       expect(el).toBeTruthy();
     });
+    // Let the wrapper's effect attach its listeners before dispatching.
+    await act(async () => {});
 
     unmount();
 
@@ -101,6 +105,8 @@ describe("SentinelAuthRegisterFlow", () => {
       el = container.querySelector("sentinel-auth-register-flow");
       expect(el).toBeTruthy();
     });
+    // Let the wrapper's effect attach its listeners before dispatching.
+    await act(async () => {});
 
     expect(() => {
       el!.dispatchEvent(

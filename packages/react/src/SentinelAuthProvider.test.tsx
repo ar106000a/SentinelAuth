@@ -5,7 +5,7 @@ import { useSentinelAuth } from "./useSentinelAuth.js";
 import { SentinelAuth } from "@sentinelauth/sdk";
 
 vi.mock("@sentinelauth/sdk", () => {
-  const mockInstance = {
+  const mockInstance = { ready: Promise.resolve(), getUser: vi.fn(() => null), getValidAccessToken: vi.fn(), onAuthChange: vi.fn(() => () => {}), 
     register: vi.fn(),
     login: vi.fn(),
     getAccessToken: vi.fn(),
@@ -104,5 +104,36 @@ describe("useSentinelAuth", () => {
     const secondLogin = result.current.login;
 
     expect(firstLogin).toBe(secondLogin);
+  });
+
+  it("forwards storage prop to SentinelAuth", () => {
+    const mockStorage = {
+      getItem: vi.fn(),
+      setItem: vi.fn(),
+      removeItem: vi.fn(),
+    };
+
+    render(
+      <SentinelAuthProvider
+        apiUrl="https://api.example.com"
+        apiKey="test-key"
+        storage={mockStorage}
+      >
+        <div>custom storage</div>
+      </SentinelAuthProvider>
+    );
+
+    expect(SentinelAuth).toHaveBeenCalledWith({
+      apiUrl: "https://api.example.com",
+      apiKey: "test-key",
+      storage: mockStorage,
+    });
+  });
+
+  it("exposes getTransportState and ready promise", () => {
+    const { result } = renderHook(() => useSentinelAuth(), { wrapper });
+
+    expect(result.current).toHaveProperty("getTransportState");
+    expect(result.current).toHaveProperty("ready");
   });
 });

@@ -2,6 +2,64 @@
 
 This document provides a comprehensive technical specification of the `sentinelauth-ai` microservice. It details the FastAPI application lifecycle, 8-dimensional feature engineering pipeline, synthetic dataset generation rules, XGBoost model training parameters, evaluation metrics, and inference fallbacks.
 
+> **Model v2 (current, `xgboost-v2`).** Sections below that describe the 8-dimensional
+> `hour_sin`/`hour_cos` vector and the old synthetic patterns describe v1 and are kept
+> for history. What changed and why:
+>
+> 1. **Train/serve skew fixed.** v1 was trained on `hour_frequency_score` values around
+>    0.77, but the API sent `count_at_hour / total_logins`, which is rarely above 0.3,
+>    so ordinary logins looked unusual. The API now sends *hour familiarity*
+>    (`api/src/lib/hour-familiarity.ts`): smoothed over neighbouring hours, relative to
+>    the user's own busiest hour, blended toward 0.5 until ~10 logins. The generator
+>    produces exactly that distribution.
+> 2. **Raw UTC hour dropped.** Users live in different time zones; "3am UTC" carries no
+>    signal on its own. Familiarity already says whether the hour is unusual *for this user*.
+> 3. **Two new API signals:** `recent_failed_attempts` (failed passwords on the account in
+>    the last hour) and `days_since_last_login` (null on first login). Both default, so an
+>    older API still gets a score.
+> 4. **Realistic, overlapping scenarios** (`model/dataset.py`): legitimate routine, new
+>    device, first login, traveller, returning user; malicious credential stuffing, brute
+>    force, remote takeover, stealthy takeover. v1's AUC of 0.9999 only showed the data
+>    was too easy.
+> 5. **Monotonic constraints** (e.g. a new device or more failures can never lower the
+>    score) and **no class re-weighting**, so the output stays a probability that a
+>    tenant's `riskThreshold` can be compared with.
+>
+> Features (order of `features.FEATURE_NAMES`): `hour_familiarity`, `geo_velocity_normalized`,
+> `is_new_device`, `velocity_anomaly`, `has_fingerprint`, `geo_available`,
+> `recent_failed_norm`, `dormancy_norm`, `has_login_history`.
+>
+> Validation (12,000 held-out rows, threshold 0.5): AUC 0.9661,
+> false-positive rate 0.0148, false-negative rate 0.2744. Most misses are the
+> deliberately hard "stealthy takeover" scenario (attacker on a known device, nearby).
+>
+> | Reference login | v2 score |
+> |---|---|
+> | routine login (usual device and hour) | 0.000 |
+> | first login after sign-up | 0.009 |
+> | usual hour, new device | 0.004 |
+> | odd hour, usual device | 0.011 |
+> | two typos then success | 0.000 |
+> | new device at an odd hour | 0.341 |
+> | impossible travel (5000 km/h) | 0.986 |
+> | brute force success (8 failures, new device) | 0.978 |
+> | credential stuffing (dormant, new device, no fingerprint, velocity) | 0.991 |
+>
+> | Feature | Importance (gain) |
+> |---|---|
+> | `velocity_anomaly` | 178.079 |
+> | `geo_velocity_normalized` | 139.836 |
+> | `is_new_device` | 79.711 |
+> | `hour_familiarity` | 38.577 |
+> | `has_fingerprint` | 31.702 |
+> | `recent_failed_norm` | 26.374 |
+> | `dormancy_norm` | 10.321 |
+> | `geo_available` | 7.321 |
+> | `has_login_history` | 1.705 |
+>
+> Retrain: `python model/train.py` (writes `model/sentinel.ubj`, gitignored, and
+> `model/metrics.json`). The Docker image trains at build time.
+
 ---
 
 ## Table of Contents

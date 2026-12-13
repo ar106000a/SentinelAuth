@@ -12,7 +12,11 @@ export type ApiErrorCode =
   | "NOT_FOUND"
   | "CONFLICT"
   | "RATE_LIMITED"
-  | "INTERNAL_ERROR";
+  | "INTERNAL_ERROR"
+  | "DOMAIN_INVALID"
+  | "DOMAIN_IN_USE"
+  | "DOMAIN_NOT_ACTIVE"
+  | "DOMAIN_CHANGED";
 
 export class ApiError extends Error {
   code: ApiErrorCode;
@@ -97,10 +101,13 @@ export interface DashboardMe {
  * rather than guessed. Tighten it once the real response is confirmed.
  */
 export function dashboardLogin(adminEmail: string, password: string) {
-  return apiFetch<unknown>("/dashboard/login", {
-    method: "POST",
-    body: JSON.stringify({ adminEmail, password }),
-  });
+  return apiFetch<{ tenantId: string; tenantName: string; message: string }>(
+    "/dashboard/login",
+    {
+      method: "POST",
+      body: JSON.stringify({ adminEmail, password }),
+    }
+  );
 }
 
 export function dashboardLogout() {
@@ -151,13 +158,100 @@ export function resetTenantPassword(
  * behavior but not the exact success response shape — typed `unknown` for
  * the same reason as dashboardLogin above, rather than guessed.
  */
+export type TokenTransportChoice = "body" | "cookie";
+export type DomainStatus = "none" | "pending" | "verified" | "active" | "degraded";
+
+export interface OriginWarning {
+  origin: string;
+  sameSite: boolean;
+  message: string;
+}
+
+export interface TenantSettingsDetail {
+  riskThreshold: number;
+  failOpen: boolean;
+  allowedOrigins: string[];
+  tokenTransport: TokenTransportChoice;
+  effectiveMode: TokenTransportChoice;
+  customDomain: string | null;
+  domainStatus: DomainStatus;
+  transportVersion: number;
+  originWarnings: OriginWarning[];
+}
+
+export interface DomainCheckResult {
+  name: "cname" | "txt" | "probe";
+  ok: boolean;
+  message: string;
+}
+
+export interface DomainInstructions {
+  cname: { host: string; value: string };
+  txt: { host: string; value: string };
+}
+
+export interface DomainState {
+  domain: string | null;
+  status: DomainStatus;
+  instructions: DomainInstructions | null;
+  checks: DomainCheckResult[] | null;
+  tokenTransport: TokenTransportChoice;
+  effectiveMode: TokenTransportChoice;
+  version: number;
+}
+
+export interface DomainSetResult {
+  domain: string | null;
+  status: DomainStatus;
+  instructions: DomainInstructions | null;
+  version: number;
+}
+
+export interface DomainVerifyResult {
+  domain: string | null;
+  status: DomainStatus;
+  checks: DomainCheckResult[];
+  version: number;
+}
+
+export function fetchTenantSettings() {
+  return apiFetch<TenantSettingsDetail>("/dashboard/settings", {}, { redirectOnAuthError: true });
+}
+
 export function updateTenantSettings(partial: {
   riskThreshold?: number;
   failOpen?: boolean;
+  allowedOrigins?: string[];
+  tokenTransport?: TokenTransportChoice;
 }) {
   return apiFetch<unknown>("/dashboard/settings", {
     method: "PUT",
     body: JSON.stringify(partial),
+  });
+}
+
+export function fetchDomainState(
+  options: { redirectOnAuthError?: boolean } = { redirectOnAuthError: true }
+) {
+  return apiFetch<DomainState>("/dashboard/domain", {}, options);
+}
+
+export function setCustomDomain(domain: string) {
+  return apiFetch<DomainSetResult>("/dashboard/domain", {
+    method: "POST",
+    body: JSON.stringify({ domain }),
+  });
+}
+
+export function verifyCustomDomain() {
+  return apiFetch<DomainVerifyResult>("/dashboard/domain/verify", {
+    method: "POST",
+  });
+}
+
+export function deleteCustomDomain() {
+  return apiFetch<{ deleted: boolean; version: number }>("/dashboard/domain", {
+    method: "DELETE",
   });
 }
 export interface RotateKeysResult {
@@ -223,7 +317,7 @@ export interface AuditLogEntry {
   fingerprint: string | null;
   geoLat: string | null;
   geoLng: string | null;
-  features: Record<string, number> | null;
+  features: Record<string, unknown> | null;
   userEmail: string | null;
   createdAt: string;
 }
@@ -236,23 +330,75 @@ export interface AuditLogPage {
   totalPages: number;
 }
 
-export function fetchAuditLogs(
-  params: {
-    eventType?: string;
-    fromDate?: string;
-    toDate?: string;
-    page?: number;
-    limit?: number;
-  } = {}
-) {
+export interface AuditLogFilters {
+  /** One or more event types; empty means all. */
+  eventTypes?: string[];
+  /** "YYYY-MM-DD", read as a local calendar day. */
+  fromDate?: string;
+  toDate?: string;
+  user?: string;
+  ip?: string;
+  minRisk?: number;
+  mfa?: boolean;
+  page?: number;
+  limit?: number;
+}
+
+/** Local midnight (or end of day) of a YYYY-MM-DD date, as an ISO instant. */
+function dayBoundary(date: string, end: boolean): string {
+  return new Date(`${date}T${end ? "23:59:59.999" : "00:00:00.000"}`).toISOString();
+}
+
+export function fetchAuditLogs(params: AuditLogFilters = {}) {
   const query = new URLSearchParams();
-  if (params.eventType) query.set("eventType", params.eventType);
-  if (params.fromDate) query.set("fromDate", params.fromDate);
-  if (params.toDate) query.set("toDate", params.toDate);
+  if (params.eventTypes?.length) query.set("eventType", params.eventTypes.join(","));
+  if (params.fromDate) query.set("fromDate", dayBoundary(params.fromDate, false));
+  if (params.toDate) query.set("toDate", dayBoundary(params.toDate, true));
+  if (params.user) query.set("user", params.user);
+  if (params.ip) query.set("ip", params.ip);
+  if (params.minRisk !== undefined) query.set("minRisk", String(params.minRisk));
+  if (params.mfa !== undefined) query.set("mfa", String(params.mfa));
   if (params.page) query.set("page", String(params.page));
   if (params.limit) query.set("limit", String(params.limit));
   const qs = query.toString();
   return apiFetch<AuditLogPage>(`/dashboard/audit-logs${qs ? `?${qs}` : ""}`);
+}
+
+export function fetchAuditEventTypes() {
+  return apiFetch<{ types: { eventType: string; count: number }[] }>(
+    "/dashboard/audit-logs/event-types"
+  );
+}
+
+export interface AnalyticsOverview {
+  range: { days: number; from: string };
+  riskThreshold: number;
+  totals: {
+    attempts: number;
+    successfulLogins: number;
+    failedLogins: number;
+    mfaChallenges: number;
+    mfaPassed: number;
+    mfaFailed: number;
+    logouts: number;
+    newUsers: number;
+    activeUsers: number;
+    averageRisk: number | null;
+    highRiskAttempts: number;
+    fallbackScores: number;
+    securityAlerts: number;
+  };
+  daily: { date: string; success: number; failed: number; mfa: number }[];
+  hourly: { hour: number; count: number }[];
+  riskBands: { min: number; max: number; count: number }[];
+  signals: { key: string; label: string; count: number }[];
+  failureReasons: { reason: string; count: number }[];
+  mfaReasons: { reason: string; count: number }[];
+  targetedAccounts: { email: string; failed: number }[];
+}
+
+export function fetchAnalyticsOverview(days: number) {
+  return apiFetch<AnalyticsOverview>(`/dashboard/analytics/overview?days=${days}`);
 }
 
 export interface LoginVolumeBucket {

@@ -39,3 +39,8 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# local notes with tenant credentials
+key.txt
+# example env is safe to commit
+!.env.example

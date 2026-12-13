@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "tsx watch src/index.ts",
-    "build": "tsc",
+    "build": "tsc && cp -R src/db/migrations dist/db/",
     "typecheck": "tsc --noEmit",
     "lint": "eslint src/",
     "lint:fix": "eslint src/ --fix",
@@ -15,7 +15,10 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "gen:erd": "drizzle-erd --in ./src/db/schema/index.ts --out erd.svg",
-    "gen:viz": "@liam-hq/cli erd build --format drizzle --input ./src/db/schema/index.ts"
+    "gen:viz": "@liam-hq/cli erd build --format drizzle --input ./src/db/schema/index.ts",
+    "db:setup": "tsx src/scripts/db-setup.ts",
+    "db:seed-demo": "tsx src/scripts/seed-demo.ts",
+    "start": "node dist/index.js"
   },
   "dependencies": {
     "@hono/node-server": "^2.0.1",
@@ -33,6 +36,7 @@
     "otplib": "^13.4.1",
     "pg": "^8.20.0",
     "qrcode": "^1.5.4",
+    "tldts": "^7.6.7",
     "zod": "^4.4.1"
   },
   "devDependencies": {
