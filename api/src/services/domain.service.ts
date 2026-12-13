@@ -3,16 +3,16 @@ import dns from "dns/promises";
 import dnsCallback from "dns";
 import https from "https";
 import net from "net";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { parse as parseTld } from "tldts";
 import { adminDb } from "../db";
-import { tenants, type DomainStatus, type TokenTransportChoice } from "../db/schema";
-import { env } from "../config/env";
 import {
-  ConflictError,
-  NotFoundError,
-  ValidationError,
-} from "../utils/error";
+  tenants,
+  type DomainStatus,
+  type TokenTransportChoice,
+} from "../db/schema";
+import { env } from "../config/env";
+import { ConflictError, NotFoundError, ValidationError } from "../utils/error";
 import { effectiveMode, shouldBumpTransportVersion } from "../lib/transport";
 
 export interface DomainCheckResult {
@@ -26,6 +26,13 @@ export interface DomainInstructions {
   txt: { host: string; value: string };
 }
 
+/** Statuses that mean a tenant proved control of its domain through DNS. */
+const OWNED_DOMAIN_STATUSES: DomainStatus[] = [
+  "verified",
+  "active",
+  "degraded",
+];
+
 const MAX_PROBE_BYTES = 4096;
 const PROBE_TIMEOUT_MS = 5000;
 
@@ -33,9 +40,7 @@ export class ProbeBlockedAddressError extends Error {
   readonly code = "PROBE_BLOCKED_ADDRESS";
 
   constructor(hostname: string) {
-    super(
-      `Domain ${hostname} resolved to a private or disallowed IP address`
-    );
+    super(`Domain ${hostname} resolved to a private or disallowed IP address`);
     this.name = "ProbeBlockedAddressError";
   }
 }
@@ -134,11 +139,7 @@ export function safeProbeLookup(
   dnsCallback.lookup(hostname, { ...options, all: true }, (err, addrs) => {
     if (err) return callback(err, [], 0);
     if (!addrs || (Array.isArray(addrs) && addrs.length === 0)) {
-      return callback(
-        new Error(`No DNS records found for ${hostname}`),
-        [],
-        0
-      );
+      return callback(new Error(`No DNS records found for ${hostname}`), [], 0);
     }
     const list = Array.isArray(addrs) ? addrs : [addrs];
     if (list.some((a) => isDisallowedProbeAddress(a.address, a.family))) {
@@ -229,8 +230,12 @@ export function executeSecureProbe(
 export interface DomainVerifyDeps {
   resolveCname: (hostname: string) => Promise<string[]>;
   resolveTxt: (hostname: string) => Promise<string[][]>;
-  lookup: (hostname: string) => Promise<Array<{ address: string; family: number }>>;
-  fetchProbe: (url: string) => Promise<{ status: number; json: () => Promise<unknown> }>;
+  lookup: (
+    hostname: string
+  ) => Promise<Array<{ address: string; family: number }>>;
+  fetchProbe: (
+    url: string
+  ) => Promise<{ status: number; json: () => Promise<unknown> }>;
 }
 
 export const defaultDomainVerifyDeps: DomainVerifyDeps = {
@@ -353,10 +358,18 @@ export async function setCustomDomain(tenantId: string, rawDomain: string) {
   const domain = validateCustomDomain(rawDomain);
 
   return adminDb.transaction(async (tx) => {
+    // Only a tenant that proved ownership through DNS blocks others. A
+    // pending claim does not, so a domain can't be squatted by claiming it
+    // first: whoever publishes the TXT record wins at verification.
     const [existingOwner] = await tx
       .select({ id: tenants.id })
       .from(tenants)
-      .where(eq(tenants.customDomain, domain))
+      .where(
+        and(
+          eq(tenants.customDomain, domain),
+          inArray(tenants.domainStatus, OWNED_DOMAIN_STATUSES)
+        )
+      )
       .limit(1);
 
     if (existingOwner && existingOwner.id !== tenantId) {
@@ -677,29 +690,66 @@ export async function verifyCustomDomain(
       }
     );
 
-    const [updated] = await tx
-      .update(tenants)
-      .set({
-        domainStatus: finalStatus,
-        domainCheckedAt: now,
-        domainVerifiedAt:
-          finalStatus === "verified" || finalStatus === "active"
-            ? locked.domainVerifiedAt ?? now
-            : locked.domainVerifiedAt,
-        // A fully successful manual verification also clears the
-        // background re-verification failure streak (Section 7.10).
-        ...(allChecksOk ? { domainCheckFailures: 0 } : {}),
-        ...(bump
-          ? { transportVersion: sql`${tenants.transportVersion} + 1` }
-          : {}),
-        updatedAt: now,
-      })
-      .where(eq(tenants.id, tenantId))
-      .returning({
-        customDomain: tenants.customDomain,
-        domainStatus: tenants.domainStatus,
-        transportVersion: tenants.transportVersion,
-      });
+    const claimsOwnership =
+      OWNED_DOMAIN_STATUSES.includes(finalStatus) &&
+      !OWNED_DOMAIN_STATUSES.includes(locked.domainStatus);
+    if (claimsOwnership) {
+      const [owner] = await tx
+        .select({ id: tenants.id })
+        .from(tenants)
+        .where(
+          and(
+            eq(tenants.customDomain, domain),
+            inArray(tenants.domainStatus, OWNED_DOMAIN_STATUSES)
+          )
+        )
+        .limit(1);
+      if (owner && owner.id !== tenantId) {
+        throw new ConflictError(
+          "This domain is already verified by another tenant",
+          "DOMAIN_IN_USE"
+        );
+      }
+    }
+
+    let updated;
+    try {
+      [updated] = await tx
+        .update(tenants)
+        .set({
+          domainStatus: finalStatus,
+          domainCheckedAt: now,
+          domainVerifiedAt:
+            finalStatus === "verified" || finalStatus === "active"
+              ? (locked.domainVerifiedAt ?? now)
+              : locked.domainVerifiedAt,
+          // A fully successful manual verification also clears the
+          // background re-verification failure streak (Section 7.10).
+          ...(allChecksOk ? { domainCheckFailures: 0 } : {}),
+          ...(bump
+            ? { transportVersion: sql`${tenants.transportVersion} + 1` }
+            : {}),
+          updatedAt: now,
+        })
+        .where(eq(tenants.id, tenantId))
+        .returning({
+          customDomain: tenants.customDomain,
+          domainStatus: tenants.domainStatus,
+          transportVersion: tenants.transportVersion,
+        });
+    } catch (err: unknown) {
+      // Lost a race with another tenant verifying the same domain.
+      const pgCode =
+        (err as { code?: string; cause?: { code?: string } })?.code ??
+        (err as { cause?: { code?: string } })?.cause?.code;
+      if (pgCode === "23505") {
+        throw new ConflictError(
+          "This domain is already verified by another tenant",
+          "DOMAIN_IN_USE"
+        );
+      }
+      throw err;
+    }
 
     return {
       domain: updated.customDomain,

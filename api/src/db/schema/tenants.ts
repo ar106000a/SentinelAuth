@@ -1,4 +1,5 @@
-import { boolean, integer, pgTable, uuid, text, timestamp, jsonb } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import { boolean, integer, pgTable, uuid, text, timestamp, jsonb, uniqueIndex } from "drizzle-orm/pg-core";
 
 export type DomainStatus = "none" | "pending" | "verified" | "active" | "degraded";
 export type TokenTransportChoice = "body" | "cookie";
@@ -25,7 +26,10 @@ export const tenants = pgTable("tenants", {
   privateKeyEncrypted: text("private_key_encrypted")
     .notNull()
     .default("sample"),
-  customDomain: text("custom_domain").unique(),
+  // Not globally unique: several tenants may hold a pending claim, so nobody
+  // can squat a domain they don't control. Ownership is exclusive only once
+  // DNS proves it (see tenants_custom_domain_owned_unique below).
+  customDomain: text("custom_domain"),
   domainStatus: text("domain_status").$type<DomainStatus>().notNull().default("none"),
   domainVerificationToken: text("domain_verification_token"),
   domainVerifiedAt: timestamp("domain_verified_at"),
@@ -35,7 +39,11 @@ export const tenants = pgTable("tenants", {
   transportVersion: integer("transport_version").notNull().default(1),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
-});
+}, (t) => [
+  uniqueIndex("tenants_custom_domain_owned_unique")
+    .on(t.customDomain)
+    .where(sql`${t.domainStatus} in ('verified', 'active', 'degraded')`),
+]);
 
 export type Tenant = typeof tenants.$inferSelect;
 export type NewTenant = typeof tenants.$inferInsert;

@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { Menu, X } from "lucide-react";
 import Link from "next/link";
 import { buttonVariants } from "@/components/ui/Button";
+import { API_URL } from "@/lib/env";
 
 const NAV_LINKS = [
   { href: "#features", label: "Features" },
@@ -31,7 +32,7 @@ export function MobileNav() {
     (async () => {
       try {
         const res = await fetch(
-          `${process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3000"}/dashboard/me`,
+          `${API_URL}/dashboard/me`,
           {
             credentials: "include",
             cache: "no-store",

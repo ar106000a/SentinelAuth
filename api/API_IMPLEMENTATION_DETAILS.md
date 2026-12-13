@@ -34,7 +34,7 @@ This document provides a comprehensive, low-level technical specification of the
    - [End-User Authentication Routes (`/api/auth`)](#end-user-authentication-routes)
 9. [Error Handling Architecture (`src/utils/error.ts` & `response.ts`)](#9-error-handling-architecture)
 10. [Data Types & Shared Contracts (`@sentinelauth/types`)](#10-data-types--shared-contracts)
-11. [Refresh Token Transport: Body/Storage Mode (`REQ_BODY_TOKENS`)](#11-refresh-token-transport-bodystorage-mode-req_body_tokens)
+11. [Refresh Token Transport: Per-Tenant Cookie and Body Modes](#11-refresh-token-transport-per-tenant-cookie-and-body-modes)
 
 ---
 
@@ -843,14 +843,16 @@ export interface AuditLogPage {
 
 ---
 
-## 11. Refresh Token Transport: Body/Storage Mode (`REQ_BODY_TOKENS`)
+## 11. Refresh Token Transport: Per-Tenant Cookie and Body Modes
 
-SentinelAuth provides two orthogonal refresh-token transport mechanisms:
-1. **Cookie Mode (Default, `REQ_BODY_TOKENS=false`)**: Stores refresh tokens in an `HttpOnly`, `SameSite=Strict` cookie (`sentinel_refresh`). Recommended for first-party, same-origin or custom-domain architectures.
-2. **Body/Storage Mode (`REQ_BODY_TOKENS=true`)**: Emits and consumes refresh tokens strictly via JSON request/response payloads. Designed for third-party, cross-origin SPAs where browser third-party cookie restrictions (Safari ITP, Chrome Privacy Sandbox) prevent credentialed cookies.
+> The global `REQ_BODY_TOKENS` flag was removed. Transport is now chosen per tenant (`settings.tokenTransport`) and per request by `computeTransportContext` in `src/lib/transport.ts`; see `TENANT_TRANSPORT_PROGRESS.md` for the design and migration rules.
+
+SentinelAuth provides two refresh-token transport mechanisms:
+1. **Cookie Mode** (needs a verified custom domain that the request is served on): Stores refresh tokens in an `HttpOnly`, `SameSite=Strict` cookie (`sentinel_refresh`). Recommended for first-party, same-origin or custom-domain architectures.
+2. **Body/Storage Mode** (the default for every other tenant): Emits and consumes refresh tokens strictly via JSON request/response payloads. Designed for third-party, cross-origin SPAs where browser third-party cookie restrictions (Safari ITP, Chrome Privacy Sandbox) prevent credentialed cookies.
 
 ### 11.1 Configuration (`src/config/env.ts`)
-- `REQ_BODY_TOKENS`: Boolean flag (default `false`). When `true`, enables body-mode routes, rotation history, grace window, and per-tenant CORS.
+- Transport is not an environment setting: see the note at the top of this section.
 - `REFRESH_SUCCESSOR_ENC_KEY`: 64-hex-character AES-256-GCM symmetric key used to encrypt successor refresh tokens stored in `refresh_token_history`.
 - `REFRESH_IDLE_TTL`: Inactivity timeout string (default `"7d"`). Sliding window renewed on each refresh.
 - `REFRESH_ABSOLUTE_TTL`: Maximum session lifetime string (default `"30d"`). Hard ceiling never extended by rotation.

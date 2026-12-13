@@ -3,7 +3,8 @@
  *
  * Maintenance job for refresh-token history table (body mode only).
  *
- * Runs on an interval when REQ_BODY_TOKENS=true:
+ * Starts with the API and runs hourly (transport is chosen per tenant, so
+ * any tenant may have body-mode sessions):
  *   1. Delete history rows for sessions that are revoked or past absolute
  *      expiry by more than 1 day, in batches.
  *   2. Null out successorCiphertext for rows past the grace window.

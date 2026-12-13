@@ -183,7 +183,7 @@ describe("Phase 4 — Domain endpoints, settings, /health, and transport_changed
     }
   });
 
-  it("POST /dashboard/domain sets pending domain and rejects duplicate with 409 DOMAIN_IN_USE", async () => {
+  it("POST /dashboard/domain sets pending domain; a pending claim does not block others but a verified owner does", async () => {
     const resA = await app.fetch(
       new Request("http://localhost/dashboard/domain", {
         method: "POST",
@@ -205,17 +205,53 @@ describe("Phase 4 — Domain endpoints, settings, /health, and transport_changed
     expect(bodyA.data.instructions.txt.host).toBe("_sentinel-verify.auth.acme-phase4.com");
     expect(bodyA.data.instructions.txt.value).toMatch(/^sentinel-verify=[0-9a-f]{64}$/);
 
-    const resB = await app.fetch(
-      new Request("http://localhost/dashboard/domain", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Cookie: cookieB },
-        body: JSON.stringify({ domain: "auth.acme-phase4.com" }),
-      })
-    );
-    expect(resB.status).toBe(409);
-    expect(await resB.json()).toMatchObject({
-      error: { code: "DOMAIN_IN_USE" },
-    });
+    const claimB = (domain: string) =>
+      app.fetch(
+        new Request("http://localhost/dashboard/domain", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Cookie: cookieB },
+          body: JSON.stringify({ domain }),
+        })
+      );
+
+    // Anti-squatting: A's unproven claim does not lock B out. B gets its own token.
+    const resB = await claimB("auth.acme-phase4.com");
+    expect(resB.status).toBe(200);
+    const bodyB = (await resB.json()) as typeof bodyA;
+    expect(bodyB.data.status).toBe("pending");
+    expect(bodyB.data.instructions.txt.value).not.toBe(bodyA.data.instructions.txt.value);
+
+    // Once A proves ownership, nobody else can claim it...
+    await adminDb
+      .update(tenants)
+      .set({ domainStatus: "verified" })
+      .where(eq(tenants.id, tenantAId));
+    await claimB("auth.other-phase4.com");
+    const resB2 = await claimB("auth.acme-phase4.com");
+    expect(resB2.status).toBe(409);
+    expect(await resB2.json()).toMatchObject({ error: { code: "DOMAIN_IN_USE" } });
+
+    // ...and the database refuses a second verified owner outright.
+    const [b] = await adminDb
+      .select({ id: tenants.id })
+      .from(tenants)
+      .where(eq(tenants.adminEmail, TENANT_B_EMAIL));
+    await expect(
+      adminDb
+        .update(tenants)
+        .set({ customDomain: "auth.acme-phase4.com", domainStatus: "verified" })
+        .where(eq(tenants.id, b.id))
+    ).rejects.toThrow();
+
+    // Restore the state the following tests expect.
+    await adminDb
+      .update(tenants)
+      .set({ domainStatus: "pending" })
+      .where(eq(tenants.id, tenantAId));
+    await adminDb
+      .update(tenants)
+      .set({ customDomain: null, domainStatus: "none", domainVerificationToken: null })
+      .where(eq(tenants.id, b.id));
   });
 
   it("POST /dashboard/domain/verify handles CNAME mismatch, TXT mismatch, probe failure, and success to active", async () => {

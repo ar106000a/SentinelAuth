@@ -1,0 +1,2 @@
+ALTER TABLE "tenants" DROP CONSTRAINT "tenants_custom_domain_unique";--> statement-breakpoint
+CREATE UNIQUE INDEX "tenants_custom_domain_owned_unique" ON "tenants" USING btree ("custom_domain") WHERE "tenants"."domain_status" in ('verified', 'active', 'degraded');

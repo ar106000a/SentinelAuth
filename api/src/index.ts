@@ -49,11 +49,7 @@ app.use("*", logger());
 // app.use('*',logger());
 // 3. CORS
 const dashboardCors = cors({
-  origin: [
-    "http://localhost:3001",
-    "http://localhost:3002",
-    "http://localhost:3003",
-  ],
+  origin: env.DASHBOARD_ORIGINS,
   allowMethods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
   allowHeaders: [
     "Content-Type",

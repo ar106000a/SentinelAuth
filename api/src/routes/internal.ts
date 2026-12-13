@@ -22,7 +22,7 @@
  */
 import crypto from "crypto";
 import { Hono } from "hono";
-import { eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { adminDb } from "../db";
 import { tenants, type DomainStatus } from "../db/schema";
 import { env } from "../config/env";
@@ -78,7 +78,13 @@ internal.get("/domain-allowed", async (c) => {
   const [row] = await adminDb
     .select({ domainStatus: tenants.domainStatus })
     .from(tenants)
-    .where(eq(tenants.customDomain, domain))
+    // Several tenants may hold a pending claim; only a DNS-proven owner counts.
+    .where(
+      and(
+        eq(tenants.customDomain, domain),
+        inArray(tenants.domainStatus, [...ALLOWED_STATUSES])
+      )
+    )
     .limit(1);
 
   if (!row || !ALLOWED_STATUSES.has(row.domainStatus)) {

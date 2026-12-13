@@ -42,6 +42,10 @@ const envSchema = z.object({
     .min(1, "GMAIL_REFRESH_TOKEN is required")
     .optional(),
   GMAIL_SENDER: z.email("GMAIL_SENDER must be a valid email").optional(),
+  // How one-time codes are delivered. "console" prints them to the API log
+  // (local development and offline demos); "gmail" sends real email.
+  // Defaults to gmail in production and console everywhere else.
+  EMAIL_TRANSPORT: z.enum(["console", "gmail"]).optional(),
   // Master encryption key used to encrypt tenant private keys. Required in non-test envs.
   MASTER_ENCRYPTION_KEY: z
     .string()
@@ -58,6 +62,18 @@ const envSchema = z.object({
 
   //Deployment_relevant
   TRUSTED_PROXY_HOPS: z.coerce.number().default(0),
+
+  // Browser origins allowed to call /dashboard/* and /tenants/* with the
+  // dashboard cookie. Comma-separated.
+  DASHBOARD_ORIGINS: z
+    .string()
+    .default("http://localhost:3001,http://localhost:3002,http://localhost:3003")
+    .transform((v) =>
+      v
+        .split(",")
+        .map((o) => o.trim().replace(/\/+$/, ""))
+        .filter(Boolean)
+    ),
 
   // ── P0-6: Refresh-token transport ─────────────────────────────────────────
   // 32-byte AES key as 64 hex chars for encrypting grace-window successors.
@@ -165,6 +181,28 @@ if (data.NODE_ENV === "production" && data.DEV_SKIP_DOMAIN_CHECKS === true) {
   );
   process.exit(1);
 }
+data.EMAIL_TRANSPORT ??= data.NODE_ENV === "production" ? "gmail" : "console";
+
+if (data.NODE_ENV === "production" && data.EMAIL_TRANSPORT === "console") {
+  console.error("Invalid environment variables:");
+  console.error("  EMAIL_TRANSPORT: 'console' is not allowed when NODE_ENV=production");
+  process.exit(1);
+}
+
+if (data.EMAIL_TRANSPORT === "gmail" && data.NODE_ENV !== "test") {
+  const missing = [
+    "GMAIL_CLIENT_ID",
+    "GMAIL_CLIENT_SECRET",
+    "GMAIL_REFRESH_TOKEN",
+    "GMAIL_SENDER",
+  ].filter((k) => !data[k]);
+  if (missing.length > 0) {
+    console.error("Invalid environment variables:");
+    console.error(`  EMAIL_TRANSPORT=gmail requires: ${missing.join(", ")}`);
+    process.exit(1);
+  }
+}
+
 /**
  * Validated environment variables parsed and normalized for the application.
  */
@@ -184,6 +222,7 @@ export const env = data as {
   GMAIL_CLIENT_SECRET?: string;
   GMAIL_REFRESH_TOKEN?: string;
   GMAIL_SENDER?: string;
+  EMAIL_TRANSPORT: "console" | "gmail";
   MASTER_ENCRYPTION_KEY: string;
   JWT_ISSUER: string;
   JWT_REFRESH_SECRET: string;
@@ -192,6 +231,7 @@ export const env = data as {
   AI_ENGINE_TIMEOUT_MS: number;
   AI_ENGINE_URL: string;
   TRUSTED_PROXY_HOPS: number;
+  DASHBOARD_ORIGINS: string[];
   // P0-6
   REFRESH_SUCCESSOR_ENC_KEY: string;
   REFRESH_IDLE_TTL: string;

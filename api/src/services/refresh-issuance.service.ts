@@ -4,10 +4,14 @@
  * One helper that issues refresh credentials and owns body-mode rotation.
  * Called by both loginUser (auth.service.ts) and verifyMfaChallenge (mfa.service.ts).
  *
- * Cookie mode (REQ_BODY_TOKENS=false):
+ * The mode is per tenant and per request (see lib/transport.ts:
+ * computeTransportContext). Cookie mode needs a verified custom domain
+ * served on the request host; everything else uses body mode.
+ *
+ * Cookie mode:
  *   Returns the refresh JWT directly — the route handler sets the cookie.
  *
- * Body mode (REQ_BODY_TOKENS=true):
+ * Body mode:
  *   Creates the family and first history row, returns refresh JWT in result
  *   so the route can include it in JSON response body (no cookie).
  */
