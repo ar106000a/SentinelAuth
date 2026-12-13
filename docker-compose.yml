@@ -32,6 +32,65 @@ services:
       timeout: 5s
       retries: 5
 
+  # ── Full stack in Docker (optional) ──────────────────────────────────────
+  # `docker compose up -d` starts only Postgres and Redis (for `pnpm dev`).
+  # `docker compose --profile app up -d --build` also runs everything below.
+  # Secrets come from the root .env; addresses are overridden for Docker.
+
+  ai:
+    profiles: ["app"]
+    build: ./ai
+    ports:
+      - "8000:8000"
+
+  api:
+    profiles: ["app"]
+    build:
+      context: .
+      target: api
+    env_file: .env
+    environment:
+      NODE_ENV: development
+      DATABASE_URL: postgresql://sentinel:sentinel_dev_password@postgres:5432/sentinelauth
+      DATABASE_APP_URL: postgresql://app_user:app_user_password@postgres:5432/sentinelauth
+      REDIS_URL: redis://redis:6379
+      AI_ENGINE_URL: http://ai:8000
+    ports:
+      - "3000:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      ai:
+        condition: service_started
+
+  dashboard:
+    profiles: ["app"]
+    build:
+      context: .
+      target: dashboard
+      args:
+        NEXT_PUBLIC_API_URL: http://localhost:3000
+    environment:
+      API_INTERNAL_URL: http://api:3000
+    ports:
+      - "3001:3001"
+    depends_on: [api]
+
+  reference-app:
+    profiles: ["app"]
+    build:
+      context: .
+      target: reference-app
+      args:
+        NEXT_PUBLIC_SENTINEL_API_URL: http://localhost:3000
+        # From `pnpm --filter @sentinelauth/api db:seed-demo` (see VIVA.md).
+        NEXT_PUBLIC_SENTINEL_API_KEY: ${REFERENCE_APP_API_KEY:-}
+    ports:
+      - "3002:3002"
+    depends_on: [api]
+
 volumes:
   postgres_data:
   redis_data:

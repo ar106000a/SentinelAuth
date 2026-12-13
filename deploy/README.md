@@ -1,0 +1,71 @@
+# Deploying SentinelAuth
+
+Host-agnostic: any Linux machine with Docker and a public IP (a VPS, an EC2 /
+Compute Engine / Azure VM, a home server). Caddy provides HTTPS with automatic
+Let's Encrypt certificates.
+
+## What runs
+
+| Service | Image | Public |
+|---|---|---|
+| caddy | `caddy:2-alpine` | 80, 443 |
+| api | root `Dockerfile`, target `api` | via `https://API_DOMAIN` |
+| dashboard | root `Dockerfile`, target `dashboard` | via `https://DASHBOARD_DOMAIN` |
+| reference-app (optional, `--profile demo`) | root `Dockerfile`, target `reference-app` | via `https://DEMO_DOMAIN` |
+| ai | `ai/Dockerfile` (trains the model at build) | internal |
+| postgres, redis | official images, persistent volumes | internal |
+
+The API container runs `db:setup` on every start (migrations, application
+role, row-level security; all idempotent), then serves.
+
+## Steps
+
+1. **DNS.** Point A/AAAA records for `API_DOMAIN`, `DASHBOARD_DOMAIN` (and
+   `DEMO_DOMAIN` if used) at the server. Use one parent domain, e.g.
+   `api.example.com` and `dashboard.example.com`, so the dashboard can read its
+   session cookie (`COOKIE_DOMAIN=example.com`).
+2. **Configure.**
+   ```bash
+   cp deploy/.env.example deploy/.env
+   ```
+   Fill in every value. Secrets: `openssl rand -hex 32` (64 hex) for the two
+   encryption keys, `openssl rand -hex 64` for `JWT_REFRESH_SECRET` and
+   `COOKIE_SECRET`, and strong database passwords. Gmail credentials are
+   required: production never prints codes to the log.
+3. **Start.**
+   ```bash
+   docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env up -d --build
+   ```
+   Check `https://API_DOMAIN/health`.
+4. **Create your tenant** on `https://DASHBOARD_DOMAIN` (sign up, verify the
+   emailed code). Copy the API key and public key.
+5. **Allow your app's origin.** Dashboard → Settings → Allowed origins: add
+   every origin that calls the API (e.g. `https://app.example.com`). In
+   production an empty list blocks all browser origins.
+6. **Optional demo app.** Put the API key in `REFERENCE_APP_API_KEY`, then
+   ```bash
+   docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env --profile demo up -d --build
+   ```
+   Add `https://DEMO_DOMAIN` to the tenant's allowed origins.
+
+## Operations
+
+- **Update:** `git pull`, then the same `up -d --build` command.
+- **Logs:** `docker compose -f deploy/docker-compose.prod.yml logs -f api`
+- **Backups:** `docker compose -f deploy/docker-compose.prod.yml exec postgres pg_dump -U sentinel sentinelauth > backup.sql`
+- **Retrain the model:** rebuild the `ai` image (`up -d --build ai`).
+- **Custom auth domains (cookie transport):** tenants CNAME their auth host to
+  `EDGE_CNAME_TARGET` (defaults to `API_DOMAIN`) and verify it in the
+  dashboard. Serving those hosts needs an edge proxy with on-demand TLS that
+  asks `GET /internal/domain-allowed?domain=…` (header `X-Edge-Secret:
+  EDGE_SHARED_SECRET`) before issuing a certificate. Body transport, the
+  default, needs none of this.
+
+## Notes
+
+- `NEXT_PUBLIC_*` values are compiled into the Next.js bundles, so changing a
+  domain means rebuilding `dashboard` and `reference-app`.
+- `TRUSTED_PROXY_HOPS=1` is set because Caddy is the only proxy. If you add
+  another proxy or load balancer in front, increase it, or client IPs (used
+  for rate limits and risk scoring) will be wrong.
+- Postgres, Redis and the AI engine publish no ports. Keep it that way.

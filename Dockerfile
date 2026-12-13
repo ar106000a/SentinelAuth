@@ -1,0 +1,63 @@
+# syntax=docker/dockerfile:1
+#
+# Node services of the SentinelAuth monorepo. Pick one with --target:
+#   api            the SentinelAuth API (runs db:setup, then serves on :3000)
+#   dashboard      the tenant dashboard (Next.js, :3001)
+#   reference-app  the Ledgerline demo app (Next.js, :3002)
+# The AI engine has its own image: ai/Dockerfile.
+
+FROM node:22-bookworm-slim AS base
+ENV PNPM_HOME=/pnpm PATH=/pnpm:$PATH NEXT_TELEMETRY_DISABLED=1
+RUN corepack enable
+WORKDIR /repo
+
+# ── Dependencies (cached until a manifest or the lockfile changes) ──────────
+FROM base AS deps
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY api/package.json api/
+COPY sdk/package.json sdk/
+COPY dashboard/package.json dashboard/
+COPY sample-app/package.json sample-app/
+COPY reference-app/package.json reference-app/
+COPY packages/types/package.json packages/types/
+COPY packages/react/package.json packages/react/
+RUN --mount=type=cache,id=pnpm,target=/pnpm/store pnpm install --frozen-lockfile
+
+# ── Shared packages ─────────────────────────────────────────────────────────
+FROM deps AS packages
+COPY . .
+RUN pnpm --filter @sentinelauth/types build \
+ && pnpm --filter @sentinelauth/sdk build \
+ && pnpm --filter @sentinelauth/react build
+
+# ── API ─────────────────────────────────────────────────────────────────────
+FROM packages AS api
+RUN pnpm --filter @sentinelauth/api build
+ENV NODE_ENV=production PORT=3000
+EXPOSE 3000
+WORKDIR /repo/api
+# Migrations, app role and RLS are idempotent: safe on every start.
+CMD ["sh", "-c", "node dist/scripts/db-setup.js && exec node dist/index.js"]
+
+# ── Dashboard ───────────────────────────────────────────────────────────────
+FROM packages AS dashboard
+# Inlined into the browser bundle at build time.
+ARG NEXT_PUBLIC_API_URL=http://localhost:3000
+ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
+RUN pnpm --filter @sentinelauth/dashboard build
+ENV NODE_ENV=production
+EXPOSE 3001
+WORKDIR /repo/dashboard
+CMD ["pnpm", "exec", "next", "start", "-p", "3001"]
+
+# ── Reference app (Ledgerline) ──────────────────────────────────────────────
+FROM packages AS reference-app
+ARG NEXT_PUBLIC_SENTINEL_API_URL=http://localhost:3000
+ARG NEXT_PUBLIC_SENTINEL_API_KEY=
+ENV NEXT_PUBLIC_SENTINEL_API_URL=$NEXT_PUBLIC_SENTINEL_API_URL \
+    NEXT_PUBLIC_SENTINEL_API_KEY=$NEXT_PUBLIC_SENTINEL_API_KEY
+RUN pnpm --filter reference-app build
+ENV NODE_ENV=production
+EXPOSE 3002
+WORKDIR /repo/reference-app
+CMD ["pnpm", "exec", "next", "start", "-p", "3002"]
