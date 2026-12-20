@@ -2,11 +2,26 @@
 # Each hostname needs a DNS A/AAAA record pointing at this server.
 {
 	email {$ACME_EMAIL}
+
+	# Tenants' custom auth domains (cookie transport) get a certificate on
+	# first use, but only after the API confirms the domain belongs to a
+	# tenant that proved ownership in DNS. See the internal listener below.
+	on_demand_tls {
+		ask http://127.0.0.1:9180/internal/domain-allowed
+	}
+}
+
+(api) {
+	encode gzip
+	# Only the edge may send this header; drop any copy from the internet.
+	request_header -X-Edge-Secret
+	# Edge-only endpoints are never served publicly.
+	respond /internal/* 404
+	reverse_proxy api:3000
 }
 
 {$API_DOMAIN} {
-	encode gzip
-	reverse_proxy api:3000
+	import api
 }
 
 {$DASHBOARD_DOMAIN} {
@@ -14,8 +29,31 @@
 	reverse_proxy dashboard:3001
 }
 
-# Optional Ledgerline demo (start with: --profile demo)
-{$DEMO_DOMAIN} {
+# Optional Ledgerline demo (start with: --profile demo). DEMO_EXTRA_DOMAIN,
+# if set, serves the same app on a second hostname, e.g. one under a
+# tenant's own domain to show cookie transport.
+{$DEMO_DOMAIN} {$DEMO_EXTRA_DOMAIN} {
 	encode gzip
 	reverse_proxy reference-app:3002
+}
+
+# Any other hostname: a tenant's custom auth domain, CNAMEd to API_DOMAIN.
+# Without a certificate (ask refused) the TLS handshake fails, so unknown
+# hostnames get nothing.
+https:// {
+	tls {
+		on_demand
+	}
+	import api
+}
+
+# Internal: the `ask` endpoint for on-demand TLS. It listens on this
+# container's loopback only, so nothing outside Caddy can reach it, and adds
+# the edge secret that /internal/domain-allowed requires. With
+# EDGE_SHARED_SECRET empty the API answers 503 and no certificate is issued.
+http://127.0.0.1:9180 {
+	bind 127.0.0.1
+	reverse_proxy api:3000 {
+		header_up X-Edge-Secret "{$EDGE_SHARED_SECRET:unset}"
+	}
 }

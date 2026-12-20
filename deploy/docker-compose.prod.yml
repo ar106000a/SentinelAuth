@@ -115,7 +115,10 @@ services:
       API_DOMAIN: ${API_DOMAIN}
       DASHBOARD_DOMAIN: ${DASHBOARD_DOMAIN}
       DEMO_DOMAIN: ${DEMO_DOMAIN:-demo.invalid}
+      DEMO_EXTRA_DOMAIN: ${DEMO_EXTRA_DOMAIN:-}
       ACME_EMAIL: ${ACME_EMAIL}
+      # Sent with Caddy's on-demand TLS checks to /internal/domain-allowed.
+      EDGE_SHARED_SECRET: ${EDGE_SHARED_SECRET:-}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
