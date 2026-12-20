@@ -6,6 +6,7 @@ import {
   Settings,
 } from "lucide-react";
 import { NavLink } from "./NavLink";
+import { LogoMark } from "@/components/brand/LogoMark";
 
 /**
  * One nav item per real /dashboard/* endpoint in API_IMPLEMENTATION_DETAILS.md —
@@ -26,7 +27,8 @@ export function Sidebar() {
   return (
     <aside className="flex w-60 shrink-0 flex-col border-r border-[var(--color-border)] bg-[var(--color-surface)]">
       <div className="flex h-14 items-center px-4">
-        <span className="text-display-md text-[var(--color-text-primary)]">
+        <span className="text-display-md flex items-center gap-2.5 text-[var(--color-text-primary)]">
+          <LogoMark className="h-6 w-6" />
           SentinelAuth
         </span>
       </div>
