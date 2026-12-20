@@ -25,13 +25,26 @@ role, row-level security; all idempotent), then serves.
    `api.example.com` and `dashboard.example.com`, so the dashboard can read its
    session cookie (`COOKIE_DOMAIN=example.com`).
 2. **Configure.**
+
    ```bash
    cp deploy/.env.example deploy/.env
    ```
+
    Fill in every value. Secrets: `openssl rand -hex 32` (64 hex) for the two
    encryption keys, `openssl rand -hex 64` for `JWT_REFRESH_SECRET` and
-   `COOKIE_SECRET`, and strong database passwords. Gmail credentials are
-   required: production never prints codes to the log.
+   `COOKIE_SECRET`, and strong database passwords. Production never prints
+   codes to the log, so configure one email transport:
+   - `EMAIL_TRANSPORT=gmail` (default): the four `GMAIL_*` values.
+   - `EMAIL_TRANSPORT=ses`: `EMAIL_FROM` and `AWS_REGION`, a verified SES
+     domain identity (DKIM and DMARC records), and `ses:SendEmail` on the
+     instance role. On EC2 set the metadata hop limit to 2 so containers can
+     use the role.
+
+   Leave `EDGE_CNAME_TARGET` (defaults to `API_DOMAIN`) and
+   `EDGE_SHARED_SECRET` (disables `/internal/domain-allowed`) empty until you
+   run an edge proxy for custom domains. `POSTGRES_PASSWORD` is only applied
+   when the database volume is first created.
+
 3. **Start.**
    ```bash
    docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env up -d --build
