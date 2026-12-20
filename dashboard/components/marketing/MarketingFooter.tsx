@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { LogoMark } from "@/components/brand/LogoMark";
 import { Github, Twitter, Linkedin } from "lucide-react";
 
 const FOOTER_COLUMNS = [
@@ -40,7 +41,10 @@ export function MarketingFooter() {
       <div className="mx-auto max-w-6xl px-6 py-14">
         <div className="grid gap-10 sm:grid-cols-2 lg:grid-cols-4">
           <div>
-            <span className="text-display-md">SentinelAuth</span>
+            <span className="text-display-md flex items-center gap-2.5">
+              <LogoMark className="h-7 w-7" />
+              SentinelAuth
+            </span>
             <p className="text-caption mt-3 max-w-xs">
               Authentication that scores every login, not just gates it.
             </p>

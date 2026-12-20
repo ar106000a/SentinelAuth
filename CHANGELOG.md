@@ -43,6 +43,13 @@ deployment) are listed by release date.
 - Email settings for the transport not in use may be left empty; empty values
   count as unset instead of failing validation.
 
+### Added
+
+- The SentinelAuth logo (a keyhole inside a risk gauge) in `brand/`, as SVG
+  and PNG, and in the dashboard: browser-tab and home-screen icons, and the
+  mark beside the name in the site header, footer, sign-in page and app
+  sidebar.
+
 ### Fixed
 
 - A dashboard session cookie left on the parent domain (from an earlier
