@@ -20,7 +20,8 @@ x-api-env: &api-env
   REFRESH_SUCCESSOR_ENC_KEY: ${REFRESH_SUCCESSOR_ENC_KEY}
   JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET}
   COOKIE_SECRET: ${COOKIE_SECRET}
-  COOKIE_DOMAIN: ${COOKIE_DOMAIN}
+  # Empty (recommended): the dashboard session cookie is host-only.
+  COOKIE_DOMAIN: ${COOKIE_DOMAIN:-}
   DASHBOARD_ORIGINS: https://${DASHBOARD_DOMAIN}
   # One proxy (Caddy) sits in front of the API.
   TRUSTED_PROXY_HOPS: "1"
@@ -87,7 +88,8 @@ services:
       context: ..
       target: dashboard
       args:
-        NEXT_PUBLIC_API_URL: https://${API_DOMAIN}
+        # Browser calls go through the dashboard's own origin (see Caddyfile).
+        NEXT_PUBLIC_API_URL: https://${DASHBOARD_DOMAIN}/_api
     restart: unless-stopped
     environment:
       API_INTERNAL_URL: http://api:3000

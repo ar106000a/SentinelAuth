@@ -64,6 +64,8 @@ const envSchema = z.object({
     .string()
     .min(64, "JWT_REFRESH_SECRET must be at least 64 chars"),
   COOKIE_SECRET: z.string().min(64, "COOKIE_SECRET must be at least 64 chars"),
+  // Domain of the dashboard session cookie. Empty: host-only (recommended
+  // when the dashboard reaches the API through its own origin).
   COOKIE_DOMAIN: z.string().default("localhost"),
   AI_ENGINE_URL: z.url().default("http://localhost:8000"),
   AI_ENGINE_TIMEOUT_MS: z.coerce.number().default(5000),

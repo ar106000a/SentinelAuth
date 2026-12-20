@@ -13,6 +13,7 @@ import type {
   ForgotPasswordResponse,
   ResetPasswordResponse,
   MfaSetupResponse,
+  MfaStatusResponse,
   MfaVerifyResponse,
   RefreshResponse,
 } from "@sentinelauth/types";
@@ -34,6 +35,7 @@ export type {
   ForgotPasswordResponse,
   ResetPasswordResponse,
   MfaSetupResponse,
+  MfaStatusResponse,
   MfaVerifyResponse,
   RefreshResponse,
   TransportWire,
@@ -285,6 +287,17 @@ export class SentinelAuth extends EventTarget {
   }
 
   // ── MFA setup & management ──────────────────────────────────────────────────
+
+  /**
+   * Whether the signed-in user has two-factor authentication on. Asks the
+   * API, so the answer is the same on every device and domain.
+   */
+  async getMfaStatus(accessToken?: string): Promise<MfaStatusResponse> {
+    const token = accessToken ?? (await this.getValidAccessToken());
+    return this.http.get<MfaStatusResponse>("/api/auth/mfa/status", {
+      "X-User-Token": this.resolveToken(token ?? undefined),
+    });
+  }
 
   async setupMfa(accessToken?: string): Promise<MfaSetupResponse> {
     const token = this.resolveToken(accessToken);

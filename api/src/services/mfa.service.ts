@@ -78,6 +78,25 @@ export async function setupMfa(
 
   return { secret, qrCodeDataUri };
 }
+/** Whether the user has two-factor authentication turned on. */
+export async function getMfaStatus(
+  tenantId: string,
+  userId: string
+): Promise<{ mfaEnabled: boolean }> {
+  return withTenant(tenantId, async (client: PoolClient) => {
+    const tenantDb = drizzle(client, { schema });
+    const [user] = await tenantDb
+      .select({ mfaEnabled: users.mfaEnabled })
+      .from(users)
+      .where(and(eq(users.id, userId), eq(users.tenantId, tenantId)))
+      .limit(1);
+    if (!user) {
+      throw new NotFoundError("User");
+    }
+    return { mfaEnabled: user.mfaEnabled };
+  });
+}
+
 export async function enableMfa(
   tenantId: string,
   userId: string,

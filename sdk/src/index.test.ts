@@ -243,6 +243,32 @@ describe("SentinelAuth", () => {
       expect(result.secret).toBe("JBSWY3DPEHPK3PXP");
     });
 
+    it("getMfaStatus asks the API with X-User-Token", async () => {
+      mockFetchResponse({ success: true, data: { mfaEnabled: true } });
+
+      const sdk = new SentinelAuth({
+        apiUrl: "https://api.example.com",
+        apiKey: "key",
+      });
+      const result = await sdk.getMfaStatus("some-access-token");
+
+      const [url, options] = (global.fetch as ReturnType<typeof vi.fn>).mock
+        .calls[0];
+      expect(url).toBe("https://api.example.com/api/auth/mfa/status");
+      expect(options.method).toBe("GET");
+      expect(options.headers["X-User-Token"]).toBe("some-access-token");
+      expect(result).toEqual({ mfaEnabled: true });
+    });
+
+    it("getMfaStatus rejects when signed out", async () => {
+      const sdk = new SentinelAuth({
+        apiUrl: "https://api.example.com",
+        apiKey: "key",
+      });
+
+      await expect(sdk.getMfaStatus()).rejects.toThrow(SentinelAuthError);
+    });
+
     it("enableMfa sends code and X-User-Token", async () => {
       mockFetchResponse({
         success: true,

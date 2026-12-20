@@ -21,9 +21,9 @@ role, row-level security; all idempotent), then serves.
 ## Steps
 
 1. **DNS.** Point A/AAAA records for `API_DOMAIN`, `DASHBOARD_DOMAIN` (and
-   `DEMO_DOMAIN` if used) at the server. Use one parent domain, e.g.
-   `api.example.com` and `dashboard.example.com`, so the dashboard can read its
-   session cookie (`COOKIE_DOMAIN=example.com`).
+   `DEMO_DOMAIN` if used) at the server. The dashboard calls the API through
+   its own origin (`/_api`), so its session cookie stays on the dashboard host;
+   leave `COOKIE_DOMAIN` empty.
 2. **Configure.**
 
    ```bash
