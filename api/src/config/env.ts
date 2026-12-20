@@ -103,6 +103,9 @@ const envSchema = z.object({
   REFRESH_ABSOLUTE_TTL: z.string().default("30d"),
   // Grace window in seconds for lost-response idempotency replay.
   REFRESH_GRACE_SECONDS: z.coerce.number().default(10),
+  // Days to keep the security log (risk_logs) and remembered devices.
+  // The privacy policy states this period: change both together.
+  RISK_LOG_RETENTION_DAYS: z.coerce.number().int().min(30).default(365),
 
   // ── Per-tenant token transport ────────────────────────────────────────────
   EDGE_CNAME_TARGET: z.string().optional(),
@@ -263,6 +266,7 @@ export const env = data as {
   REFRESH_IDLE_TTL: string;
   REFRESH_ABSOLUTE_TTL: string;
   REFRESH_GRACE_SECONDS: number;
+  RISK_LOG_RETENTION_DAYS: number;
   // Per-tenant token transport
   EDGE_CNAME_TARGET?: string;
   EDGE_SHARED_SECRET?: string;

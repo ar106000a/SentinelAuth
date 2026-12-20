@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import {
@@ -85,6 +86,24 @@ export function RegisterForm() {
       >
         {submitting ? "Creating account…" : "Create your tenant"}
       </Button>
+
+      <p className="text-caption text-center">
+        By creating an account you agree to the{" "}
+        <Link
+          href="/terms"
+          className="text-[var(--color-text-primary)] underline underline-offset-2"
+        >
+          Terms of Service
+        </Link>{" "}
+        and{" "}
+        <Link
+          href="/privacy"
+          className="text-[var(--color-text-primary)] underline underline-offset-2"
+        >
+          Privacy Policy
+        </Link>
+        .
+      </p>
     </form>
   );
 }

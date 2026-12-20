@@ -1,14 +1,15 @@
 import Link from "next/link";
 import { LogoMark } from "@/components/brand/LogoMark";
 import { Github, Twitter, Linkedin } from "lucide-react";
+import { SITE } from "@/lib/site";
 
 const FOOTER_COLUMNS = [
   {
     heading: "Product",
     links: [
-      { href: "#features", label: "Features" },
-      { href: "#how-it-works", label: "How it works" },
-      { href: "#security", label: "Security" },
+      { href: "/#features", label: "Features" },
+      { href: "/#how-it-works", label: "How it works" },
+      { href: "/#security", label: "Security" },
     ],
   },
   {
@@ -16,6 +17,7 @@ const FOOTER_COLUMNS = [
     links: [
       { href: "/about", label: "About" },
       { href: "/contact", label: "Contact" },
+      ...(SITE.STATUS_URL ? [{ href: SITE.STATUS_URL, label: "Status" }] : []),
     ],
   },
   {
@@ -27,13 +29,13 @@ const FOOTER_COLUMNS = [
   },
 ];
 
-// TODO: replace with real profile URLs once they exist. Left as "#" rather
-// than a guessed/fabricated URL — a wrong social link is worse than none.
+// Profiles set to null in lib/site.ts are hidden: a dead link is worse than
+// none.
 const SOCIAL_LINKS = [
-  { icon: Github, href: "#", label: "GitHub" },
-  { icon: Twitter, href: "#", label: "X (Twitter)" },
-  { icon: Linkedin, href: "#", label: "LinkedIn" },
-];
+  { icon: Github, href: SITE.GITHUB_PROFILE_URL, label: "GitHub" },
+  { icon: Twitter, href: SITE.X_URL, label: "X (Twitter)" },
+  { icon: Linkedin, href: SITE.LINKEDIN_URL, label: "LinkedIn" },
+].filter((s): s is typeof s & { href: string } => Boolean(s.href));
 
 export function MarketingFooter() {
   return (
@@ -76,7 +78,6 @@ export function MarketingFooter() {
             © {new Date().getFullYear()} SentinelAuth. All rights reserved.
           </p>
           <div className="flex items-center gap-4">
-            {/* TODO: real social URLs — see comment above SOCIAL_LINKS */}
             {SOCIAL_LINKS.map((social) => (
               <a
                 key={social.label}
