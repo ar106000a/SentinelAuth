@@ -5,6 +5,10 @@
 #   dashboard      the tenant dashboard (Next.js, :3001)
 #   reference-app  the Ledgerline demo app (Next.js, :3002)
 # The AI engine has its own image: ai/Dockerfile.
+#
+# Each service runs as the unprivileged `node` user (uid 1000) from the base
+# image, not root. It reads the files built here and writes only to stdout,
+# except Next.js, which keeps a cache in .next (owned by `node` below).
 
 FROM node:22-bookworm-slim AS base
 ENV PNPM_HOME=/pnpm PATH=/pnpm:$PATH NEXT_TELEMETRY_DISABLED=1
@@ -36,6 +40,7 @@ RUN pnpm --filter @sentinelauth/api build
 ENV NODE_ENV=production PORT=3000
 EXPOSE 3000
 WORKDIR /repo/api
+USER node
 # Migrations, app role and RLS are idempotent: safe on every start.
 CMD ["sh", "-c", "node dist/scripts/db-setup.js && exec node dist/index.js"]
 
@@ -48,7 +53,10 @@ RUN pnpm --filter @sentinelauth/dashboard build
 ENV NODE_ENV=production
 EXPOSE 3001
 WORKDIR /repo/dashboard
-CMD ["pnpm", "exec", "next", "start", "-p", "3001"]
+RUN chown -R node:node .next
+USER node
+# Started with node directly: pnpm (via corepack) is set up for root only.
+CMD ["node", "node_modules/next/dist/bin/next", "start", "-p", "3001"]
 
 # ── Reference app (Ledgerline) ──────────────────────────────────────────────
 FROM packages AS reference-app
@@ -60,4 +68,6 @@ RUN pnpm --filter reference-app build
 ENV NODE_ENV=production
 EXPOSE 3002
 WORKDIR /repo/reference-app
-CMD ["pnpm", "exec", "next", "start", "-p", "3002"]
+RUN chown -R node:node .next
+USER node
+CMD ["node", "node_modules/next/dist/bin/next", "start", "-p", "3002"]

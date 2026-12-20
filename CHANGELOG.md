@@ -26,6 +26,12 @@ deployment) are listed by release date.
 
 ### Changed
 
+- Production hardening: Caddy sends security headers on every site (HSTS,
+  `X-Frame-Options: DENY` and `frame-ancestors 'none'` against clickjacking,
+  `nosniff`, a strict referrer policy) and drops `Server` and
+  `X-Powered-By`. The API, dashboard, reference app and AI engine containers
+  run as unprivileged users instead of root.
+
 - The production dashboard calls the API through its own origin
   (`https://<dashboard>/_api`), and with `COOKIE_DOMAIN` empty its
   `dashboard_session` cookie is host-only. Before, the cookie was scoped to
