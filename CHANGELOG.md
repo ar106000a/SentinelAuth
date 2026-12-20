@@ -43,6 +43,21 @@ deployment) are listed by release date.
 - Email settings for the transport not in use may be left empty; empty values
   count as unset instead of failing validation.
 
+### Added
+
+- Terms of Service and Privacy Policy pages on the dashboard site, linked
+  from the footer, the signup form and the demo app. Facts they state
+  (operator, contact, jurisdiction, retention) live in `dashboard/lib/legal.ts`.
+- A daily data-retention job: security-log entries and remembered devices are
+  deleted after `RISK_LOG_RETENTION_DAYS` (default 365), and expired
+  sessions, dashboard sessions and one-time codes are purged.
+
+### Changed
+
+- The SDK turns off FingerprintJS's usage statistics (`monitoring: false`),
+  so visitors' browsers no longer send occasional requests to FingerprintJS's
+  servers.
+
 ### Fixed
 
 - A dashboard session cookie left on the parent domain (from an earlier

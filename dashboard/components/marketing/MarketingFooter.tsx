@@ -5,9 +5,9 @@ const FOOTER_COLUMNS = [
   {
     heading: "Product",
     links: [
-      { href: "#features", label: "Features" },
-      { href: "#how-it-works", label: "How it works" },
-      { href: "#security", label: "Security" },
+      { href: "/#features", label: "Features" },
+      { href: "/#how-it-works", label: "How it works" },
+      { href: "/#security", label: "Security" },
     ],
   },
   {
@@ -29,9 +29,9 @@ const FOOTER_COLUMNS = [
 // TODO: replace with real profile URLs once they exist. Left as "#" rather
 // than a guessed/fabricated URL — a wrong social link is worse than none.
 const SOCIAL_LINKS = [
-  { icon: Github, href: "#", label: "GitHub" },
-  { icon: Twitter, href: "#", label: "X (Twitter)" },
-  { icon: Linkedin, href: "#", label: "LinkedIn" },
+  { icon: Github, href: "https://github.com/ar106000a", label: "GitHub" },
+  { icon: Twitter, href: "https://x.com/AliRaza27797131", label: "X (Twitter)" },
+  { icon: Linkedin, href: "https://linkedin.com/in/ar1062000a", label: "LinkedIn" },
 ];
 
 export function MarketingFooter() {

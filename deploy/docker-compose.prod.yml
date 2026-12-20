@@ -103,6 +103,7 @@ services:
       args:
         NEXT_PUBLIC_SENTINEL_API_URL: https://${API_DOMAIN}
         NEXT_PUBLIC_SENTINEL_API_KEY: ${REFERENCE_APP_API_KEY:-}
+        NEXT_PUBLIC_PRIVACY_URL: https://${DASHBOARD_DOMAIN}/privacy
     restart: unless-stopped
     depends_on: [api]
 

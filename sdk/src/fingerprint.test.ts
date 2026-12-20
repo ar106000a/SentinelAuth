@@ -40,6 +40,7 @@ describe("getDeviceFingerprint", () => {
     await getDeviceFingerprint();
 
     expect(FingerprintJS.load).toHaveBeenCalledTimes(1);
+    expect(FingerprintJS.load).toHaveBeenCalledWith({ monitoring: false });
   });
 
   it("dedupes concurrent calls into a single collection", async () => {
@@ -65,6 +66,7 @@ describe("getDeviceFingerprint", () => {
     expect(result2).toBe("concurrent-result");
     // Only one actual FingerprintJS.load() call despite two concurrent requests
     expect(FingerprintJS.load).toHaveBeenCalledTimes(1);
+    expect(FingerprintJS.load).toHaveBeenCalledWith({ monitoring: false });
   });
 
   it("throws when FingerprintJS fails", async () => {

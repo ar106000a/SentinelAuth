@@ -29,6 +29,7 @@ import {
 import authRoutes from "./routes/auth";
 import { assertRlsEnabled } from "./db/assert-rls";
 import { startCleanupJob } from "./services/refresh-cleanup.service";
+import { startRetentionJob } from "./services/data-retention.service";
 import { startDomainRecheckJob } from "./services/domain-recheck.service";
 import { setFlowTraceLogging } from "@sentinelauth/types";
 
@@ -176,6 +177,7 @@ if (process.env.NODE_ENV !== "test") {
     try {
       await assertRlsEnabled();
       startCleanupJob();
+      startRetentionJob();
       startDomainRecheckJob();
       serve({
         fetch: app.fetch,
