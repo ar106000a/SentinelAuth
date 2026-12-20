@@ -1,6 +1,6 @@
 import "server-only";
 import { cache } from "react";
-import { cookies } from "next/headers";
+import { sessionCookieHeader } from "@/lib/session-cookie";
 import { redirect } from "next/navigation";
 import { API_URL } from "@/lib/env";
 import type { DashboardMe } from "@/lib/api";
@@ -34,15 +34,14 @@ interface ErrorEnvelope {
  * page under app/app/ relies on this running before rendering.
  */
 export const requireDashboardSession = cache(async (): Promise<DashboardMe> => {
-  const cookieStore = await cookies();
-  const sessionToken = cookieStore.get("dashboard_session")?.value;
+  const sessionCookie = await sessionCookieHeader();
 
-  if (!sessionToken) {
+  if (!sessionCookie) {
     redirect("/login");
   }
 
   const res = await fetch(`${API_URL}/dashboard/me`, {
-    headers: { Cookie: `dashboard_session=${sessionToken}` },
+    headers: { Cookie: sessionCookie },
     cache: "no-store",
   });
 
@@ -63,16 +62,15 @@ export const requireDashboardSession = cache(async (): Promise<DashboardMe> => {
  */
 
 export async function redirectIfAuthenticated(): Promise<void> {
-  const cookieStore = await cookies();
-  const sessionToken = cookieStore.get("dashboard_session")?.value;
+  const sessionCookie = await sessionCookieHeader();
 
-  if (!sessionToken) return;
+  if (!sessionCookie) return;
 
   let shouldRedirect = false;
 
   try {
     const res = await fetch(`${API_URL}/dashboard/me`, {
-      headers: { Cookie: `dashboard_session=${sessionToken}` },
+      headers: { Cookie: sessionCookie },
       cache: "no-store",
     });
 

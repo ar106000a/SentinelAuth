@@ -45,6 +45,12 @@ deployment) are listed by release date.
 
 ### Fixed
 
+- A dashboard session cookie left on the parent domain (from an earlier
+  `COOKIE_DOMAIN`) no longer locks the admin out. The API accepts the first
+  valid one of several `dashboard_session` cookies, login deletes the
+  parent-domain copy, and logout works without a valid session, revoking
+  every session presented and clearing both copies.
+
 - Login for an unknown email now runs the same password check as a wrong
   password, so response time no longer reveals which emails are registered
   (dashboard and end-user logins).
