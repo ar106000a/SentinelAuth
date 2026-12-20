@@ -10,6 +10,16 @@ import { z } from "zod";
 // Load from root .env regardless of where the process starts from
 dotenv.config({ path: path.resolve(__dirname, "../../../.env") }); //loading this once and for all
 
+/** An optional variable where an empty string means "not set". */
+function optionalText<T extends z.ZodType>(schema: T) {
+  return z
+    .preprocess(
+      (v) => (typeof v === "string" && v.trim() === "" ? undefined : v),
+      schema.optional()
+    )
+    .optional();
+}
+
 const envSchema = z.object({
   // Database
   DATABASE_URL: z.url("DATABASE_URL must be a valid URL"),
@@ -30,22 +40,20 @@ const envSchema = z.object({
   ARGON2_MEMORY_COST: z.coerce.number().default(65536),
   ARGON2_TIME_COST: z.coerce.number().default(3),
   HIBP_TIMEOUT_MS: z.coerce.number().default(5000),
-  // Gmail
-  // Gmail credentials. Optional in test/CI; provide real values in prod/dev.
-  GMAIL_CLIENT_ID: z.string().min(1, "GMAIL_CLIENT_ID is required").optional(),
-  GMAIL_CLIENT_SECRET: z
-    .string()
-    .min(1, "GMAIL_CLIENT_SECRET is required")
-    .optional(),
-  GMAIL_REFRESH_TOKEN: z
-    .string()
-    .min(1, "GMAIL_REFRESH_TOKEN is required")
-    .optional(),
-  GMAIL_SENDER: z.email("GMAIL_SENDER must be a valid email").optional(),
+  // Gmail credentials, needed only when EMAIL_TRANSPORT=gmail. Empty values
+  // count as unset, so a compose file can pass them through blank.
+  GMAIL_CLIENT_ID: optionalText(z.string()),
+  GMAIL_CLIENT_SECRET: optionalText(z.string()),
+  GMAIL_REFRESH_TOKEN: optionalText(z.string()),
+  GMAIL_SENDER: optionalText(z.email("GMAIL_SENDER must be a valid email")),
+  // Amazon SES, needed only when EMAIL_TRANSPORT=ses. Credentials come from
+  // the standard AWS chain (on EC2: the instance role), never from here.
+  EMAIL_FROM: optionalText(z.email("EMAIL_FROM must be a valid email")),
+  AWS_REGION: optionalText(z.string()),
   // How one-time codes are delivered. "console" prints them to the API log
-  // (local development and offline demos); "gmail" sends real email.
+  // (local development and offline demos); "gmail" and "ses" send real email.
   // Defaults to gmail in production and console everywhere else.
-  EMAIL_TRANSPORT: z.enum(["console", "gmail"]).optional(),
+  EMAIL_TRANSPORT: optionalText(z.enum(["console", "gmail", "ses"])),
   // Master encryption key used to encrypt tenant private keys. Required in non-test envs.
   MASTER_ENCRYPTION_KEY: z
     .string()
@@ -193,16 +201,26 @@ if (data.NODE_ENV === "production" && data.EMAIL_TRANSPORT === "console") {
   process.exit(1);
 }
 
-if (data.EMAIL_TRANSPORT === "gmail" && data.NODE_ENV !== "test") {
-  const missing = [
+const EMAIL_TRANSPORT_REQUIRES: Record<string, string[]> = {
+  gmail: [
     "GMAIL_CLIENT_ID",
     "GMAIL_CLIENT_SECRET",
     "GMAIL_REFRESH_TOKEN",
     "GMAIL_SENDER",
-  ].filter((k) => !data[k]);
+  ],
+  ses: ["EMAIL_FROM", "AWS_REGION"],
+};
+
+if (data.NODE_ENV !== "test") {
+  const transport = data.EMAIL_TRANSPORT as string;
+  const missing = (EMAIL_TRANSPORT_REQUIRES[transport] ?? []).filter(
+    (k) => !data[k]
+  );
   if (missing.length > 0) {
     console.error("Invalid environment variables:");
-    console.error(`  EMAIL_TRANSPORT=gmail requires: ${missing.join(", ")}`);
+    console.error(
+      `  EMAIL_TRANSPORT=${transport} requires: ${missing.join(", ")}`
+    );
     process.exit(1);
   }
 }
@@ -226,7 +244,9 @@ export const env = data as {
   GMAIL_CLIENT_SECRET?: string;
   GMAIL_REFRESH_TOKEN?: string;
   GMAIL_SENDER?: string;
-  EMAIL_TRANSPORT: "console" | "gmail";
+  EMAIL_FROM?: string;
+  AWS_REGION?: string;
+  EMAIL_TRANSPORT: "console" | "gmail" | "ses";
   MASTER_ENCRYPTION_KEY: string;
   JWT_ISSUER: string;
   JWT_REFRESH_SECRET: string;

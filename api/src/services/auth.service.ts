@@ -237,6 +237,12 @@ export async function loginUser(input: LoginInput): Promise<LoginOutput> {
         )
       );
 
+    // Where this login comes from, stored in the audit log's own columns.
+    const geoColumns = {
+      geoLat: currentLocation ? currentLocation.lat.toString() : null,
+      geoLng: currentLocation ? currentLocation.lng.toString() : null,
+    };
+
     const now = new Date();
     const loginHour = now.getUTCHours();
     const featureVector = assembleFeatureVector({
@@ -329,6 +335,7 @@ export async function loginUser(input: LoginInput): Promise<LoginOutput> {
         ipAddress: ipAddress ?? null,
         userAgent: userAgent ?? null,
         fingerprint: fingerprint ?? null,
+        ...geoColumns,
         features: {
           ...featureVector,
           ...scoreMeta,
@@ -398,6 +405,7 @@ export async function loginUser(input: LoginInput): Promise<LoginOutput> {
       ipAddress: ipAddress ?? null,
       userAgent: userAgent ?? null, // was null
       fingerprint: fingerprint ?? null, // was null
+      ...geoColumns,
       features: {
         ...featureVector,
         ...scoreMeta,
