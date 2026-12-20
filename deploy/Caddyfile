@@ -26,7 +26,15 @@
 
 {$DASHBOARD_DOMAIN} {
 	encode gzip
-	reverse_proxy dashboard:3001
+	# The dashboard's own browser calls reach the API at /_api on this
+	# origin, so its session cookie stays host-only (COOKIE_DOMAIN empty) and
+	# is never sent to sibling subdomains such as the demo.
+	handle_path /_api/* {
+		import api
+	}
+	handle {
+		reverse_proxy dashboard:3001
+	}
 }
 
 # Optional Ledgerline demo (start with: --profile demo). DEMO_EXTRA_DOMAIN,

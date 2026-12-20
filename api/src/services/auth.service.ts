@@ -10,7 +10,12 @@ import { withTenant } from "../db/with-tenant";
 import { PoolClient } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import * as schema from "../db/schema/index";
-import { generateOtp, sha256, verifyPassword } from "../utils/crypto";
+import {
+  burnPasswordCheck,
+  generateOtp,
+  sha256,
+  verifyPassword,
+} from "../utils/crypto";
 import { hashToken, signJwt, verifyRefreshToken } from "../utils/jwt";
 import { env } from "../config/env";
 import { randomBytes, randomUUID } from "crypto";
@@ -116,6 +121,8 @@ export async function loginUser(input: LoginInput): Promise<LoginOutput> {
       .limit(1);
 
     if (!user) {
+      // Same work as a wrong password, so timing can't reveal accounts.
+      await burnPasswordCheck(password);
       await logFailedLogin(tenantId, undefined, {
         ipAddress: ipAddress ?? null,
         userAgent: userAgent ?? null,
@@ -123,17 +130,6 @@ export async function loginUser(input: LoginInput): Promise<LoginOutput> {
         reason: "unknown_email",
       });
       throw new AuthenticationError("Invalid Email or password.");
-    }
-    if (!user.isVerified) {
-      await logFailedLogin(tenantId, user.id, {
-        ipAddress: ipAddress ?? null,
-        userAgent: userAgent ?? null,
-        fingerprint: fingerprint ?? null,
-        reason: "email_not_verified",
-      });
-      throw new ForbiddenError(
-        "Email not verified. Check your inbox for a verification code."
-      );
     }
     const passwordValid = await verifyPassword(user.passwordHash, password);
     if (!passwordValid) {
@@ -144,6 +140,18 @@ export async function loginUser(input: LoginInput): Promise<LoginOutput> {
         reason: "wrong_password",
       });
       throw new AuthenticationError("Invalid email or password.");
+    }
+    // Only after the password, so this can't reveal unverified accounts.
+    if (!user.isVerified) {
+      await logFailedLogin(tenantId, user.id, {
+        ipAddress: ipAddress ?? null,
+        userAgent: userAgent ?? null,
+        fingerprint: fingerprint ?? null,
+        reason: "email_not_verified",
+      });
+      throw new ForbiddenError(
+        "Email not verified. Check your inbox for a verification code."
+      );
     }
 
     // ── Resolve location EARLY — before feature vector and before update ──

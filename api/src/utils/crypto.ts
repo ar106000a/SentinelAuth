@@ -18,6 +18,18 @@ export async function hashPassword(password: string): Promise<string> {
     parallelism: 1,
   });
 }
+let dummyHash: Promise<string> | null = null;
+
+/**
+ * Runs a password check against a throwaway hash. Call it when the account
+ * doesn't exist, so that answer takes as long as a wrong password and
+ * response timing can't reveal which emails are registered.
+ */
+export async function burnPasswordCheck(password: string): Promise<void> {
+  dummyHash ??= hashPassword(randomBytes(16).toString("hex"));
+  await verifyPassword(await dummyHash, password);
+}
+
 export async function verifyPassword(
   hash: string,
   password: string

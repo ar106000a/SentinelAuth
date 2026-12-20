@@ -8,6 +8,10 @@ deployment) are listed by release date.
 
 ### Added
 
+- `GET /api/auth/mfa/status` reports whether the signed-in user has
+  two-factor authentication on, with `getMfaStatus()` in the SDK and in
+  `useSentinelAuth()`. The access token doesn't carry this flag.
+
 - Custom auth domains in the production deployment: Caddy issues their
   certificates on demand, asking `/internal/domain-allowed` (with the edge
   secret) first, and serves them from the API, so cookie transport works on a
@@ -22,10 +26,24 @@ deployment) are listed by release date.
 
 ### Changed
 
+- The production dashboard calls the API through its own origin
+  (`https://<dashboard>/_api`), and with `COOKIE_DOMAIN` empty its
+  `dashboard_session` cookie is host-only. Before, the cookie was scoped to
+  the parent domain, so every sibling subdomain (such as the demo app)
+  received the dashboard admin's session.
+- Dashboard and end-user logins report "email not verified" only after a
+  correct password, so the message can't be used to find accounts.
+
 - Email settings for the transport not in use may be left empty; empty values
   count as unset instead of failing validation.
 
 ### Fixed
+
+- Login for an unknown email now runs the same password check as a wrong
+  password, so response time no longer reveals which emails are registered
+  (dashboard and end-user logins).
+- The reference app shows the real two-factor status from the API instead of
+  a per-browser hint, so it matches across devices and domains.
 
 - Sign-in audit events (`login_success`, `mfa_triggered`, `mfa_success`) now
   store the login's coordinates in `risk_logs.geo_lat` and `geo_lng`; before,

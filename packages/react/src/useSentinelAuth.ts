@@ -7,6 +7,7 @@ import type {
   ForgotPasswordResponse,
   ResetPasswordResponse,
   MfaSetupResponse,
+  MfaStatusResponse,
   MfaVerifyResponse,
 } from "@sentinelauth/types";
 
@@ -68,6 +69,12 @@ export function useSentinelAuth() {
     [sdk]
   );
 
+  const getMfaStatus = useCallback(
+    (accessToken?: string): Promise<MfaStatusResponse> =>
+      sdk.getMfaStatus(accessToken),
+    [sdk]
+  );
+
   const setupMfa = useCallback(
     (accessToken?: string): Promise<MfaSetupResponse> =>
       sdk.setupMfa(accessToken),
@@ -108,6 +115,7 @@ export function useSentinelAuth() {
     refresh,
     forgotPassword,
     resetPassword,
+    getMfaStatus,
     setupMfa,
     enableMfa,
     disableMfa,
