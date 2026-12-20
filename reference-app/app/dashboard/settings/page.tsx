@@ -42,7 +42,7 @@ export default function SettingsPage() {
           </dl>
         </Section>
 
-        <TwoFactorSection userId={user.id} />
+        <TwoFactorSection />
 
         <SessionSection />
 
@@ -59,22 +59,29 @@ export default function SettingsPage() {
   );
 }
 
-function TwoFactorSection({ userId }: { userId: string }) {
+function TwoFactorSection() {
+  const { getMfaStatus } = useSentinelAuth();
   const [view, setView] = useState<MfaView>("idle");
+  // null until SentinelAuth answers (or if it can't be reached).
   const [enabled, setEnabled] = useState<boolean | null>(null);
   const [message, setMessage] = useState<string | null>(null);
-  // The access token doesn't say whether 2FA is on, so the app remembers
-  // the last outcome it saw. The SentinelAuth API is the source of truth:
-  // it rejects setup when 2FA is already on, and disable when it is off.
-  const hintKey = `ledgerline_mfa_${userId}`;
 
+  // Asked from the API, so every device and domain shows the same answer.
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- hydrating from localStorage
-    setEnabled(localStorage.getItem(hintKey) === "on");
-  }, [hintKey]);
+    let cancelled = false;
+    getMfaStatus()
+      .then(({ mfaEnabled }) => {
+        if (!cancelled) setEnabled(mfaEnabled);
+      })
+      .catch(() => {
+        // Unknown: the section still offers both setup and "turn it off".
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [getMfaStatus]);
 
   const remember = (on: boolean) => {
-    localStorage.setItem(hintKey, on ? "on" : "off");
     setEnabled(on);
     setView("idle");
   };
@@ -122,14 +129,15 @@ function TwoFactorSection({ userId }: { userId: string }) {
                   );
                 }}
               />
-              {/* The "Off" badge is a local hint, so 2FA may already be on
-                  (e.g. enabled from another browser). */}
-              <button
-                className="mt-3 text-sm text-muted hover:text-foreground hover:underline"
-                onClick={() => open("disable")}
-              >
-                Already on? Turn it off
-              </button>
+              {/* Only when the status couldn't be loaded. */}
+              {enabled === null && (
+                <button
+                  className="mt-3 text-sm text-muted hover:text-foreground hover:underline"
+                  onClick={() => open("disable")}
+                >
+                  Already on? Turn it off
+                </button>
+              )}
             </div>
           )}
         </div>

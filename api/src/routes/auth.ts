@@ -32,6 +32,7 @@ import { and, eq } from "drizzle-orm";
 import {
   disableMfa,
   enableMfa,
+  getMfaStatus,
   setupMfa,
   verifyMfaChallenge,
 } from "../services/mfa.service";
@@ -491,6 +492,12 @@ auth.post("/reset-password", async (c) => {
     },
     200
   );
+});
+
+// The access token doesn't carry the MFA flag, so apps ask for it here.
+auth.get("/mfa/status", userAuth, async (c) => {
+  const result = await getMfaStatus(c.get("tenantId"), c.get("userId"));
+  return successResponse(c, result, 200);
 });
 
 auth.post("/mfa/setup", userAuth, async (c) => {

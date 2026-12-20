@@ -189,6 +189,10 @@ export interface ResetPasswordResponse {
   message: string;
 }
 
+export interface MfaStatusResponse {
+  mfaEnabled: boolean;
+}
+
 export interface MfaSetupResponse {
   secret: string;
   qrCodeDataUri: string;

@@ -1,5 +1,15 @@
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import {
+  describe,
+  it,
+  expect,
+  beforeAll,
+  afterAll,
+  afterEach,
+  vi,
+} from "vitest";
+import argon2 from "argon2";
 import app from "../index.js";
+import { env } from "../config/env.js";
 import { adminDb } from "../db/index.js";
 import { tenants } from "../db/schema/index.js";
 import { eq } from "drizzle-orm";
@@ -11,6 +21,7 @@ import type {
 } from "@sentinelauth/types";
 
 const TENANT_EMAIL = "dashboard-auth-test@sentineltest.com";
+const UNVERIFIED_EMAIL = "dashboard-auth-unverified@sentineltest.com";
 const TENANT_PASSWORD = "SuperSecure!Password123";
 let sessionCookie: string;
 
@@ -39,7 +50,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await cleanupTenants([TENANT_EMAIL]);
+  await cleanupTenants([TENANT_EMAIL, UNVERIFIED_EMAIL]);
 });
 
 describe("POST /dashboard/login", () => {
@@ -191,5 +202,71 @@ describe("POST /dashboard/logout", () => {
     );
 
     expect(res.status).toBe(401);
+  });
+});
+
+function login(adminEmail: string, password: string) {
+  return app.fetch(
+    new Request("http://localhost/dashboard/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ adminEmail, password }),
+    })
+  );
+}
+
+describe("dashboard session cookie scope", () => {
+  const original = env.COOKIE_DOMAIN;
+  afterEach(() => {
+    env.COOKIE_DOMAIN = original;
+  });
+
+  it("is host-only when COOKIE_DOMAIN is empty", async () => {
+    env.COOKIE_DOMAIN = "";
+    const res = await login(TENANT_EMAIL, TENANT_PASSWORD);
+
+    expect(res.status).toBe(200);
+    expect(res.headers.get("set-cookie")).toContain("dashboard_session=");
+    expect(res.headers.get("set-cookie")).not.toMatch(/Domain=/i);
+  });
+
+  it("uses COOKIE_DOMAIN when set", async () => {
+    env.COOKIE_DOMAIN = "example.com";
+    const res = await login(TENANT_EMAIL, TENANT_PASSWORD);
+
+    expect(res.headers.get("set-cookie")).toContain("Domain=example.com");
+  });
+});
+
+describe("dashboard login does not reveal accounts", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("runs a password check for an unknown email too", async () => {
+    const verify = vi.spyOn(argon2, "verify");
+    const res = await login("nobody-here@sentineltest.com", TENANT_PASSWORD);
+
+    expect(res.status).toBe(401);
+    expect(verify).toHaveBeenCalledTimes(1);
+  });
+
+  it("only says 'not verified' after a correct password", async () => {
+    await app.fetch(
+      new Request("http://localhost/tenants/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: "Unverified Corp",
+          adminEmail: UNVERIFIED_EMAIL,
+          password: TENANT_PASSWORD,
+        }),
+      })
+    );
+
+    expect((await login(UNVERIFIED_EMAIL, "Wrong!Password123")).status).toBe(
+      401
+    );
+    expect((await login(UNVERIFIED_EMAIL, TENANT_PASSWORD)).status).toBe(403);
   });
 });

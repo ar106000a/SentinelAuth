@@ -14,6 +14,7 @@ import {
 import type {
   ApiSuccessResponse,
   MfaSetupResponse,
+  MfaStatusResponse,
   LoginSuccessResponse,
 } from "@sentinelauth/types";
 
@@ -355,5 +356,67 @@ describe("POST /api/auth/mfa/disable", () => {
     );
 
     expect(res.status).toBe(400);
+  });
+});
+
+describe("GET /api/auth/mfa/status", () => {
+  async function status() {
+    const res = await app.fetch(
+      new Request("http://localhost/api/auth/mfa/status", {
+        headers: userHeaders(),
+      })
+    );
+    const body = (await res.json()) as ApiSuccessResponse<MfaStatusResponse>;
+    return { res, body };
+  }
+
+  it("reports MFA off", async () => {
+    const { res, body } = await status();
+
+    expect(res.status).toBe(200);
+    expect(body.data).toEqual({ mfaEnabled: false });
+  });
+
+  it("reports MFA on once enabled, and off again after disable", async () => {
+    const setup = await app.fetch(
+      new Request("http://localhost/api/auth/mfa/setup", {
+        method: "POST",
+        headers: userHeaders(),
+      })
+    );
+    const { data } =
+      (await setup.json()) as ApiSuccessResponse<MfaSetupResponse>;
+    await app.fetch(
+      new Request("http://localhost/api/auth/mfa/enable", {
+        method: "POST",
+        headers: userHeaders(),
+        body: JSON.stringify({ code: await generate({ secret: data.secret }) }),
+      })
+    );
+
+    expect((await status()).body.data).toEqual({ mfaEnabled: true });
+
+    await app.fetch(
+      new Request("http://localhost/api/auth/mfa/disable", {
+        method: "POST",
+        headers: userHeaders(),
+        body: JSON.stringify({
+          password: USER_PASSWORD,
+          code: await generate({ secret: data.secret }),
+        }),
+      })
+    );
+
+    expect((await status()).body.data).toEqual({ mfaEnabled: false });
+  });
+
+  it("requires a user token", async () => {
+    const res = await app.fetch(
+      new Request("http://localhost/api/auth/mfa/status", {
+        headers: authHeaders(),
+      })
+    );
+
+    expect(res.status).toBe(401);
   });
 });

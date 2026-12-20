@@ -15,6 +15,7 @@ import {
   ValidationError,
 } from "../utils/error";
 import {
+  burnPasswordCheck,
   generateOtp,
   hashPassword,
   sha256,
@@ -54,18 +55,22 @@ export async function loginTenant(
     .limit(1);
 
   if (!tenant) {
-    throw new AuthenticationError("Invalid email or password."); //generic error: no enumeration
-  }
-
-  if (!tenant.isVerified) {
-    throw new ForbiddenError(
-      "Email not verified. Complete verification before logging in."
-    );
+    // Same work and same answer as a wrong password: no enumeration by
+    // message or by timing.
+    await burnPasswordCheck(password);
+    throw new AuthenticationError("Invalid email or password.");
   }
 
   const valid = await verifyPassword(tenant.passwordHash, password);
   if (!valid) {
-    throw new AuthenticationError("Invalid email or password"); //again generic error
+    throw new AuthenticationError("Invalid email or password.");
+  }
+
+  // Only after the password, so this can't reveal unverified accounts.
+  if (!tenant.isVerified) {
+    throw new ForbiddenError(
+      "Email not verified. Complete verification before logging in."
+    );
   }
 
   const rawToken = randomBytes(32).toString("hex");

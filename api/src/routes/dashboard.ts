@@ -46,6 +46,16 @@ import {
 
 const dashboard = new Hono();
 
+/**
+ * The dashboard session cookie's Domain. Empty COOKIE_DOMAIN leaves it out,
+ * so the cookie belongs to the one host that set it (the dashboard, when its
+ * API calls go through the dashboard's own origin) and no sibling subdomain
+ * ever receives it.
+ */
+function sessionCookieDomain(): { domain?: string } {
+  return env.COOKIE_DOMAIN ? { domain: env.COOKIE_DOMAIN } : {};
+}
+
 dashboard.post("/login", async (c) => {
   const body = await c.req.json().catch(() => {
     throw new ValidationError("Request body must be valid json");
@@ -65,7 +75,7 @@ dashboard.post("/login", async (c) => {
     sameSite: "Strict",
     maxAge: 24 * 60 * 60,
     path: "/",
-    domain: env.COOKIE_DOMAIN,
+    ...sessionCookieDomain(),
   });
   return successResponse(
     c,
@@ -86,7 +96,7 @@ dashboard.post("logout", dashboardAuth, async (c) => {
   }
   deleteCookie(c, "dashboard_session", {
     path: "/",
-    domain: env.COOKIE_DOMAIN,
+    ...sessionCookieDomain(),
   });
   return successResponse(c, { message: "Logged out successfully" }, 200);
 });
