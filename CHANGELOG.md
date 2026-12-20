@@ -8,6 +8,13 @@ deployment) are listed by release date.
 
 ### Added
 
+- Custom auth domains in the production deployment: Caddy issues their
+  certificates on demand, asking `/internal/domain-allowed` (with the edge
+  secret) first, and serves them from the API, so cookie transport works on a
+  single server without a separate edge proxy. `/internal/*` is no longer
+  served on public hostnames. `DEMO_EXTRA_DOMAIN` serves the demo app on a
+  second hostname.
+
 - Amazon SES email transport (`EMAIL_TRANSPORT=ses`, `EMAIL_FROM`,
   `AWS_REGION`). Credentials come from the standard AWS chain, so on EC2 the
   instance role is used and no access keys are stored. Gmail stays the

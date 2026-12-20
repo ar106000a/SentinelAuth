@@ -67,11 +67,16 @@ role, row-level security; all idempotent), then serves.
 - **Logs:** `docker compose -f deploy/docker-compose.prod.yml logs -f api`
 - **Backups:** `docker compose -f deploy/docker-compose.prod.yml exec postgres pg_dump -U sentinel sentinelauth > backup.sql`
 - **Retrain the model:** rebuild the `ai` image (`up -d --build ai`).
-- **Custom auth domains (cookie transport):** tenants CNAME their auth host to
-  `EDGE_CNAME_TARGET` (defaults to `API_DOMAIN`) and verify it in the
-  dashboard. Serving those hosts needs an edge proxy with on-demand TLS that
-  asks `GET /internal/domain-allowed?domain=…` (header `X-Edge-Secret:
-EDGE_SHARED_SECRET`) before issuing a certificate. Body transport, the
+- **Custom auth domains (cookie transport):** set `EDGE_SHARED_SECRET`
+  (`openssl rand -hex 32`) and restart `api` and `caddy`. Tenants CNAME their
+  auth host to `EDGE_CNAME_TARGET` (defaults to `API_DOMAIN`), add the TXT
+  record the dashboard shows, and press Verify. Caddy issues a certificate for
+  a custom domain on its first HTTPS request, only after
+  `/internal/domain-allowed` confirms the domain is verified; the first Verify
+  marks it `verified`, a second one (once the certificate exists) `active`.
+  The tenant's app must run on the same registrable domain (e.g. `app.` next
+  to `auth.`), and its origin must be in the tenant's allowed origins. With
+  the secret empty no custom domain gets a certificate; body transport, the
   default, needs none of this.
 
 ## Notes
