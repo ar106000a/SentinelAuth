@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { LogoMark } from "@/components/brand/LogoMark";
 import { buttonVariants } from "@/components/ui/Button";
 import { MobileNav } from "@/components/marketing/MobileNav";
 import { sessionCookieHeader } from "@/lib/session-cookie";
@@ -31,7 +32,11 @@ export async function MarketingHeader() {
   return (
     <header className="sticky top-0 z-20 border-b border-[var(--color-border)] bg-[var(--color-base)]/80 backdrop-blur">
       <div className="relative mx-auto flex h-16 max-w-6xl items-center justify-between px-6">
-        <Link href="/" className="text-display-md shrink-0">
+        <Link
+          href="/"
+          className="text-display-md flex shrink-0 items-center gap-2.5"
+        >
+          <LogoMark className="h-7 w-7" />
           SentinelAuth
         </Link>
 

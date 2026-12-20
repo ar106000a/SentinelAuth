@@ -60,6 +60,10 @@ deployment) are listed by release date.
 - The SDK turns off FingerprintJS's usage statistics (`monitoring: false`),
   so visitors' browsers no longer send occasional requests to FingerprintJS's
   servers.
+- The SentinelAuth logo (a keyhole inside a risk gauge) in `brand/`, as SVG
+  and PNG, and in the dashboard: browser-tab and home-screen icons, and the
+  mark beside the name in the site header, footer, sign-in page and app
+  sidebar.
 
 ### Fixed
 
