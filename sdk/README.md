@@ -28,7 +28,9 @@ tenant **API key**.
 
   const auth = new SentinelAuth({
     apiUrl: "https://api.your-sentinelauth.com",
-    apiKey: "YOUR_TENANT_API_KEY",
+    // Dashboard → API keys. Publishable keys are safe in browser code;
+    // never put the secret key (sk_…) here.
+    publishableKey: "pk_…",
   });
 
   const login = document.getElementById("login");

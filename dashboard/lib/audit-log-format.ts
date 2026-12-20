@@ -27,7 +27,10 @@ const EVENT_LABELS: Record<string, string> = {
   credential_stuffing_detected: "Credential stuffing",
   gdpr_user_deleted: "User deleted (GDPR)",
   tenant_password_reset: "Admin password reset",
-  key_rotated: "API key rotated",
+  key_rotated: "API keys rotated",
+  secret_key_rolled: "Secret key rolled",
+  publishable_key_rolled: "Publishable key rolled",
+  signing_key_rotated: "Signing key rotated",
   transport_changed: "Token transport changed",
   settings_updated: "Settings changed",
 };
@@ -75,6 +78,9 @@ export const EVENT_GROUPS: { label: string; all: string; types: string[] }[] = [
     label: "Admin",
     all: "All admin events",
     types: [
+      "secret_key_rolled",
+      "publishable_key_rolled",
+      "signing_key_rotated",
       "key_rotated",
       "settings_updated",
       "transport_changed",

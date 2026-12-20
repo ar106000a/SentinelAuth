@@ -138,7 +138,11 @@ Stores tenant (organization/application owner) accounts.
 - `adminEmail` (`text`, Not Null, Unique)
 - `passwordHash` (`text`, Not Null) — Argon2id hash.
 - `publicKey` (`text`, Not Null) — RSA 2048-bit Public Key in PEM format.
-- `secretKeyHash` (`text`, Not Null) — SHA-256 hash of the tenant's API Secret Key.
+- `secretKeyHash` (`text`, Not Null) — SHA-256 hash of the tenant's secret key (`sk_…`; keys issued before the split have no prefix).
+- `publishableKey` (`text`, Not Null, Unique) — the browser key (`pk_…`), stored as is (public by design).
+- `previousSecretKeyHash`, `previousSecretKeyExpiresAt`, `previousPublishableKey`, `previousPublishableKeyExpiresAt` — the key replaced by the last roll, accepted until its expiry (24 hours).
+- `legacyKeysUntil` (`timestamp`) — until when a secret key is still accepted from browsers (tenants created before the split: 30 days after migration 0012). Null: never.
+- `legacyBrowserUseAt` (`timestamp`) — last time a secret key arrived from a browser (updated at most hourly); drives the dashboard warning.
 - `settings` (`jsonb`, Not Null, default: `{ riskThreshold: 0.7, failOpen: true }`)
 - `isVerified` (`boolean`, Not Null, default: `false`)
 - `privateKeyEncrypted` (`text`, Not Null, default: `"sample"`) — AES-256-OCB encrypted RSA Private Key.
@@ -457,11 +461,11 @@ Requests flow through middleware in the following order:
 ### Middleware Implementations (`src/middleware/`)
 
 - **`tenantContext` (`src/middleware/tenant-context.ts`)**:
-  - Extracts `Authorization: Bearer <secretKey>`.
-  - Hashes `<secretKey>` using SHA-256.
-  - Queries `tenants` table for matching `secretKeyHash`.
+  - Extracts `Authorization: Bearer <key>`. A `pk_` prefix means a publishable key (matched as is against `publishableKey`, or `previousPublishableKey` before its expiry); anything else is a secret key (SHA-256, matched against `secretKeyHash` or `previousSecretKeyHash` before its expiry).
   - Verifies `tenant.isVerified === true` (otherwise throws `ForbiddenError`).
-  - Sets context variables: `c.set("tenantId")`, `c.set("tenantName")`, `c.set("tenantSettings")`.
+  - Publishable key without an `Origin` header (a server call): `403 PUBLISHABLE_KEY_SERVER_USE`. `tenantOriginGuard` then checks the origin against `allowedOrigins`.
+  - Secret key with an `Origin` header (a browser call): `403 SECRET_KEY_IN_BROWSER`, unless `legacyKeysUntil` is in the future, in which case it is accepted with an `X-SentinelAuth-Warning` header and `legacyBrowserUseAt` is recorded.
+  - Sets context variables: `c.set("tenantId")`, `c.set("tenantName")`, `c.set("tenantSettings")`, `c.set("apiKeyType")`.
 - **`userAuth` (`src/middleware/user-auth.ts`)**:
   - Protects user-authenticated routes. Reads `X-User-Token` header.
   - Fetches tenant's `publicKey` from DB.
@@ -529,7 +533,8 @@ Requests flow through middleware in the following order:
     "data": {
       "tenantId": "uuid",
       "publicKey": "-----BEGIN PUBLIC KEY-----\n...",
-      "secretKey": "64-char-hex-string",
+      "publishableKey": "pk_ + 48 hex chars",
+      "secretKey": "sk_ + 64 hex chars",
       "message": "Email verified. Store your secret key securely- it will not be shown again."
     },
     "timestamp": "..."
@@ -692,10 +697,28 @@ https:// {
 `127.0.0.1:3000`). `EDGE_SHARED_SECRET` must match the API's value (at least
 32 characters).
 
-#### `POST /dashboard/keys/rotate`
+#### `GET /dashboard/keys`
 
 - **Middleware**: `dashboardAuth`
-- **Flow**: Generates new RSA 2048-bit keypair and new 32-byte API Secret Key -> Encrypts private key -> Updates tenant credentials in DB -> Revokes ALL active user sessions in `sessions` table (`isRevoked = true`) -> Logs `key_rotated` to `risk_logs` -> Returns new `publicKey` and `secretKey`.
+- **Response**: `publishableKey`, `publicKey` (PEM), `previousPublishableKeyExpiresAt`, `previousSecretKeyExpiresAt`, `legacyKeysUntil`, `legacyBrowserUseAt` (expired times are returned as `null`). Never returns a secret.
+
+#### `POST /dashboard/keys/secret/roll`
+
+- **Middleware**: `dashboardAuth`
+- **Flow**: New `sk_` key -> current hash moves to `previousSecretKeyHash`, valid 24 hours -> logs `secret_key_rolled`. No sessions are revoked.
+- **Response**: `secretKey` (shown once), `previousKeyExpiresAt`.
+
+#### `POST /dashboard/keys/publishable/roll`
+
+- **Middleware**: `dashboardAuth`
+- **Flow**: New `pk_` key -> current key moves to `previousPublishableKey`, valid 24 hours -> logs `publishable_key_rolled`. No sessions are revoked.
+- **Response**: `publishableKey`, `previousKeyExpiresAt`.
+
+#### `POST /dashboard/keys/signing/rotate`
+
+- **Middleware**: `dashboardAuth`
+- **Flow**: New RSA 2048-bit key pair (private key encrypted) -> revokes ALL sessions of the tenant (tokens signed with the old key no longer verify) -> logs `signing_key_rotated`. API keys are unchanged.
+- **Response**: `publicKey`, `revokedSessions`.
 
 #### `GET /dashboard/audit-logs`
 

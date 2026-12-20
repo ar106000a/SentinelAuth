@@ -34,15 +34,19 @@ function mockFetchResponse(body: unknown, status = 200) {
 
 describe("SentinelAuth", () => {
   it("throws if apiUrl is missing", () => {
-    expect(() => new SentinelAuth({ apiUrl: "", apiKey: "key" })).toThrow(
-      "apiUrl is required"
-    );
+    expect(
+      () => new SentinelAuth({ apiUrl: "", publishableKey: "pk_key" })
+    ).toThrow("apiUrl is required");
   });
 
   it("throws if apiKey is missing", () => {
     expect(
-      () => new SentinelAuth({ apiUrl: "https://api.example.com", apiKey: "" })
-    ).toThrow("apiKey is required");
+      () =>
+        new SentinelAuth({
+          apiUrl: "https://api.example.com",
+          publishableKey: "",
+        })
+    ).toThrow("publishableKey is required");
   });
 
   it("register calls the correct endpoint", async () => {
@@ -50,7 +54,7 @@ describe("SentinelAuth", () => {
 
     const sdk = new SentinelAuth({
       apiUrl: "https://api.example.com",
-      apiKey: "key",
+      publishableKey: "pk_key",
     });
 
     await sdk.register("user@example.com", "password123");
@@ -77,7 +81,7 @@ describe("SentinelAuth", () => {
 
     const sdk = new SentinelAuth({
       apiUrl: "https://api.example.com",
-      apiKey: "key",
+      publishableKey: "pk_key",
     });
 
     const result = await sdk.login("user@example.com", "password123");
@@ -89,7 +93,7 @@ describe("SentinelAuth", () => {
 
     const sdk = new SentinelAuth({
       apiUrl: "https://api.example.com",
-      apiKey: "key",
+      publishableKey: "pk_key",
     });
 
     await sdk.logout("some-jwt-token");
@@ -115,7 +119,7 @@ describe("SentinelAuth", () => {
 
     const sdk = new SentinelAuth({
       apiUrl: "https://api.example.com",
-      apiKey: "key",
+      publishableKey: "pk_key",
     });
     await sdk.login("user@example.com", "password123");
 
@@ -140,7 +144,7 @@ describe("SentinelAuth", () => {
 
     const sdk = new SentinelAuth({
       apiUrl: "https://api.example.com",
-      apiKey: "key",
+      publishableKey: "pk_key",
     });
     await sdk.login("user@example.com", "password123");
 
@@ -161,7 +165,7 @@ describe("SentinelAuth", () => {
 
       const sdk = new SentinelAuth({
         apiUrl: "https://api.example.com",
-        apiKey: "key",
+        publishableKey: "pk_key",
       });
       const result = await sdk.forgotPassword("user@example.com");
 
@@ -183,7 +187,7 @@ describe("SentinelAuth", () => {
 
       const sdk = new SentinelAuth({
         apiUrl: "https://api.example.com",
-        apiKey: "key",
+        publishableKey: "pk_key",
       });
       await sdk.resetPassword("user@example.com", "123456", "NewPassword!123");
 
@@ -211,7 +215,7 @@ describe("SentinelAuth", () => {
 
       const sdk = new SentinelAuth({
         apiUrl: "https://api.example.com",
-        apiKey: "key",
+        publishableKey: "pk_key",
       });
 
       await expect(
@@ -232,7 +236,7 @@ describe("SentinelAuth", () => {
 
       const sdk = new SentinelAuth({
         apiUrl: "https://api.example.com",
-        apiKey: "key",
+        publishableKey: "pk_key",
       });
       const result = await sdk.setupMfa("some-access-token");
 
@@ -248,7 +252,7 @@ describe("SentinelAuth", () => {
 
       const sdk = new SentinelAuth({
         apiUrl: "https://api.example.com",
-        apiKey: "key",
+        publishableKey: "pk_key",
       });
       const result = await sdk.getMfaStatus("some-access-token");
 
@@ -263,7 +267,7 @@ describe("SentinelAuth", () => {
     it("getMfaStatus rejects when signed out", async () => {
       const sdk = new SentinelAuth({
         apiUrl: "https://api.example.com",
-        apiKey: "key",
+        publishableKey: "pk_key",
       });
 
       await expect(sdk.getMfaStatus()).rejects.toThrow(SentinelAuthError);
@@ -277,7 +281,7 @@ describe("SentinelAuth", () => {
 
       const sdk = new SentinelAuth({
         apiUrl: "https://api.example.com",
-        apiKey: "key",
+        publishableKey: "pk_key",
       });
       await sdk.enableMfa("some-access-token", "123456");
 
@@ -296,7 +300,7 @@ describe("SentinelAuth", () => {
 
       const sdk = new SentinelAuth({
         apiUrl: "https://api.example.com",
-        apiKey: "key",
+        publishableKey: "pk_key",
       });
       await sdk.disableMfa("some-access-token", "MyPassword!123", "123456");
 
@@ -321,7 +325,7 @@ describe("SentinelAuth", () => {
 
       const sdk = new SentinelAuth({
         apiUrl: "https://api.example.com",
-        apiKey: "key",
+        publishableKey: "pk_key",
       });
 
       await expect(
@@ -339,7 +343,7 @@ describe("SentinelAuth", () => {
 
       const sdk = new SentinelAuth({
         apiUrl: "https://api.example.com",
-        apiKey: "key",
+        publishableKey: "pk_key",
       });
       const result = await sdk.verifyMfa("a".repeat(64), "123456");
 
@@ -369,7 +373,7 @@ describe("SentinelAuth", () => {
 
       const sdk = new SentinelAuth({
         apiUrl: "https://api.example.com",
-        apiKey: "key",
+        publishableKey: "pk_key",
       });
 
       await expect(sdk.verifyMfa("a".repeat(64), "000000")).rejects.toThrow(
@@ -391,7 +395,7 @@ describe("SentinelAuth", () => {
 
       const sdk = new SentinelAuth({
         apiUrl: "https://api.example.com",
-        apiKey: "key",
+        publishableKey: "pk_key",
       });
 
       await expect(sdk.verifyMfa("a".repeat(64), "123456")).rejects.toThrow(

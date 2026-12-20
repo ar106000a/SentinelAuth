@@ -132,7 +132,7 @@ describe("SDK Storage Mode (tokenTransport: 'storage')", () => {
     it("silently restores session if refresh token is present in storage", async () => {
       const storageKey = computeStorageKey(
         "https://api.example.com",
-        "test-key"
+        "pk_test-key"
       );
       const mockStorage = createTestStorage({
         [storageKey]: "stored-rt-123",
@@ -149,7 +149,7 @@ describe("SDK Storage Mode (tokenTransport: 'storage')", () => {
 
       const sdk = new SentinelAuth({
         apiUrl: "https://api.example.com",
-        apiKey: "test-key",
+        publishableKey: "pk_test-key",
         storage: mockStorage,
       });
 
@@ -165,7 +165,7 @@ describe("SDK Storage Mode (tokenTransport: 'storage')", () => {
     it("clears storage and emits session-expired when silent restore fails", async () => {
       const storageKey = computeStorageKey(
         "https://api.example.com",
-        "test-key"
+        "pk_test-key"
       );
       const mockStorage = createTestStorage({
         [storageKey]: "expired-rt-123",
@@ -188,7 +188,7 @@ describe("SDK Storage Mode (tokenTransport: 'storage')", () => {
 
       const sdk = new SentinelAuth({
         apiUrl: "https://api.example.com",
-        apiKey: "test-key",
+        publishableKey: "pk_test-key",
         storage: mockStorage,
       });
 
@@ -206,12 +206,12 @@ describe("SDK Storage Mode (tokenTransport: 'storage')", () => {
     it("preserves the session on network and 5xx refresh failures", async () => {
       const storageKey = computeStorageKey(
         "https://api.example.com",
-        "test-key"
+        "pk_test-key"
       );
       const mockStorage = createTestStorage();
       const sdk = new SentinelAuth({
         apiUrl: "https://api.example.com",
-        apiKey: "test-key",
+        publishableKey: "pk_test-key",
         storage: mockStorage,
       });
       await sdk.ready;
@@ -246,12 +246,12 @@ describe("SDK Storage Mode (tokenTransport: 'storage')", () => {
       async (status) => {
         const storageKey = computeStorageKey(
           "https://api.example.com",
-          "test-key"
+          "pk_test-key"
         );
         const mockStorage = createTestStorage();
         const sdk = new SentinelAuth({
           apiUrl: "https://api.example.com",
-          apiKey: "test-key",
+          publishableKey: "pk_test-key",
           storage: mockStorage,
         });
         await sdk.ready;
@@ -280,7 +280,7 @@ describe("SDK Storage Mode (tokenTransport: 'storage')", () => {
 
     it("retains cookie-mode state on transient refresh failures and expires it on 401", async () => {
       const hostUrl = "https://auth.example.com";
-      const metaKey = computeMetaKey("https://api.example.com", "test-key");
+      const metaKey = computeMetaKey("https://api.example.com", "pk_test-key");
       const mockStorage = createTestStorage({
         [metaKey]: JSON.stringify({
           marker: "cookie",
@@ -293,7 +293,7 @@ describe("SDK Storage Mode (tokenTransport: 'storage')", () => {
       });
       const sdk = new SentinelAuth({
         apiUrl: "https://api.example.com",
-        apiKey: "test-key",
+        publishableKey: "pk_test-key",
         storage: mockStorage,
       });
 
@@ -352,7 +352,7 @@ describe("SDK Storage Mode (tokenTransport: 'storage')", () => {
 
       const sdk = new SentinelAuth({
         apiUrl: "https://api.example.com",
-        apiKey: "test-key",
+        publishableKey: "pk_test-key",
         storage: mockStorage,
       });
       await sdk.ready;
@@ -371,7 +371,7 @@ describe("SDK Storage Mode (tokenTransport: 'storage')", () => {
       const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
       const sdk = new SentinelAuth({
         apiUrl: "https://api.example.com",
-        apiKey: "test-key",
+        publishableKey: "pk_test-key",
         tokenTransport: "cookie",
       } as any);
       await sdk.ready;
@@ -384,7 +384,7 @@ describe("SDK Storage Mode (tokenTransport: 'storage')", () => {
     it("sends refreshToken in JSON body on /api/auth/refresh", async () => {
       const storageKey = computeStorageKey(
         "https://api.example.com",
-        "test-key"
+        "pk_test-key"
       );
       const mockStorage = createTestStorage({
         [storageKey]: "current-rt-789",
@@ -401,7 +401,7 @@ describe("SDK Storage Mode (tokenTransport: 'storage')", () => {
 
       const sdk = new SentinelAuth({
         apiUrl: "https://api.example.com",
-        apiKey: "test-key",
+        publishableKey: "pk_test-key",
         storage: mockStorage,
       });
       await sdk.ready;
@@ -430,7 +430,7 @@ describe("SDK Storage Mode (tokenTransport: 'storage')", () => {
     it("retries once after 401 and succeeds", async () => {
       const storageKey = computeStorageKey(
         "https://api.example.com",
-        "test-key"
+        "pk_test-key"
       );
       const mockStorage = createTestStorage({
         [storageKey]: "rt-before-call",
@@ -447,7 +447,7 @@ describe("SDK Storage Mode (tokenTransport: 'storage')", () => {
 
       const sdk = new SentinelAuth({
         apiUrl: "https://api.example.com",
-        apiKey: "test-key",
+        publishableKey: "pk_test-key",
         storage: mockStorage,
       });
       await sdk.ready;
@@ -489,7 +489,7 @@ describe("SDK Storage Mode (tokenTransport: 'storage')", () => {
     it("passes refreshToken in JSON body to /api/auth/logout and clears storage", async () => {
       const storageKey = computeStorageKey(
         "https://api.example.com",
-        "test-key"
+        "pk_test-key"
       );
       const mockStorage = createTestStorage({
         [storageKey]: "rt-for-logout",
@@ -506,7 +506,7 @@ describe("SDK Storage Mode (tokenTransport: 'storage')", () => {
 
       const sdk = new SentinelAuth({
         apiUrl: "https://api.example.com",
-        apiKey: "test-key",
+        publishableKey: "pk_test-key",
         storage: mockStorage,
       });
       await sdk.ready;
@@ -657,7 +657,7 @@ describe("SDK Storage Mode (tokenTransport: 'storage')", () => {
         const sharedStorage = createTestStorage();
         const sdk = new SentinelAuth({
           apiUrl: "https://api.example.com",
-          apiKey: "test-api-key",
+          publishableKey: "pk_test-api-key",
           storage: sharedStorage,
         });
         await sdk.ready;

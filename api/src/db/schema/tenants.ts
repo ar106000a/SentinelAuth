@@ -8,7 +8,9 @@ import {
   timestamp,
   jsonb,
   uniqueIndex,
+  index,
 } from "drizzle-orm/pg-core";
+import { generatePublishableKey } from "../../lib/api-keys";
 
 export type DomainStatus =
   | "none"
@@ -34,6 +36,25 @@ export const tenants = pgTable(
     passwordHash: text("password_hash").notNull(),
     publicKey: text("public_key").notNull(),
     secretKeyHash: text("secret_key_hash").notNull().unique(),
+    // Browser key (pk_…). Public by design; see generatePublishableKey.
+    publishableKey: text("publishable_key")
+      .notNull()
+      .unique()
+      .$defaultFn(generatePublishableKey),
+    // After a roll, the previous key keeps working until *_expires_at so the
+    // tenant can update their app without downtime.
+    previousSecretKeyHash: text("previous_secret_key_hash"),
+    previousSecretKeyExpiresAt: timestamp("previous_secret_key_expires_at"),
+    previousPublishableKey: text("previous_publishable_key"),
+    previousPublishableKeyExpiresAt: timestamp(
+      "previous_publishable_key_expires_at"
+    ),
+    // Until this time a secret (or pre-split) key is still accepted from
+    // browsers, so tenants created before the split can migrate. Null: never.
+    legacyKeysUntil: timestamp("legacy_keys_until"),
+    // Last time a secret key arrived from a browser (drives a dashboard
+    // warning). Updated at most hourly.
+    legacyBrowserUseAt: timestamp("legacy_browser_use_at"),
     settings: jsonb("settings")
       .$type<TenantSettingsJson>()
       .notNull()
@@ -60,6 +81,8 @@ export const tenants = pgTable(
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
   },
   (t) => [
+    index("tenants_previous_secret_key_hash_idx").on(t.previousSecretKeyHash),
+    index("tenants_previous_publishable_key_idx").on(t.previousPublishableKey),
     uniqueIndex("tenants_custom_domain_owned_unique")
       .on(t.customDomain)
       .where(sql`${t.domainStatus} in ('verified', 'active', 'degraded')`),

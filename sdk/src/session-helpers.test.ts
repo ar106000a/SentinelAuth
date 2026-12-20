@@ -91,7 +91,7 @@ describe("session helpers (0.2.0)", () => {
 
     const sdk = new SentinelAuth({
       apiUrl: API_URL,
-      apiKey: API_KEY,
+      publishableKey: API_KEY,
       storage: memoryStorage(),
     });
     await sdk.ready;
@@ -115,7 +115,7 @@ describe("session helpers (0.2.0)", () => {
     const fetchMock = global.fetch as ReturnType<typeof vi.fn>;
     const sdk = new SentinelAuth({
       apiUrl: API_URL,
-      apiKey: API_KEY,
+      publishableKey: API_KEY,
       storage: memoryStorage(),
     });
     await sdk.ready;

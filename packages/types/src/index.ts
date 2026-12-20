@@ -22,6 +22,9 @@ export interface AuthResponse {
 export interface TenantRegistrationResponse {
   tenantId: string;
   publicKey: string;
+  /** Browser key (pk_…); safe to put in front-end code. */
+  publishableKey: string;
+  /** Server key (sk_…); shown once, never in browser code. */
   secretKey: string;
   message: string;
 }
@@ -29,6 +32,7 @@ export interface TenantRegistrationResponse {
 export interface VerifyEmailResponse {
   tenantId: string;
   publicKey: string;
+  publishableKey: string;
   secretKey: string;
   message: string;
 }
@@ -132,10 +136,32 @@ export interface TenantSettings {
   riskThreshold: number;
   failOpen: boolean;
 }
-export interface KeyRotationResponse {
+/** GET /dashboard/keys. Everything here is public; the secret never is. */
+export interface TenantKeysResponse {
+  publishableKey: string;
+  /** RSA public key (PEM) for verifying access tokens on your backend. */
   publicKey: string;
+  previousPublishableKeyExpiresAt: string | null;
+  previousSecretKeyExpiresAt: string | null;
+  /** Until when a secret key still works from browsers; null when it never does. */
+  legacyKeysUntil: string | null;
+  /** Last time a secret key was sent from a browser, if ever. */
+  legacyBrowserUseAt: string | null;
+}
+
+export interface SecretKeyRollResponse {
   secretKey: string;
-  message: string;
+  previousKeyExpiresAt: string;
+}
+
+export interface PublishableKeyRollResponse {
+  publishableKey: string;
+  previousKeyExpiresAt: string;
+}
+
+export interface SigningKeyRotationResponse {
+  publicKey: string;
+  revokedSessions: number;
 }
 export interface AuditLogEntry {
   id: string;

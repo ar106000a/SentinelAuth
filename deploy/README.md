@@ -55,7 +55,8 @@ role, row-level security; all idempotent), then serves.
 5. **Allow your app's origin.** Dashboard → Settings → Allowed origins: add
    every origin that calls the API (e.g. `https://app.example.com`). In
    production an empty list blocks all browser origins.
-6. **Optional demo app.** Put the API key in `REFERENCE_APP_API_KEY`, then
+6. **Optional demo app.** Put the demo tenant's publishable key (`pk_…`,
+   Dashboard → API keys) in `REFERENCE_APP_PUBLISHABLE_KEY`, then
    ```bash
    docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env --profile demo up -d --build
    ```

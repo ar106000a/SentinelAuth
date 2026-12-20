@@ -1,4 +1,14 @@
-import { eq } from "drizzle-orm";
+/**
+ * Tenant API key management (publishable/secret split).
+ *
+ * Three separate actions, so fixing one key never forces the others:
+ *   - roll the secret key: new sk_…, the old one works for KEY_ROLL_GRACE_MS;
+ *   - roll the publishable key: new pk_…, same overlap;
+ *   - rotate the signing key: new RSA key pair for access tokens. Tokens
+ *     signed with the old key can no longer be verified, so every session is
+ *     revoked and users sign in again.
+ */
+import { eq, sql } from "drizzle-orm";
 import { adminDb } from "../db/index";
 import { riskLogs, sessions, tenants } from "../db/schema";
 import { NotFoundError } from "../utils/error";
@@ -7,63 +17,155 @@ import {
   generateRSAKeyPair,
   generateSecretKey,
 } from "../utils/crypto";
-export interface KeyRotationOutput {
+import { generatePublishableKey } from "../lib/api-keys";
+
+/** How long a rolled key keeps working, so apps can switch without downtime. */
+export const KEY_ROLL_GRACE_MS = 24 * 60 * 60 * 1000;
+
+export interface TenantKeysOutput {
+  publishableKey: string;
+  /** RSA public key (PEM) for verifying access tokens. Public by design. */
   publicKey: string;
-  secretKey: string;
-  message: string;
+  previousPublishableKeyExpiresAt: string | null;
+  previousSecretKeyExpiresAt: string | null;
+  /** Until when a secret key is still accepted from browsers; null if never. */
+  legacyKeysUntil: string | null;
+  /** Last time a secret key arrived from a browser, if ever. */
+  legacyBrowserUseAt: string | null;
 }
 
-export async function RotateTenantKeys(
-  tenantId: string,
-  ipAddress?: string
-): Promise<KeyRotationOutput> {
-  const [tenant] = await adminDb
-    .select({ id: tenants.id })
+const iso = (d: Date | null) => (d ? d.toISOString() : null);
+const active = (d: Date | null) => (d && d > new Date() ? d : null);
+
+export async function getTenantKeys(
+  tenantId: string
+): Promise<TenantKeysOutput> {
+  const [t] = await adminDb
+    .select({
+      publishableKey: tenants.publishableKey,
+      publicKey: tenants.publicKey,
+      previousPublishableKeyExpiresAt: tenants.previousPublishableKeyExpiresAt,
+      previousSecretKeyExpiresAt: tenants.previousSecretKeyExpiresAt,
+      legacyKeysUntil: tenants.legacyKeysUntil,
+      legacyBrowserUseAt: tenants.legacyBrowserUseAt,
+    })
     .from(tenants)
     .where(eq(tenants.id, tenantId))
     .limit(1);
+  if (!t) throw new NotFoundError("Tenant");
 
-  if (!tenant) {
-    throw new NotFoundError("Tenant");
-  }
-  const { publicKey, privateKey } = generateRSAKeyPair();
-  const privateKeyEncrypted = encryptPrivateKey(privateKey);
+  return {
+    publishableKey: t.publishableKey,
+    publicKey: t.publicKey,
+    previousPublishableKeyExpiresAt: iso(
+      active(t.previousPublishableKeyExpiresAt)
+    ),
+    previousSecretKeyExpiresAt: iso(active(t.previousSecretKeyExpiresAt)),
+    legacyKeysUntil: iso(active(t.legacyKeysUntil)),
+    legacyBrowserUseAt: iso(t.legacyBrowserUseAt),
+  };
+}
 
-  const { rawSecret, secretKeyHash } = generateSecretKey();
-
-  //inserting new secrets to db
-  await adminDb
-    .update(tenants)
-    .set({
-      privateKeyEncrypted,
-      publicKey,
-      secretKeyHash,
-      updatedAt: new Date(),
-    })
-    .where(eq(tenants.id, tenantId));
-
-  //revoking all sessions with old keys
-  await adminDb
-    .update(sessions)
-    .set({
-      isRevoked: true,
-    })
-    .where(eq(sessions.tenantId, tenantId));
-
-  //logging the event to risk logs
+async function audit(tenantId: string, eventType: string, ip?: string) {
   await adminDb.insert(riskLogs).values({
     tenantId,
     userId: null,
-    eventType: "key_rotated",
+    eventType,
     riskScore: null,
     mfaTriggered: false,
-    ipAddress: ipAddress ?? null,
+    ipAddress: ip ?? null,
   });
+}
 
+export interface SecretKeyRollOutput {
+  secretKey: string;
+  previousKeyExpiresAt: string;
+}
+
+export async function rollSecretKey(
+  tenantId: string,
+  ipAddress?: string
+): Promise<SecretKeyRollOutput> {
+  const { rawSecret, secretKeyHash } = generateSecretKey();
+  const expiresAt = new Date(Date.now() + KEY_ROLL_GRACE_MS);
+
+  const [row] = await adminDb
+    .update(tenants)
+    .set({
+      previousSecretKeyHash: sql`${tenants.secretKeyHash}`,
+      previousSecretKeyExpiresAt: expiresAt,
+      secretKeyHash,
+      updatedAt: new Date(),
+    })
+    .where(eq(tenants.id, tenantId))
+    .returning({ id: tenants.id });
+  if (!row) throw new NotFoundError("Tenant");
+
+  await audit(tenantId, "secret_key_rolled", ipAddress);
   return {
-    publicKey,
     secretKey: rawSecret,
-    message:
-      "Key rotated successfully. Update your application with the new credentials. All existing user sessions have been invalidated.",
+    previousKeyExpiresAt: expiresAt.toISOString(),
   };
+}
+
+export interface PublishableKeyRollOutput {
+  publishableKey: string;
+  previousKeyExpiresAt: string;
+}
+
+export async function rollPublishableKey(
+  tenantId: string,
+  ipAddress?: string
+): Promise<PublishableKeyRollOutput> {
+  const publishableKey = generatePublishableKey();
+  const expiresAt = new Date(Date.now() + KEY_ROLL_GRACE_MS);
+
+  const [row] = await adminDb
+    .update(tenants)
+    .set({
+      previousPublishableKey: sql`${tenants.publishableKey}`,
+      previousPublishableKeyExpiresAt: expiresAt,
+      publishableKey,
+      updatedAt: new Date(),
+    })
+    .where(eq(tenants.id, tenantId))
+    .returning({ id: tenants.id });
+  if (!row) throw new NotFoundError("Tenant");
+
+  await audit(tenantId, "publishable_key_rolled", ipAddress);
+  return { publishableKey, previousKeyExpiresAt: expiresAt.toISOString() };
+}
+
+export interface SigningKeyRotationOutput {
+  publicKey: string;
+  revokedSessions: number;
+}
+
+export async function rotateSigningKey(
+  tenantId: string,
+  ipAddress?: string
+): Promise<SigningKeyRotationOutput> {
+  const { publicKey, privateKey } = generateRSAKeyPair();
+
+  const [row] = await adminDb
+    .update(tenants)
+    .set({
+      publicKey,
+      privateKeyEncrypted: encryptPrivateKey(privateKey),
+      updatedAt: new Date(),
+    })
+    .where(eq(tenants.id, tenantId))
+    .returning({ id: tenants.id });
+  if (!row) throw new NotFoundError("Tenant");
+
+  // Access tokens signed with the old key no longer verify, and refresh
+  // tokens would mint tokens apps can't check: sign everyone out.
+  const revoked = await adminDb
+    .update(sessions)
+    .set({ isRevoked: true })
+    .where(eq(sessions.tenantId, tenantId))
+    .returning({ id: sessions.id });
+
+  await audit(tenantId, "signing_key_rotated", ipAddress);
+  return { publicKey, revokedSessions: revoked.length };
 }

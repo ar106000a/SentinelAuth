@@ -1,8 +1,12 @@
 import { adminDb } from "../../db/index.js";
 import { tenants, users } from "../../db/schema/index.js";
-import { createHash, randomBytes, randomUUID } from "crypto";
-import { encryptPrivateKey, generateRSAKeyPair } from "../../utils/crypto.js";
-import { inArray } from "drizzle-orm";
+import { randomUUID } from "crypto";
+import {
+  encryptPrivateKey,
+  generateRSAKeyPair,
+  generateSecretKey,
+} from "../../utils/crypto.js";
+import { eq, inArray } from "drizzle-orm";
 
 export async function seedTenant(
   overrides: {
@@ -11,8 +15,9 @@ export async function seedTenant(
     isVerified?: boolean;
   } = {}
 ) {
-  const rawSecret = randomBytes(32).toString("hex");
-  const secretKeyHash = createHash("sha256").update(rawSecret).digest("hex");
+  // rawSecret is the server-side key; browser-style requests (with an Origin
+  // header) must use tenant.publishableKey instead.
+  const { rawSecret, secretKeyHash } = generateSecretKey();
   const { publicKey, privateKey } = generateRSAKeyPair();
   const encryptedPrivateKey = encryptPrivateKey(privateKey);
 
@@ -29,7 +34,7 @@ export async function seedTenant(
     })
     .returning();
 
-  return { tenant, rawSecret };
+  return { tenant, rawSecret, publishableKey: tenant.publishableKey };
 }
 
 export async function seedUser(
@@ -52,4 +57,31 @@ export async function seedUser(
 
 export async function cleanupTenants(emails: string[]) {
   await adminDb.delete(tenants).where(inArray(tenants.adminEmail, emails));
+}
+
+/** A tenant's publishable key (pk_…), for browser-style test requests. */
+export async function publishableKeyOf(adminEmail: string): Promise<string> {
+  const [t] = await adminDb
+    .select({ publishableKey: tenants.publishableKey })
+    .from(tenants)
+    .where(eq(tenants.adminEmail, adminEmail));
+  return t.publishableKey;
+}
+
+/**
+ * Adds the tenant Authorization header the way a real client would: the
+ * publishable key when the request comes from a browser (has an Origin
+ * header), the secret key from a server.
+ */
+export function withTenantKey(
+  headers: Record<string, string>,
+  keys: { secret: string; publishable: string }
+): Record<string, string> {
+  const fromBrowser = Object.keys(headers).some(
+    (h) => h.toLowerCase() === "origin"
+  );
+  return {
+    ...headers,
+    Authorization: `Bearer ${fromBrowser ? keys.publishable : keys.secret}`,
+  };
 }

@@ -1,10 +1,24 @@
 import { Context, Next } from "hono";
 import { adminDb } from "../db";
 import { tenants } from "../db/schema";
-import { eq } from "drizzle-orm";
+import { and, eq, gt, isNull, lt, or, sql } from "drizzle-orm";
 import { sha256 } from "../utils/crypto";
 import { AuthenticationError, ForbiddenError } from "../utils/error";
+import { apiKeyType } from "../lib/api-keys";
 
+/**
+ * Authenticates the tenant from `Authorization: Bearer <key>`.
+ *
+ * Two key types (lib/api-keys.ts):
+ *   - publishable (pk_…): for browser code. Must arrive with an Origin
+ *     header; tenantOriginGuard then checks it against allowedOrigins.
+ *   - secret (sk_…, or a key issued before the split): for servers. Refused
+ *     when the request comes from a browser (has an Origin header), except
+ *     during a tenant's legacy window (legacyKeysUntil), when it is accepted
+ *     with a warning header so apps can switch to the publishable key.
+ *
+ * After a key roll, the previous key keeps working until its expiry.
+ */
 export async function tenantContext(c: Context, next: Next) {
   const authHeader = c.req.header("Authorization");
 
@@ -12,13 +26,30 @@ export async function tenantContext(c: Context, next: Next) {
     throw new AuthenticationError("Missing or invalid Authorization header");
   }
 
-  const secretKey = authHeader.slice(7);
-  if (!secretKey || secretKey.length === 0) {
+  const key = authHeader.slice(7);
+  if (!key || key.length === 0) {
     throw new AuthenticationError("API key cannot be empty");
   }
-  const secretKeyHash = sha256(secretKey);
 
-  // Look up tenant by secret key hash
+  const keyType = apiKeyType(key);
+  const now = new Date();
+  const match =
+    keyType === "publishable"
+      ? or(
+          eq(tenants.publishableKey, key),
+          and(
+            eq(tenants.previousPublishableKey, key),
+            gt(tenants.previousPublishableKeyExpiresAt, now)
+          )
+        )
+      : or(
+          eq(tenants.secretKeyHash, sha256(key)),
+          and(
+            eq(tenants.previousSecretKeyHash, sha256(key)),
+            gt(tenants.previousSecretKeyExpiresAt, now)
+          )
+        );
+
   const [tenant] = await adminDb
     .select({
       id: tenants.id,
@@ -28,9 +59,10 @@ export async function tenantContext(c: Context, next: Next) {
       customDomain: tenants.customDomain,
       domainStatus: tenants.domainStatus,
       transportVersion: tenants.transportVersion,
+      legacyKeysUntil: tenants.legacyKeysUntil,
     })
     .from(tenants)
-    .where(eq(tenants.secretKeyHash, secretKeyHash))
+    .where(match)
     .limit(1);
 
   if (!tenant) {
@@ -42,10 +74,32 @@ export async function tenantContext(c: Context, next: Next) {
     );
   }
 
-  // Store tenant in context for use in route handlers
+  const fromBrowser = Boolean(c.req.header("Origin"));
+  if (keyType === "publishable" && !fromBrowser) {
+    throw new ForbiddenError(
+      "Publishable keys only work from your website. On a server, use your secret key.",
+      "PUBLISHABLE_KEY_SERVER_USE"
+    );
+  }
+  if (keyType === "secret" && fromBrowser) {
+    const legacyUntil = tenant.legacyKeysUntil;
+    if (!legacyUntil || legacyUntil <= now) {
+      throw new ForbiddenError(
+        "Secret keys must not be used in browser code. Use your publishable key (pk_…) instead.",
+        "SECRET_KEY_IN_BROWSER"
+      );
+    }
+    c.header(
+      "X-SentinelAuth-Warning",
+      `Secret key used from a browser. Switch to your publishable key before ${legacyUntil.toISOString()}.`
+    );
+    await recordLegacyBrowserUse(tenant.id);
+  }
+
   c.set("tenantId", tenant.id);
   c.set("tenantName", tenant.name);
   c.set("tenantSettings", tenant.settings);
+  c.set("apiKeyType", keyType);
   c.set("tenantTransportMeta", {
     customDomain: tenant.customDomain,
     domainStatus: tenant.domainStatus,
@@ -54,4 +108,20 @@ export async function tenantContext(c: Context, next: Next) {
   });
 
   await next();
+}
+
+/** Marks that a secret key came from a browser; writes at most hourly. */
+async function recordLegacyBrowserUse(tenantId: string): Promise<void> {
+  await adminDb
+    .update(tenants)
+    .set({ legacyBrowserUseAt: sql`NOW()` })
+    .where(
+      and(
+        eq(tenants.id, tenantId),
+        or(
+          isNull(tenants.legacyBrowserUseAt),
+          lt(tenants.legacyBrowserUseAt, sql`NOW() - INTERVAL '1 hour'`)
+        )
+      )
+    );
 }

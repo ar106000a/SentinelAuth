@@ -6,6 +6,25 @@ deployment) are listed by release date.
 
 ## Unreleased
 
+### Security
+
+- **Publishable and secret keys.** Each tenant now has a publishable key
+  (`pk_…`) for browser code and a secret key (`sk_…`) for servers. The API
+  refuses publishable keys from servers and secret keys from browsers, so the
+  secret key can no longer end up in an app's JavaScript. Tenants created
+  before this change keep browser access with their existing key for 30 days
+  (migration 0012), with a warning header and a dashboard banner.
+- **Separate key actions.** Rolling the secret or publishable key keeps the
+  old one working for 24 hours and signs no one out. Rotating the token
+  signing key is a separate action (it still signs everyone out). The
+  dashboard's API keys page always shows the publishable key and the token
+  verification public key, which were previously shown only once.
+- SDK and React: a `publishableKey` option; `apiKey` still works with a
+  deprecation warning, and the SDK warns if it is given a secret key. Stored
+  sessions move over when the key changes, so switching or rolling keys
+  doesn't sign users out. The demo app reads
+  `NEXT_PUBLIC_SENTINEL_PUBLISHABLE_KEY` (old variable still read).
+
 ### Added
 
 - `GET /api/auth/mfa/status` reports whether the signed-in user has

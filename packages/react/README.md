@@ -32,7 +32,7 @@ export default function RootLayout({
       <body>
         <SentinelAuthProvider
           apiUrl={process.env.NEXT_PUBLIC_SENTINEL_API_URL!}
-          apiKey={process.env.NEXT_PUBLIC_SENTINEL_API_KEY!}
+          publishableKey={process.env.NEXT_PUBLIC_SENTINEL_PUBLISHABLE_KEY!}
           appearance={{
             variables: { primaryColor: "#0f766e", borderRadius: "10px" },
           }}
@@ -113,10 +113,12 @@ That's the whole integration. Plain React (Vite, CRA) works the same way.
 
 ## API
 
-### `<SentinelAuthProvider apiUrl apiKey appearance? storage?>`
+### `<SentinelAuthProvider apiUrl publishableKey appearance? storage?>`
 
 Creates one SDK instance, restores the session silently on load and keeps
 auth state in context. `appearance` themes every component inside it.
+`publishableKey` is the `pk_…` key from Dashboard → API keys; the older
+`apiKey` prop still works but is deprecated.
 
 ### `useAuth()`
 

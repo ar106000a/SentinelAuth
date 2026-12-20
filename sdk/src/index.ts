@@ -4,6 +4,7 @@ import {
   SentinelAuthConfig,
   SentinelAuthError,
   StorageAdapter,
+  resolveApiKey,
 } from "./client.js";
 import { tryGetDeviceFingerprint } from "./fingerprint.js";
 import type {
@@ -76,7 +77,7 @@ export class SentinelAuth extends EventTarget {
   constructor(config: SentinelAuthConfig) {
     super();
     if (!config.apiUrl) throw new Error("SentinelAuth: apiUrl is required");
-    if (!config.apiKey) throw new Error("SentinelAuth: apiKey is required");
+    const apiKey = resolveApiKey(config);
 
     if (
       "tokenTransport" in config &&
@@ -87,10 +88,10 @@ export class SentinelAuth extends EventTarget {
       );
     }
 
-    this.http = new HttpClient(config);
+    this.http = new HttpClient({ apiUrl: config.apiUrl, apiKey });
     this.sessionManager = new SessionManager(this.http, {
       apiUrl: config.apiUrl,
-      apiKey: config.apiKey,
+      apiKey,
       storage: config.storage,
       onSessionExpired: () => {
         this.dispatchEvent(new CustomEvent("session-expired"));

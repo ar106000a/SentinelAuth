@@ -86,6 +86,9 @@ services:
       args:
         NEXT_PUBLIC_SENTINEL_API_URL: http://localhost:3000
         # From `pnpm --filter @sentinelauth/api db:seed-demo` (see docs/viva.md).
+        NEXT_PUBLIC_SENTINEL_PUBLISHABLE_KEY: ${REFERENCE_APP_PUBLISHABLE_KEY:-}
+        # Pre-split key, read only when the publishable key is empty. Remove
+        # once REFERENCE_APP_PUBLISHABLE_KEY is set.
         NEXT_PUBLIC_SENTINEL_API_KEY: ${REFERENCE_APP_API_KEY:-}
     ports:
       - "3002:3002"
