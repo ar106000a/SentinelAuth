@@ -24,11 +24,15 @@ x-api-env: &api-env
   DASHBOARD_ORIGINS: https://${DASHBOARD_DOMAIN}
   # One proxy (Caddy) sits in front of the API.
   TRUSTED_PROXY_HOPS: "1"
-  EMAIL_TRANSPORT: gmail
-  GMAIL_CLIENT_ID: ${GMAIL_CLIENT_ID}
-  GMAIL_CLIENT_SECRET: ${GMAIL_CLIENT_SECRET}
-  GMAIL_REFRESH_TOKEN: ${GMAIL_REFRESH_TOKEN}
-  GMAIL_SENDER: ${GMAIL_SENDER}
+  # gmail (default) or ses. Only the chosen transport's settings are required.
+  EMAIL_TRANSPORT: ${EMAIL_TRANSPORT:-gmail}
+  GMAIL_CLIENT_ID: ${GMAIL_CLIENT_ID:-}
+  GMAIL_CLIENT_SECRET: ${GMAIL_CLIENT_SECRET:-}
+  GMAIL_REFRESH_TOKEN: ${GMAIL_REFRESH_TOKEN:-}
+  GMAIL_SENDER: ${GMAIL_SENDER:-}
+  # SES sends with the instance role's credentials; no AWS keys here.
+  EMAIL_FROM: ${EMAIL_FROM:-}
+  AWS_REGION: ${AWS_REGION:-}
   EDGE_CNAME_TARGET: ${EDGE_CNAME_TARGET:-${API_DOMAIN}}
   EDGE_SHARED_SECRET: ${EDGE_SHARED_SECRET:-}
 

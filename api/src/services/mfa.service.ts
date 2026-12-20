@@ -417,6 +417,8 @@ export async function verifyMfaChallenge(
       ipAddress: ipAddress ?? null,
       userAgent: userAgent ?? null,
       fingerprint: fingerprint ?? null,
+      geoLat: currentLocation ? currentLocation.lat.toString() : null,
+      geoLng: currentLocation ? currentLocation.lng.toString() : null,
     };
     await tenantDb
       .insert(riskLogs)

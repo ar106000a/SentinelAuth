@@ -1,5 +1,15 @@
+import { SESv2Client, SendEmailCommand } from "@aws-sdk/client-sesv2";
 import { google } from "googleapis";
 import { env } from "../config/env.js";
+
+let sesClient: SESv2Client | null = null;
+
+// Credentials come from the default AWS chain: on EC2, the instance role
+// (IMDSv2, hop limit 2 so containers can reach it). No keys in the env file.
+function getSesClient(): SESv2Client {
+  sesClient ??= new SESv2Client({ region: env.AWS_REGION });
+  return sesClient;
+}
 
 function createGmailClient() {
   const oauth2Client = new google.auth.OAuth2(
@@ -71,6 +81,22 @@ export async function sendOtpEmail(
     // env.ts refuses this transport when NODE_ENV=production.
     console.warn(
       `[email:console] ${purpose} code for ${to}: ${otp} (set EMAIL_TRANSPORT=gmail to send real email)`
+    );
+    return;
+  }
+
+  if (env.EMAIL_TRANSPORT === "ses") {
+    await getSesClient().send(
+      new SendEmailCommand({
+        FromEmailAddress: `SentinelAuth <${env.EMAIL_FROM}>`,
+        Destination: { ToAddresses: [to] },
+        Content: {
+          Simple: {
+            Subject: { Data: subjects[purpose], Charset: "UTF-8" },
+            Body: { Html: { Data: bodies[purpose], Charset: "UTF-8" } },
+          },
+        },
+      })
     );
     return;
   }

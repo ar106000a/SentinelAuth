@@ -6,7 +6,23 @@ deployment) are listed by release date.
 
 ## Unreleased
 
+### Added
+
+- Amazon SES email transport (`EMAIL_TRANSPORT=ses`, `EMAIL_FROM`,
+  `AWS_REGION`). Credentials come from the standard AWS chain, so on EC2 the
+  instance role is used and no access keys are stored. Gmail stays the
+  production default.
+
+### Changed
+
+- Email settings for the transport not in use may be left empty; empty values
+  count as unset instead of failing validation.
+
 ### Fixed
+
+- Sign-in audit events (`login_success`, `mfa_triggered`, `mfa_success`) now
+  store the login's coordinates in `risk_logs.geo_lat` and `geo_lng`; before,
+  they were only inside the event's `features`.
 
 - The dashboard, reference app and sample app self-host their fonts
   (`next/font/local`, SIL Open Font License), so builds no longer fail when
