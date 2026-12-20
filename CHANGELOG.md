@@ -48,6 +48,9 @@ deployment) are listed by release date.
 - Terms of Service and Privacy Policy pages on the dashboard site, linked
   from the footer, the signup form and the demo app. Facts they state
   (operator, contact, jurisdiction, retention) live in `dashboard/lib/legal.ts`.
+- A Contact page (support email, GitHub issues, private vulnerability
+  reports) and an optional Status link in the footer, Contact and Terms. Public
+  links live in `dashboard/lib/site.ts`; links set to null stay hidden.
 - A daily data-retention job: security-log entries and remembered devices are
   deleted after `RISK_LOG_RETENTION_DAYS` (default 365), and expired
   sessions, dashboard sessions and one-time codes are purged.

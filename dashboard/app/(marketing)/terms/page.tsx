@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { LegalPage, type LegalSection } from "@/components/marketing/LegalPage";
 import { LEGAL } from "@/lib/legal";
+import { SITE } from "@/lib/site";
 
 export const metadata: Metadata = {
   title: "Terms of Service · SentinelAuth",
@@ -166,8 +167,14 @@ const sections: LegalSection[] = [
       <p>
         We work to keep the Service running and secure, but during the beta we
         don&apos;t promise any level of uptime. Planned maintenance and
-        incidents are announced where we can. Support is by email at {mail}, on
-        a best-effort basis.
+        incidents are announced where we can
+        {SITE.STATUS_URL ? (
+          <>
+            {" "}
+            on our <a href={SITE.STATUS_URL}>status page</a>
+          </>
+        ) : null}
+        . Support is by email at {mail}, on a best-effort basis.
       </p>
     ),
   },
