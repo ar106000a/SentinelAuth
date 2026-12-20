@@ -19,6 +19,10 @@ RUN grep -v '^xgboost==' requirements.txt > /tmp/requirements.txt \
 COPY . .
 RUN python model/train.py && python -m pytest -q tests
 
+# Serve as an unprivileged user; the model and code stay read-only to it.
+RUN useradd --system --uid 10001 --no-create-home app
+USER app
+
 EXPOSE 8000
 HEALTHCHECK --interval=15s --timeout=3s --retries=5 \
   CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"

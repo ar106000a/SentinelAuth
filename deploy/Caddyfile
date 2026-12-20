@@ -11,6 +11,21 @@
 	}
 }
 
+# Response headers for every site. HSTS keeps browsers on HTTPS; the
+# frame rule stops other sites from embedding these pages (clickjacking).
+(security) {
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Content-Security-Policy "frame-ancestors 'none'"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		-Server
+		-X-Powered-By
+	}
+}
+
 (api) {
 	encode gzip
 	# Only the edge may send this header; drop any copy from the internet.
@@ -21,10 +36,12 @@
 }
 
 {$API_DOMAIN} {
+	import security
 	import api
 }
 
 {$DASHBOARD_DOMAIN} {
+	import security
 	encode gzip
 	# The dashboard's own browser calls reach the API at /_api on this
 	# origin, so its session cookie stays host-only (COOKIE_DOMAIN empty) and
@@ -41,6 +58,7 @@
 # if set, serves the same app on a second hostname, e.g. one under a
 # tenant's own domain to show cookie transport.
 {$DEMO_DOMAIN} {$DEMO_EXTRA_DOMAIN} {
+	import security
 	encode gzip
 	reverse_proxy reference-app:3002
 }
@@ -52,6 +70,7 @@ https:// {
 	tls {
 		on_demand
 	}
+	import security
 	import api
 }
 
