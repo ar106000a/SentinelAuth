@@ -194,14 +194,15 @@ describe("POST /dashboard/logout", () => {
     expect(res.status).toBe(401);
   });
 
-  it("rejects logout without session cookie", async () => {
+  it("logs out even without a session cookie, so a browser can always clean up", async () => {
     const res = await app.fetch(
       new Request("http://localhost/dashboard/logout", {
         method: "POST",
       })
     );
 
-    expect(res.status).toBe(401);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("set-cookie")).toContain("dashboard_session=;");
   });
 });
 
@@ -268,5 +269,88 @@ describe("dashboard login does not reveal accounts", () => {
       401
     );
     expect((await login(UNVERIFIED_EMAIL, TENANT_PASSWORD)).status).toBe(403);
+  });
+});
+
+describe("stale dashboard cookies", () => {
+  const STALE = "dashboard_session=0123456789abcdef0123456789abcdef";
+  const original = env.COOKIE_DOMAIN;
+  afterEach(() => {
+    env.COOKIE_DOMAIN = original;
+  });
+
+  async function freshCookie() {
+    const res = await login(TENANT_EMAIL, TENANT_PASSWORD);
+    return res.headers.get("set-cookie")!.split(";")[0];
+  }
+
+  function me(cookie: string) {
+    return app.fetch(
+      new Request("http://localhost/dashboard/me", {
+        headers: { Cookie: cookie },
+      })
+    );
+  }
+
+  it("uses the valid session when a stale cookie is sent first", async () => {
+    const fresh = await freshCookie();
+
+    expect((await me(`${STALE}; ${fresh}`)).status).toBe(200);
+  });
+
+  it("rejects when every session cookie is invalid", async () => {
+    expect(
+      (await me(`${STALE}; ${STALE.replace("0123", "9876")}`)).status
+    ).toBe(401);
+  });
+
+  it("deletes a parent-domain cookie at login when the cookie is host-only", async () => {
+    env.COOKIE_DOMAIN = "";
+    const res = await app.fetch(
+      new Request("http://localhost/dashboard/login", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Host: "dashboard.example.com",
+        },
+        body: JSON.stringify({
+          adminEmail: TENANT_EMAIL,
+          password: TENANT_PASSWORD,
+        }),
+      })
+    );
+    const cookies = res.headers.getSetCookie();
+
+    expect(res.status).toBe(200);
+    expect(
+      cookies.some(
+        (c) => c.includes("Domain=example.com") && c.includes("Max-Age=0")
+      )
+    ).toBe(true);
+    expect(
+      cookies.some(
+        (c) => /^dashboard_session=[^;]+/.test(c) && !/Domain=/i.test(c)
+      )
+    ).toBe(true);
+  });
+
+  it("revokes every presented session at logout and clears both cookies", async () => {
+    env.COOKIE_DOMAIN = "";
+    const fresh = await freshCookie();
+    const res = await app.fetch(
+      new Request("http://localhost/dashboard/logout", {
+        method: "POST",
+        headers: {
+          Cookie: `${STALE}; ${fresh}`,
+          Host: "dashboard.example.com",
+        },
+      })
+    );
+    const cookies = res.headers.getSetCookie();
+
+    expect(res.status).toBe(200);
+    expect(cookies.some((c) => c.includes("Domain=example.com"))).toBe(true);
+    expect(cookies.some((c) => !/Domain=/i.test(c))).toBe(true);
+    expect((await me(fresh)).status).toBe(401);
   });
 });

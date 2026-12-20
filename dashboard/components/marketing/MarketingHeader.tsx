@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { buttonVariants } from "@/components/ui/Button";
 import { MobileNav } from "@/components/marketing/MobileNav";
-import { cookies } from "next/headers";
+import { sessionCookieHeader } from "@/lib/session-cookie";
 import { API_URL } from "@/lib/env";
 
 const NAV_LINKS = [
@@ -12,14 +12,13 @@ const NAV_LINKS = [
 ];
 
 export async function MarketingHeader() {
-  const cookieStore = await cookies();
-  const sessionToken = cookieStore.get("dashboard_session")?.value;
+  const sessionCookie = await sessionCookieHeader();
 
   let authenticated = false;
-  if (sessionToken) {
+  if (sessionCookie) {
     try {
       const res = await fetch(`${API_URL}/dashboard/me`, {
-        headers: { Cookie: `dashboard_session=${sessionToken}` },
+        headers: { Cookie: sessionCookie },
         cache: "no-store",
       });
       const body = await res.json();
