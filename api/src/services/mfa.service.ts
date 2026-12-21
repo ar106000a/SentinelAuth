@@ -82,18 +82,26 @@ export async function setupMfa(
 export async function getMfaStatus(
   tenantId: string,
   userId: string
-): Promise<{ mfaEnabled: boolean }> {
+): Promise<{ mfaEnabled: boolean; hasPassword: boolean }> {
   return withTenant(tenantId, async (client: PoolClient) => {
     const tenantDb = drizzle(client, { schema });
     const [user] = await tenantDb
-      .select({ mfaEnabled: users.mfaEnabled })
+      .select({
+        mfaEnabled: users.mfaEnabled,
+        passwordHash: users.passwordHash,
+      })
       .from(users)
       .where(and(eq(users.id, userId), eq(users.tenantId, tenantId)))
       .limit(1);
     if (!user) {
       throw new NotFoundError("User");
     }
-    return { mfaEnabled: user.mfaEnabled };
+    // hasPassword: accounts created through Google have none, so the UI
+    // doesn't ask for one (e.g. when turning MFA off).
+    return {
+      mfaEnabled: user.mfaEnabled,
+      hasPassword: Boolean(user.passwordHash),
+    };
   });
 }
 
@@ -147,7 +155,8 @@ export async function enableMfa(
 export interface DisableMfaInput {
   tenantId: string;
   userId: string;
-  password: string;
+  /** Required when the account has a password. */
+  password?: string;
   code: string;
 }
 export async function disableMfa(input: DisableMfaInput): Promise<void> {
@@ -171,9 +180,15 @@ export async function disableMfa(input: DisableMfaInput): Promise<void> {
     if (!user.mfaEnabled || !user.mfaSecret) {
       throw new ValidationError("MFA is not enabled.");
     }
-    const passwordValid = await verifyPassword(user.passwordHash, password);
-    if (!passwordValid) {
-      throw new AuthenticationError("Invalid Password!");
+    // Accounts created through Google have no password; for them the
+    // authenticator code below (plus the signed-in session) is the proof.
+    if (user.passwordHash) {
+      const passwordValid = password
+        ? await verifyPassword(user.passwordHash, password)
+        : false;
+      if (!passwordValid) {
+        throw new AuthenticationError("Invalid Password!");
+      }
     }
 
     const secret = decryptMfaSecret(user.mfaSecret);

@@ -204,7 +204,8 @@ describe("POST /tenants/verify-email", () => {
     expect(body.success).toBe(true);
     expect(body.data.tenantId).toBeTruthy();
     expect(body.data.publicKey).toContain("BEGIN PUBLIC KEY");
-    expect(body.data.secretKey).toHaveLength(64);
+    expect(body.data.secretKey).toMatch(/^sk_[0-9a-f]{64}$/);
+    expect(body.data.publishableKey).toMatch(/^pk_[0-9a-f]{48}$/);
     expect(body.data.message).toContain("not be shown again");
   });
 

@@ -12,7 +12,17 @@ import {
   updateTenantSettings,
 } from "../services/tenant-settings.service";
 import { updateSettingsSchema } from "../validators/settings.validator";
-import { RotateTenantKeys } from "../services/key-rotation.service";
+import { googleSignInUpdateSchema } from "../validators/oauth.validator";
+import {
+  getGoogleSignInSettings,
+  updateGoogleSignInSettings,
+} from "../services/google-signin.service";
+import {
+  getTenantKeys,
+  rollPublishableKey,
+  rollSecretKey,
+  rotateSigningKey,
+} from "../services/key-rotation.service";
 import {
   getAuditEventTypes,
   getAuditLogs,
@@ -161,6 +171,31 @@ dashboard.put("/settings", dashboardAuth, async (c) => {
   return successResponse(c, updated, 200);
 });
 
+dashboard.get("/google-signin", dashboardAuth, async (c) => {
+  return successResponse(
+    c,
+    await getGoogleSignInSettings(c.get("tenantId")),
+    200
+  );
+});
+
+dashboard.put("/google-signin", dashboardAuth, async (c) => {
+  const body = await c.req.json().catch(() => {
+    throw new ValidationError("Request body must be a valid JSON");
+  });
+  const parsed = googleSignInUpdateSchema.safeParse(body);
+  if (!parsed.success) {
+    throw new ValidationError(
+      parsed.error.issues.map((i) => i.message).join(", ")
+    );
+  }
+  return successResponse(
+    c,
+    await updateGoogleSignInSettings(c.get("tenantId"), parsed.data),
+    200
+  );
+});
+
 dashboard.get("/domain", dashboardAuth, async (c) => {
   const tenantId = c.get("tenantId");
   const result = await getDomainState(tenantId);
@@ -194,11 +229,35 @@ dashboard.delete("/domain", dashboardAuth, async (c) => {
   return successResponse(c, result, 200);
 });
 
-dashboard.post("/keys/rotate", dashboardAuth, async (c) => {
-  const tenantId = c.get("tenantId");
-  const ip = clientIp(c);
+// API keys. The publishable key and the token-verification public key are
+// public, so they are always readable; the secret key is only ever returned
+// by a roll, once.
+dashboard.get("/keys", dashboardAuth, async (c) => {
+  return successResponse(c, await getTenantKeys(c.get("tenantId")), 200);
+});
 
-  const result = await RotateTenantKeys(tenantId, ip ?? undefined);
+dashboard.post("/keys/secret/roll", dashboardAuth, async (c) => {
+  const result = await rollSecretKey(
+    c.get("tenantId"),
+    clientIp(c) ?? undefined
+  );
+  return successResponse(c, result, 200);
+});
+
+dashboard.post("/keys/publishable/roll", dashboardAuth, async (c) => {
+  const result = await rollPublishableKey(
+    c.get("tenantId"),
+    clientIp(c) ?? undefined
+  );
+  return successResponse(c, result, 200);
+});
+
+// Signs every end user out; the dashboard asks for confirmation first.
+dashboard.post("/keys/signing/rotate", dashboardAuth, async (c) => {
+  const result = await rotateSigningKey(
+    c.get("tenantId"),
+    clientIp(c) ?? undefined
+  );
   return successResponse(c, result, 200);
 });
 dashboard.get("/audit-logs", dashboardAuth, async (c) => {

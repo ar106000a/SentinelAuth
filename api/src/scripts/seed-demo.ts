@@ -58,7 +58,8 @@ async function main() {
     .select()
     .from(tenants)
     .where(eq(tenants.adminEmail, TENANT_EMAIL));
-  let apiKey: string | null = null;
+  let secretKey: string | undefined;
+  let publishableKey: string | null = null;
   let publicKey: string | undefined;
   if (!tenant) {
     const tenantPassword = password();
@@ -80,7 +81,7 @@ async function main() {
       ),
       otp
     );
-    ({ secretKey: apiKey, publicKey } = await verifyTenantEmail({
+    ({ secretKey, publishableKey, publicKey } = await verifyTenantEmail({
       adminEmail: TENANT_EMAIL,
       otp,
     }));
@@ -88,7 +89,8 @@ async function main() {
       "Dashboard (tenant admin)",
       `  email:    ${TENANT_EMAIL}`,
       `  password: ${tenantPassword}`,
-      `  API key:  ${apiKey}`,
+      `  Publishable key (browser code):  ${publishableKey}`,
+      `  Secret key (servers only):       ${secretKey}`,
       "  Public key (verify access tokens on your backend):",
       ...String(publicKey)
         .trim()
@@ -140,15 +142,15 @@ async function main() {
   }
 
   // ── Reference app config ──────────────────────────────────────────────────
-  if (apiKey) {
+  if (publishableKey) {
     if (fs.existsSync(REFERENCE_ENV)) {
       console.log(
-        `• ${path.relative(REPO_ROOT, REFERENCE_ENV)} exists; not changed. Use the API key below.`
+        `• ${path.relative(REPO_ROOT, REFERENCE_ENV)} exists; not changed. Use the publishable key below.`
       );
     } else {
       fs.writeFileSync(
         REFERENCE_ENV,
-        `NEXT_PUBLIC_SENTINEL_API_URL=${apiUrl}\nNEXT_PUBLIC_SENTINEL_API_KEY=${apiKey}\n`,
+        `NEXT_PUBLIC_SENTINEL_API_URL=${apiUrl}\nNEXT_PUBLIC_SENTINEL_PUBLISHABLE_KEY=${publishableKey}\n`,
         { mode: 0o600 }
       );
       console.log(`✓ Wrote ${path.relative(REPO_ROOT, REFERENCE_ENV)}`);

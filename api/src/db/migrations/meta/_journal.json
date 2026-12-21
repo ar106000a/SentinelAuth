@@ -85,6 +85,20 @@
       "when": 1797168021927,
       "tag": "0011_domain_claim_ownership",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1797793422299,
+      "tag": "0012_key_split",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1797794839314,
+      "tag": "0013_google_signin",
+      "breakpoints": true
     }
   ]
 }

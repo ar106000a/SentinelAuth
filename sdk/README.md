@@ -28,7 +28,9 @@ tenant **API key**.
 
   const auth = new SentinelAuth({
     apiUrl: "https://api.your-sentinelauth.com",
-    apiKey: "YOUR_TENANT_API_KEY",
+    // Dashboard → API keys. Publishable keys are safe in browser code;
+    // never put the secret key (sk_…) here.
+    publishableKey: "pk_…",
   });
 
   const login = document.getElementById("login");
@@ -69,6 +71,33 @@ for UX only.
 
 Events on the `auth` instance: `auth-change`, `session-expired`, `signed-out`,
 `transport-changed`.
+
+## Sign in with Google
+
+Turn it on in Dashboard → Settings → Sign in with Google. `<sentinel-auth-flow>`
+then shows a "Continue with Google" button and finishes the sign-in when the
+user comes back, with the same risk check and MFA step as a password sign-in.
+Google returns the user to the page the button was on, so that page must be
+on one of your allowed origins.
+
+Without the components:
+
+```js
+const { google } = await auth.getSignInProviders(); // show your own button?
+await auth.signInWithGoogle(); // navigates to Google; returns here afterwards
+
+// On the page Google returns to:
+const result = await auth.handleOAuthCallback(); // null if this isn't a return
+if (result?.mfaRequired) {
+  // ask for the code, then auth.verifyMfa(result.sessionChallenge, code)
+}
+```
+
+`handleOAuthCallback()` throws a `SentinelAuthError` with a readable message
+when the user cancelled or Google sign-in failed (`error.code`:
+`access_denied`, `account_exists`, `email_not_verified`, `google_failed`,
+`google_not_enabled`). Accounts created through Google have no password until
+the user sets one through "Forgot password?".
 
 ## Components
 

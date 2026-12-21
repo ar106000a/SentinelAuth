@@ -3,12 +3,16 @@
 import { SentinelAuthProvider } from "@sentinelauth/react";
 
 const apiUrl = process.env.NEXT_PUBLIC_SENTINEL_API_URL;
-const apiKey = process.env.NEXT_PUBLIC_SENTINEL_API_KEY;
+// The publishable key (pk_…). NEXT_PUBLIC_SENTINEL_API_KEY is the pre-split
+// name, still read so existing setups keep working while they switch.
+const publishableKey =
+  process.env.NEXT_PUBLIC_SENTINEL_PUBLISHABLE_KEY ??
+  process.env.NEXT_PUBLIC_SENTINEL_API_KEY;
 
 // One provider for the whole app. `appearance` themes every SentinelAuth
 // component to Ledgerline's brand through --sentinel-* CSS variables.
 export function Providers({ children }: { children: React.ReactNode }) {
-  if (!apiUrl || !apiKey) {
+  if (!apiUrl || !publishableKey) {
     return (
       <main
         style={{
@@ -22,8 +26,8 @@ export function Providers({ children }: { children: React.ReactNode }) {
         <p>
           Copy <code>reference-app/.env.example</code> to{" "}
           <code>.env.local</code>, set <code>NEXT_PUBLIC_SENTINEL_API_URL</code>{" "}
-          and <code>NEXT_PUBLIC_SENTINEL_API_KEY</code>, then restart the dev
-          server.
+          and <code>NEXT_PUBLIC_SENTINEL_PUBLISHABLE_KEY</code>, then restart
+          the dev server.
         </p>
       </main>
     );
@@ -32,7 +36,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
   return (
     <SentinelAuthProvider
       apiUrl={apiUrl}
-      apiKey={apiKey}
+      publishableKey={publishableKey}
       appearance={{
         variables: {
           fontFamily: "var(--font-geist-sans), system-ui, sans-serif",

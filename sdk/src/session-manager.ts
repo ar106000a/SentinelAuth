@@ -239,6 +239,8 @@ export class SessionManager {
   private apiUrl: string;
   private storageKey: string;
   private metaKey: string;
+  private storageHash = "";
+  private pointerKey = "";
   private lockKey: string;
   private channelName: string;
   private broadcastChannel: BroadcastChannel | null = null;
@@ -278,6 +280,8 @@ export class SessionManager {
       this.storage = options.storage ?? defaultStorageAdapter;
 
       const hash = sha256Hex16(`${options.apiUrl}:${options.apiKey}`);
+      this.storageHash = hash;
+      this.pointerKey = `sentinel_active_${sha256Hex16(options.apiUrl)}`;
       this.storageKey = `sentinel_rt_${hash}`;
       this.metaKey = `sentinel_meta_${hash}`;
       this.lockKey = `sentinel_lock_${hash}`;
@@ -398,9 +402,35 @@ export class SessionManager {
    * Startup restore (Section 8.3): runs inside the cross-tab lock using the
    * same refresh function as periodic / 401 refresh. Never throws out of `ready`.
    */
+  /**
+   * Storage names include a hash of the API key, so a new key (switching to
+   * the publishable key, or rolling it) would otherwise lose every stored
+   * session. A per-apiUrl pointer remembers the last hash in use; when it
+   * changes, the stored session moves to the new names.
+   */
+  private async adoptSessionFromPreviousKey(): Promise<void> {
+    if (!this.pointerKey) return;
+    const previous = await this.storage.getItem(this.pointerKey);
+    if (previous === this.storageHash) return;
+    if (previous && /^[0-9a-f]{16}$/.test(previous)) {
+      const oldRt = `sentinel_rt_${previous}`;
+      const oldMeta = `sentinel_meta_${previous}`;
+      if (!(await this.storage.getItem(this.storageKey))) {
+        const rt = await this.storage.getItem(oldRt);
+        const meta = await this.storage.getItem(oldMeta);
+        if (rt) await this.storage.setItem(this.storageKey, rt);
+        if (meta) await this.storage.setItem(this.metaKey, meta);
+      }
+      await this.storage.removeItem(oldRt);
+      await this.storage.removeItem(oldMeta);
+    }
+    await this.storage.setItem(this.pointerKey, this.storageHash);
+  }
+
   private async initStartupRestore(): Promise<void> {
     try {
       await this.withCrossTabLock(async () => {
+        await this.adoptSessionFromPreviousKey();
         this.meta = await this.readMetaFromStorage();
         const validHost = validateHostUrl(this.meta.hostUrl);
         if (this.meta.marker === "cookie" && validHost) {

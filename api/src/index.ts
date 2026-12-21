@@ -27,6 +27,7 @@ import {
   tenantOriginGuard,
 } from "./middleware/tenant-origin";
 import authRoutes from "./routes/auth";
+import oauthRoutes from "./routes/oauth";
 import { assertRlsEnabled } from "./db/assert-rls";
 import { startCleanupJob } from "./services/refresh-cleanup.service";
 import { startRetentionJob } from "./services/data-retention.service";
@@ -138,6 +139,7 @@ app.use("/api/*", apiPreAuthRateLimit);
 app.use("/tenants/*", preAuthRateLimit(DEFAULT_RATE_LIMIT));
 app.use("/dashboard/*", preAuthRateLimit(DEFAULT_RATE_LIMIT));
 app.use("/health/*", preAuthRateLimit(MAINT_RATE_LIMIT));
+app.use("/oauth/*", preAuthRateLimit(AUTH_RATE_LIMIT));
 
 // ─── Tenant authentication ────────────────────────────────────────────────────
 // tenantContext verifies the Bearer API key and populates c.get("tenantId").
@@ -153,6 +155,7 @@ app.use("/api/*", apiTenantRateLimit);
 app.route("/health", healthRoutes);
 app.route("/tenants", tenantRoutes);
 app.route("/api/auth", authRoutes);
+app.route("/oauth", oauthRoutes);
 app.route("/dashboard", dashboardRoutes);
 // Edge-only routes (Section 7.10): outside /api, so no tenantContext and no
 // tenant CORS. Authenticated with X-Edge-Secret inside the route.

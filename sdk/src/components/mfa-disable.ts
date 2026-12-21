@@ -80,7 +80,7 @@ const template = `
 
 <div class="container">
 
-  <div class='field'>
+  <div class='field password-field'>
     <label for="password">Password</label>
     <input name="password" id="mfad-password" required autocomplete="current password" class='password-input' type='password'>
   </div>
@@ -98,6 +98,7 @@ export class SentinelAuthMfaDisableElement extends HTMLElementBase {
   private submitBtn: HTMLButtonElement;
   private errorEl: HTMLElement;
   private currentCode: string = "";
+  private passwordRequired = true;
 
   constructor() {
     super();
@@ -122,6 +123,23 @@ export class SentinelAuthMfaDisableElement extends HTMLElementBase {
 
   setSdk(sdk: SentinelAuth) {
     this.sdk = sdk;
+    // Accounts created through Google have no password: confirm with the
+    // authenticator code alone.
+    void sdk
+      .getMfaStatus()
+      .then((status) => {
+        if (status.hasPassword === false) {
+          this.passwordRequired = false;
+          const field =
+            this.shadowRoot!.querySelector<HTMLElement>(".password-field")!;
+          field.hidden = true;
+          field.style.display = "none";
+          this.passwordField.required = false;
+        }
+      })
+      .catch(() => {
+        // Keep asking for the password; the API decides.
+      });
   }
 
   handleSubmit = async () => {
@@ -137,7 +155,7 @@ export class SentinelAuthMfaDisableElement extends HTMLElementBase {
     const password = this.passwordField.value;
     const code = this.otpEl.readOtp();
 
-    if (!password) {
+    if (!password && this.passwordRequired) {
       this.setFormError("Please insert the password.");
       return;
     }

@@ -8,7 +8,9 @@ export const mfaCodeSchema = z.object({
 });
 
 export const mfaDisableSchema = z.object({
-  password: z.string().min(1, "Password is required"),
+  // Checked by the service when the account has a password (accounts
+  // created through Google have none).
+  password: z.string().optional(),
   code: z
     .string()
     .length(6, "Code must be exactly 6 digits")

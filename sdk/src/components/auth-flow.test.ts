@@ -5,6 +5,10 @@ import type { SentinelAuth } from "../index.js";
 function createMockSdk(overrides: Partial<SentinelAuth> = {}): SentinelAuth {
   return {
     login: vi.fn(),
+    getSignInProviders: vi.fn().mockResolvedValue({ google: false }),
+    hasOAuthCallback: vi.fn().mockReturnValue(false),
+    handleOAuthCallback: vi.fn().mockResolvedValue(null),
+    signInWithGoogle: vi.fn().mockResolvedValue(undefined),
     verifyMfa: vi.fn(),
     ...overrides,
   } as unknown as SentinelAuth;

@@ -7,6 +7,9 @@ function createMockSdk(overrides: Partial<SentinelAuth> = {}): SentinelAuth {
   const sdk = {
     disableMfa: vi.fn(),
     getAccessToken: vi.fn().mockReturnValue(null),
+    getMfaStatus: vi
+      .fn()
+      .mockResolvedValue({ mfaEnabled: true, hasPassword: true }),
     ...overrides,
   } as Record<string, unknown>;
   // Components ask for a fresh token; mirror whatever getAccessToken returns.
@@ -94,6 +97,29 @@ describe("sentinel-auth-mfa-disable", () => {
   });
 
   // ── The Week 11 wrinkle, reapplied ───────────────────────────────────────────
+
+  it("accounts without a password (Google sign-in) confirm with the code alone", async () => {
+    const mockDisable = vi
+      .fn()
+      .mockResolvedValue({ message: "MFA disabled successfully" });
+    const sdk = createMockSdk({
+      disableMfa: mockDisable,
+      getAccessToken: vi.fn().mockReturnValue("token123"),
+      getMfaStatus: vi
+        .fn()
+        .mockResolvedValue({ mfaEnabled: true, hasPassword: false }),
+    });
+    const el = document.createElement("sentinel-auth-mfa-disable") as any;
+    document.body.appendChild(el);
+    el.setSdk(sdk);
+    await tick();
+
+    expect(el.shadowRoot.querySelector(".password-field").hidden).toBe(true);
+    fillOtp(el, "123456");
+    clickSubmit(el);
+    await tick();
+    expect(mockDisable).toHaveBeenCalledWith("token123", "", "123456");
+  });
 
   it("reads the OTP code from the digit inputs directly — works without clicking otp-input's own button", async () => {
     const mockDisable = vi

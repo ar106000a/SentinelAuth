@@ -16,7 +16,11 @@ import {
   generateSecretKey,
 } from "../utils/crypto.js";
 import { allowedOriginSchema } from "../validators/settings.validator.js";
-import { cleanupTenants } from "./utils/seed.js";
+import {
+  cleanupTenants,
+  publishableKeyOf,
+  withTenantKey,
+} from "./utils/seed.js";
 
 vi.mock("../services/email.service.js", () => ({
   sendOtpEmail: vi.fn().mockResolvedValue(undefined),
@@ -31,14 +35,14 @@ const ALLOWED_ORIGIN = "https://app.cors-test.com";
 const DISALLOWED_ORIGIN = "https://evil.example.com";
 
 let tenantSecret: string;
+let tenantPublishable: string;
 let tenantId: string;
 
 function apiHeaders(extra: Record<string, string> = {}) {
-  return {
-    "Content-Type": "application/json",
-    Authorization: `Bearer ${tenantSecret}`,
-    ...extra,
-  };
+  return withTenantKey(
+    { "Content-Type": "application/json", ...extra },
+    { secret: tenantSecret, publishable: tenantPublishable }
+  );
 }
 
 beforeAll(async () => {
@@ -60,6 +64,7 @@ beforeAll(async () => {
   const { rawSecret, secretKeyHash } = generateSecretKey();
   const privateKeyEncrypted = encryptPrivateKey(privateKey);
   tenantSecret = rawSecret;
+  tenantPublishable = await publishableKeyOf(TENANT_EMAIL);
 
   await adminDb
     .update(tenants)

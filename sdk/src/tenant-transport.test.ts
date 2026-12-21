@@ -9,7 +9,7 @@ import {
 
 const API_URL = "https://api.sentinel.local";
 const HOST_URL = "https://auth.acme.com";
-const API_KEY = "test-api-key-transport";
+const API_KEY = "pk_test-api-key-transport";
 
 const originalFetch = global.fetch;
 
@@ -89,7 +89,11 @@ describe("Phase 5 — SDK transport state, reconcile, forward & reverse migratio
       })
     );
 
-    const sdk = new SentinelAuth({ apiUrl: API_URL, apiKey: API_KEY, storage });
+    const sdk = new SentinelAuth({
+      apiUrl: API_URL,
+      publishableKey: API_KEY,
+      storage,
+    });
     await sdk.ready;
     await sdk.login("u@acme.com", "Pass!123");
 
@@ -128,7 +132,11 @@ describe("Phase 5 — SDK transport state, reconcile, forward & reverse migratio
       })
     );
 
-    const sdk = new SentinelAuth({ apiUrl: API_URL, apiKey: API_KEY, storage });
+    const sdk = new SentinelAuth({
+      apiUrl: API_URL,
+      publishableKey: API_KEY,
+      storage,
+    });
     await sdk.ready;
     await sdk.login("u@acme.com", "Pass!123");
 
@@ -142,7 +150,11 @@ describe("Phase 5 — SDK transport state, reconcile, forward & reverse migratio
 
   it("reconciles body/body/body and cookie/cookie/cookie rows", async () => {
     const storage = createSpyStorage();
-    const sdk = new SentinelAuth({ apiUrl: API_URL, apiKey: API_KEY, storage });
+    const sdk = new SentinelAuth({
+      apiUrl: API_URL,
+      publishableKey: API_KEY,
+      storage,
+    });
     await sdk.ready;
     const sessionManager = (sdk as any).sessionManager;
 
@@ -185,7 +197,11 @@ describe("Phase 5 — SDK transport state, reconcile, forward & reverse migratio
 
   it("handles cookie/cookie/body by switching to cookie marker and removing body token", async () => {
     const storage = createSpyStorage();
-    const sdk = new SentinelAuth({ apiUrl: API_URL, apiKey: API_KEY, storage });
+    const sdk = new SentinelAuth({
+      apiUrl: API_URL,
+      publishableKey: API_KEY,
+      storage,
+    });
     await sdk.ready;
 
     (sdk as any).sessionManager.meta = {
@@ -232,7 +248,11 @@ describe("Phase 5 — SDK transport state, reconcile, forward & reverse migratio
       })
     );
 
-    const sdk = new SentinelAuth({ apiUrl: API_URL, apiKey: API_KEY, storage });
+    const sdk = new SentinelAuth({
+      apiUrl: API_URL,
+      publishableKey: API_KEY,
+      storage,
+    });
     await sdk.ready;
     (sdk as any).sessionManager.meta = {
       marker: "body",
@@ -268,7 +288,11 @@ describe("Phase 5 — SDK transport state, reconcile, forward & reverse migratio
     const fetchMock = global.fetch as ReturnType<typeof vi.fn>;
     fetchMock.mockResolvedValue(jsonResponse({ cleared: true }));
 
-    const sdk = new SentinelAuth({ apiUrl: API_URL, apiKey: API_KEY, storage });
+    const sdk = new SentinelAuth({
+      apiUrl: API_URL,
+      publishableKey: API_KEY,
+      storage,
+    });
     await sdk.ready;
     (sdk as any).sessionManager.meta = {
       marker: "cookie",
@@ -324,7 +348,11 @@ describe("Phase 5 — SDK transport state, reconcile, forward & reverse migratio
       })
     );
 
-    const sdk = new SentinelAuth({ apiUrl: API_URL, apiKey: API_KEY, storage });
+    const sdk = new SentinelAuth({
+      apiUrl: API_URL,
+      publishableKey: API_KEY,
+      storage,
+    });
     await sdk.ready;
 
     const mfaRes = await sdk.login("u@acme.com", "Pass!123");
@@ -425,7 +453,11 @@ describe("Phase 5 — SDK transport state, reconcile, forward & reverse migratio
       throw new Error(`Unexpected fetch: ${url}`);
     });
 
-    const sdk = new SentinelAuth({ apiUrl: API_URL, apiKey: API_KEY, storage });
+    const sdk = new SentinelAuth({
+      apiUrl: API_URL,
+      publishableKey: API_KEY,
+      storage,
+    });
     await sdk.ready;
 
     const events: unknown[] = [];
@@ -496,7 +528,11 @@ describe("Phase 5 — SDK transport state, reconcile, forward & reverse migratio
       throw new Error(`Unexpected fetch: ${url}`);
     });
 
-    const sdk = new SentinelAuth({ apiUrl: API_URL, apiKey: API_KEY, storage });
+    const sdk = new SentinelAuth({
+      apiUrl: API_URL,
+      publishableKey: API_KEY,
+      storage,
+    });
     await sdk.ready;
 
     const login = await sdk.login("u@acme.com", "Pass!123");
@@ -576,7 +612,11 @@ describe("Phase 5 — SDK transport state, reconcile, forward & reverse migratio
         })
       );
 
-    const sdk = new SentinelAuth({ apiUrl: API_URL, apiKey: API_KEY, storage });
+    const sdk = new SentinelAuth({
+      apiUrl: API_URL,
+      publishableKey: API_KEY,
+      storage,
+    });
     await sdk.ready;
 
     // Should NOT throw to app
@@ -663,7 +703,11 @@ describe("Phase 5 — SDK transport state, reconcile, forward & reverse migratio
       throw new Error(`Unexpected fetch: ${url}`);
     });
 
-    const sdk = new SentinelAuth({ apiUrl: API_URL, apiKey: API_KEY, storage });
+    const sdk = new SentinelAuth({
+      apiUrl: API_URL,
+      publishableKey: API_KEY,
+      storage,
+    });
     await sdk.ready;
 
     // Wait a microtask for fire-and-forget cookie-clear
@@ -737,7 +781,11 @@ describe("Phase 5 — SDK transport state, reconcile, forward & reverse migratio
       throw new Error(`Unexpected fetch: ${url}`);
     });
 
-    const sdk = new SentinelAuth({ apiUrl: API_URL, apiKey: API_KEY, storage });
+    const sdk = new SentinelAuth({
+      apiUrl: API_URL,
+      publishableKey: API_KEY,
+      storage,
+    });
     await sdk.ready;
 
     expect(sdk.getTransportState().marker).toBe("cookie");
@@ -790,7 +838,11 @@ describe("Phase 5 — SDK transport state, reconcile, forward & reverse migratio
         })
       );
 
-    const sdk = new SentinelAuth({ apiUrl: API_URL, apiKey: API_KEY, storage });
+    const sdk = new SentinelAuth({
+      apiUrl: API_URL,
+      publishableKey: API_KEY,
+      storage,
+    });
     await sdk.ready;
 
     const res = await sdk.login("u@acme.com", "Pass!123");
@@ -838,7 +890,11 @@ describe("Phase 5 — SDK transport state, reconcile, forward & reverse migratio
       throw new Error(`Unexpected fetch: ${url}`);
     });
 
-    const sdk = new SentinelAuth({ apiUrl: API_URL, apiKey: API_KEY, storage });
+    const sdk = new SentinelAuth({
+      apiUrl: API_URL,
+      publishableKey: API_KEY,
+      storage,
+    });
     await sdk.ready;
     const signedOut = vi.fn();
     sdk.addEventListener("signed-out", signedOut);
@@ -912,12 +968,12 @@ describe("Phase 5 — SDK transport state, reconcile, forward & reverse migratio
 
       const tabA = new SentinelAuth({
         apiUrl: API_URL,
-        apiKey: API_KEY,
+        publishableKey: API_KEY,
         storage,
       });
       const tabB = new SentinelAuth({
         apiUrl: API_URL,
-        apiKey: API_KEY,
+        publishableKey: API_KEY,
         storage,
       });
       await Promise.all([tabA.ready, tabB.ready]);
@@ -975,7 +1031,11 @@ describe("Phase 5 — SDK transport state, reconcile, forward & reverse migratio
     const fetchMock = global.fetch as ReturnType<typeof vi.fn>;
     fetchMock.mockResolvedValue(jsonResponse({ cleared: true }));
 
-    const sdk = new SentinelAuth({ apiUrl: API_URL, apiKey: API_KEY, storage });
+    const sdk = new SentinelAuth({
+      apiUrl: API_URL,
+      publishableKey: API_KEY,
+      storage,
+    });
     await sdk.ready;
 
     // Anomaly: mode=cookie, carrier=body, marker=cookie -> sets marker body, stores token

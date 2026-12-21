@@ -34,6 +34,11 @@ x-api-env: &api-env
   # SES sends with the instance role's credentials; no AWS keys here.
   EMAIL_FROM: ${EMAIL_FROM:-}
   AWS_REGION: ${AWS_REGION:-}
+  # Google sends users back to https://API_DOMAIN/oauth/google/callback.
+  API_PUBLIC_URL: https://${API_DOMAIN}
+  # Optional shared Google client for tenants without their own.
+  GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+  GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
   EDGE_CNAME_TARGET: ${EDGE_CNAME_TARGET:-${API_DOMAIN}}
   EDGE_SHARED_SECRET: ${EDGE_SHARED_SECRET:-}
 
@@ -102,6 +107,9 @@ services:
       target: reference-app
       args:
         NEXT_PUBLIC_SENTINEL_API_URL: https://${API_DOMAIN}
+        NEXT_PUBLIC_SENTINEL_PUBLISHABLE_KEY: ${REFERENCE_APP_PUBLISHABLE_KEY:-}
+        # Pre-split key, read only when the publishable key is empty. Remove
+        # once REFERENCE_APP_PUBLISHABLE_KEY is set.
         NEXT_PUBLIC_SENTINEL_API_KEY: ${REFERENCE_APP_API_KEY:-}
         NEXT_PUBLIC_PRIVACY_URL: https://${DASHBOARD_DOMAIN}/privacy
     restart: unless-stopped
