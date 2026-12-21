@@ -65,9 +65,34 @@ await auth.logout();
 ```
 
 Send the access token to your backend as `Authorization: Bearer <token>` and
-verify it there (RS256, with the tenant public key shown when you create the
-tenant or rotate keys on the dashboard's API keys page). Client checks are
-for UX only.
+verify it there. Client checks are for UX only.
+
+### Verifying tokens on your backend
+
+Copy the **JWKS URL** from the dashboard's API keys page and point any JWT
+library at it. For example, with [`jose`](https://github.com/panva/jose):
+
+```ts
+import { createRemoteJWKSet, jwtVerify } from "jose";
+
+const jwks = createRemoteJWKSet(
+  new URL(
+    "https://api.sentinelauth.org/tenants/<tenant-id>/.well-known/jwks.json"
+  )
+);
+
+const { payload } = await jwtVerify(token, jwks, {
+  issuer: "sentinelauth",
+  algorithms: ["RS256"],
+});
+// payload.sub is the user id; payload.tenantId, payload.email
+```
+
+The library fetches and caches the key and picks it by the token's `kid`, so a
+signing-key rotation needs no change on your side. Rotating signs every user
+out, so tokens signed with the old key stop working at once. If you'd rather
+not fetch keys, verify with the PEM public key from the same page (RS256,
+issuer `sentinelauth`).
 
 Events on the `auth` instance: `auth-change`, `session-expired`, `signed-out`,
 `transport-changed`.

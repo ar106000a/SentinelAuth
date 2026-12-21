@@ -268,6 +268,8 @@ export interface TenantKeys {
   publishableKey: string;
   /** RSA public key (PEM) for verifying access tokens. */
   publicKey: string;
+  /** The same key as a JWKS URL, for JWT libraries that fetch keys. */
+  jwksUrl: string;
   previousPublishableKeyExpiresAt: string | null;
   previousSecretKeyExpiresAt: string | null;
   /** Until when secret keys still work from browsers; null when never. */

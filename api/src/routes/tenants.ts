@@ -13,8 +13,17 @@ import {
   tenantResetPassword,
 } from "../services/tenant-auth.service";
 import { clientIp } from "../lib/client-ip";
+import { getTenantJwks } from "../services/key-rotation.service";
 
 const tenants = new Hono();
+
+// Public: the tenant's signing keys for verifying access tokens on a backend.
+// Plain JWKS JSON (no success envelope), because JWT libraries expect it.
+tenants.get("/:tenantId/.well-known/jwks.json", async (c) => {
+  const jwks = await getTenantJwks(c.req.param("tenantId"));
+  c.header("Cache-Control", "public, max-age=300");
+  return c.json(jwks);
+});
 
 tenants.post("/register", async (c) => {
   const body = await c.req.json().catch(() => {

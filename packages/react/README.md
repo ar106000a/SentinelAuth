@@ -141,7 +141,9 @@ Updates on sign-in, refresh, sign-out (in any tab) and session expiry.
   calls `onUnauthenticated` once when there is no session.
 
 Client-side guards are UX. Your backend must verify the access token on every
-request (RS256, with the tenant public key from the dashboard).
+request: point a JWT library at the JWKS URL from the dashboard's API keys
+page (RS256, issuer `sentinelauth`), or use the PEM public key from the same
+page. See the SDK README for an example.
 
 ### `useSentinelAuth()`
 
