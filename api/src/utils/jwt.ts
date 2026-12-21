@@ -1,5 +1,6 @@
 import jwt, { Secret, SignOptions } from "jsonwebtoken";
 import { decryptPrivateKey } from "./crypto";
+import { rsaPublicJwk } from "../lib/jwk";
 import { env } from "../config/env";
 import { AuthenticationError, ValidationError } from "./error";
 import z from "zod";
@@ -30,6 +31,8 @@ export function signJwt(
     expiresIn: env.JWT_ACCESS_EXPIRY as SignOptions["expiresIn"],
     issuer: env.JWT_ISSUER,
     jwtid: randomUUID(),
+    // Lets JWKS clients pick the matching key from the tenant's key set.
+    keyid: rsaPublicJwk(privateKey as string).kid,
   };
   return jwt.sign(payload, privateKey, options);
 }

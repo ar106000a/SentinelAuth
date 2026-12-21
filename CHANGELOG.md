@@ -8,6 +8,13 @@ deployment) are listed by release date.
 
 ### Added
 
+- **JWKS endpoint.** Each tenant's signing key is published at
+  `GET /tenants/<tenant-id>/.well-known/jwks.json`, so backends can verify
+  access tokens with any JWT library (for example `jose`'s
+  `createRemoteJWKSet`) instead of pasting the PEM key. Access tokens now
+  carry a `kid` header matching the key, and the dashboard's API keys page
+  shows the JWKS URL. After a signing-key rotation the set holds only the new
+  key, so libraries pick it up by themselves.
 - **Sign in with Google** for tenants' end users. Tenants turn it on in
   Dashboard → Settings, with their own Google OAuth client or SentinelAuth's
   shared one (when the deployment provides it). The sign-in component shows

@@ -258,10 +258,12 @@ export function ApiKeysManager() {
               <>
                 Your backend verifies access tokens with this public key (RS256,
                 issuer <code className="text-data">sentinelauth</code>
-                ). It is public; share it freely.
+                ). Point your JWT library at the JWKS URL and it picks up a
+                rotated key by itself. Both are public; share them freely.
               </>
             }
           />
+          <CopyableField label="JWKS URL" value={keys.jwksUrl} />
           <CopyableField label="Public key (PEM)" value={keys.publicKey} />
           <div className="border-t border-[var(--color-border)] pt-4">
             <p className="text-caption mb-3">
