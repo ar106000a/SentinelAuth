@@ -8,7 +8,7 @@ import {
 } from "../utils/error";
 import { withTenant } from "../db/with-tenant";
 import { PoolClient } from "pg";
-import { drizzle } from "drizzle-orm/node-postgres";
+import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import * as schema from "../db/schema/index";
 import {
   burnPasswordCheck,
@@ -87,13 +87,7 @@ export async function loginUser(input: LoginInput): Promise<LoginOutput> {
     traceId,
   } = input;
 
-  let mfaRequired = false;
-  let sessionChallengeOut: string | undefined;
-  let mfaMethodOut: "totp" | "email" | undefined;
-  let accessToken: string | undefined;
-  let refreshToken: string | undefined;
-  let cookieMaxAgeSeconds: number | undefined;
-  let userId: string;
+  let output: LoginOutput;
 
   //checking if the tenant exists or not
   const [tenant] = await adminDb
@@ -131,7 +125,11 @@ export async function loginUser(input: LoginInput): Promise<LoginOutput> {
       });
       throw new AuthenticationError("Invalid Email or password.");
     }
-    const passwordValid = await verifyPassword(user.passwordHash, password);
+    // Accounts created through Google have no password: same work and the
+    // same answer as a wrong one.
+    const passwordValid = user.passwordHash
+      ? await verifyPassword(user.passwordHash, password)
+      : (await burnPasswordCheck(password), false);
     if (!passwordValid) {
       await logFailedLogin(tenantId, user.id, {
         ipAddress: ipAddress ?? null,
@@ -154,296 +152,348 @@ export async function loginUser(input: LoginInput): Promise<LoginOutput> {
       );
     }
 
-    // ── Resolve location EARLY — before feature vector and before update ──
-    // currentLocation = where this login is coming FROM right now
-    // user.lastLoginLat/Lng = where they logged in LAST TIME (still old values)
-    const currentLocation = lookupIp(ipAddress ?? null);
-
-    // Capture old location explicitly — Wednesday's velocity calc needs these
-    const previousLat = user.lastLoginLat
-      ? parseFloat(user.lastLoginLat)
-      : null;
-    const previousLng = user.lastLoginLng
-      ? parseFloat(user.lastLoginLng)
-      : null;
-    const previousLoginAt = user.lastLoginAt;
-
-    const geoVelocityKmh = computeGeoVelocity(
-      previousLat,
-      previousLng,
-      previousLoginAt,
-      currentLocation?.lat ?? null,
-      currentLocation?.lng ?? null
-    );
-    const impossibleTravel = isImpossibleTravel(geoVelocityKmh);
-
-    if (impossibleTravel) {
-      await adminDb.insert(schema.riskLogs).values({
-        tenantId,
-        userId: user.id,
-        eventType: "impossible_travel_detected",
-        mfaTriggered: false,
-        ipAddress: ipAddress ?? null,
-        features: {
-          geo_velocity_kmh: geoVelocityKmh,
-          previous_lat: previousLat,
-          previous_lng: previousLng,
-          current_lat: currentLocation?.lat ?? null,
-          current_lng: currentLocation?.lng ?? null,
-        } as unknown as Record<string, number>,
-      });
-    }
-
-    // Device fingerprint check (today)
-    const isNewDevice = await checkAndRecordDeviceFingerprint(
+    output = await completeLogin({
       client,
+      tenantDb,
       tenantId,
-      user.id,
-      fingerprint ?? null
-    );
-
-    // 6. Record login attempt for velocity anomaly detection
-    //    and check if anomaly flag is already set for this user
-    const [velocityAnomaly, existingFlag] = await Promise.all([
-      recordLoginAttempt(tenantId, user.id, ipAddress ?? null),
-      isVelocityAnomalyFlagged(tenantId, user.id),
-    ]);
-    const hasVelocityAnomaly = velocityAnomaly || existingFlag;
-
-    if (hasVelocityAnomaly && !velocityAnomaly) {
-      // Flag was already set from a previous window — log it
-      await tenantDb.insert(schema.riskLogs).values({
-        tenantId,
-        userId: user.id,
-        eventType: "velocity_anomaly_detected",
-        mfaTriggered: false,
-        ipAddress: ipAddress ?? null,
-      });
-    }
-
-    if (velocityAnomaly) {
-      // Just triggered — log the detection event
-      await tenantDb.insert(schema.riskLogs).values({
-        tenantId,
-        userId: user.id,
-        eventType: "velocity_anomaly_detected",
-        mfaTriggered: false,
-        ipAddress: ipAddress ?? null,
-      });
-    }
-
-    // Failed passwords on this account in the last hour (brute force /
-    // spraying that just succeeded). Counted before this attempt is logged.
-    const [{ failedRecent }] = await tenantDb
-      .select({ failedRecent: count() })
-      .from(schema.riskLogs)
-      .where(
-        and(
-          eq(schema.riskLogs.userId, user.id),
-          eq(schema.riskLogs.eventType, "login_failed"),
-          gte(schema.riskLogs.createdAt, new Date(Date.now() - 60 * 60 * 1000))
-        )
-      );
-
-    // Where this login comes from, stored in the audit log's own columns.
-    const geoColumns = {
-      geoLat: currentLocation ? currentLocation.lat.toString() : null,
-      geoLng: currentLocation ? currentLocation.lng.toString() : null,
-    };
-
-    const now = new Date();
-    const loginHour = now.getUTCHours();
-    const featureVector = assembleFeatureVector({
-      ipAddress: ipAddress ?? "",
-      userAgent: userAgent ?? "",
+      tenant,
+      user,
+      ipAddress: ipAddress ?? null,
+      userAgent: userAgent ?? null,
       fingerprint: fingerprint ?? null,
-      loginHour,
-      hourFrequencyScore: computeHourFamiliarity(
-        user.loginHourProfile as number[] | null,
-        loginHour
-      ),
-      // Where this login comes from (the model uses it as "GeoIP resolved").
-      geoLat: currentLocation?.lat ?? null,
-      geoLng: currentLocation?.lng ?? null,
-      geoVelocityKmh: geoVelocityKmh,
-      isNewDevice,
-      velocityAnomaly: hasVelocityAnomaly,
-      recentFailedAttempts: Number(failedRecent),
-      daysSinceLastLogin: previousLoginAt
-        ? Math.max(
-            0,
-            (now.getTime() - new Date(previousLoginAt).getTime()) / 86_400_000
-          )
-        : null,
-    });
-
-    const failOpen = (tenant.settings?.failOpen as boolean) ?? true;
-    // Recorded with every scored event so the dashboard can tell a real
-    // model score from the fallback used while the AI engine is down.
-    let scoreOutcome: RiskScoreOutcome = {
-      source: "model",
-      modelVersion: null,
-    };
-    const riskScore = await getRiskScore(
-      featureVector,
-      failOpen,
       traceId,
-      (o) => {
-        scoreOutcome = o;
-      }
-    );
-    const scoreMeta = {
-      score_source: scoreOutcome.source,
-      model_version: scoreOutcome.modelVersion,
-    };
-    const riskThreshold = (tenant.settings?.riskThreshold as number) ?? 0.7;
+      authMethod: "password",
+    });
+  });
 
-    const mfaDecision = decideMfa({
-      mfaEnabled: user.mfaEnabled ?? false,
-      riskScore: riskScore,
-      riskThreshold: riskThreshold,
-      velocityForced: hasVelocityAnomaly,
+  return output!;
+}
+
+export type AuthMethod = "password" | "google";
+
+export interface CompleteLoginInput {
+  client: PoolClient;
+  tenantDb: NodePgDatabase<typeof schema>;
+  tenantId: string;
+  tenant: { privateKeyEncrypted: string | null; settings: unknown };
+  user: schema.User;
+  ipAddress: string | null;
+  userAgent: string | null;
+  fingerprint: string | null;
+  traceId?: string;
+  authMethod: AuthMethod;
+}
+
+/**
+ * Everything after the user has proved who they are (password, or Google):
+ * risk scoring, the MFA decision, and issuing the session. Runs inside the
+ * caller's withTenant transaction.
+ */
+export async function completeLogin(
+  input: CompleteLoginInput
+): Promise<LoginOutput> {
+  const {
+    client,
+    tenantDb,
+    tenantId,
+    user,
+    ipAddress,
+    userAgent,
+    fingerprint,
+    traceId,
+    authMethod,
+  } = input;
+  const tenant = input.tenant as {
+    privateKeyEncrypted: string;
+    settings: Record<string, unknown> | null;
+  };
+  // Recorded on Google logins so the audit log can show the method; password
+  // logins stay as they always were.
+  const methodFeature =
+    authMethod === "password" ? {} : { auth_method: authMethod };
+
+  // ── Resolve location EARLY — before feature vector and before update ──
+  // currentLocation = where this login is coming FROM right now
+  // user.lastLoginLat/Lng = where they logged in LAST TIME (still old values)
+  const currentLocation = lookupIp(ipAddress ?? null);
+
+  // Capture old location explicitly — Wednesday's velocity calc needs these
+  const previousLat = user.lastLoginLat ? parseFloat(user.lastLoginLat) : null;
+  const previousLng = user.lastLoginLng ? parseFloat(user.lastLoginLng) : null;
+  const previousLoginAt = user.lastLoginAt;
+
+  const geoVelocityKmh = computeGeoVelocity(
+    previousLat,
+    previousLng,
+    previousLoginAt,
+    currentLocation?.lat ?? null,
+    currentLocation?.lng ?? null
+  );
+  const impossibleTravel = isImpossibleTravel(geoVelocityKmh);
+
+  if (impossibleTravel) {
+    await adminDb.insert(schema.riskLogs).values({
+      tenantId,
+      userId: user.id,
+      eventType: "impossible_travel_detected",
+      mfaTriggered: false,
+      ipAddress: ipAddress ?? null,
+      features: {
+        geo_velocity_kmh: geoVelocityKmh,
+        previous_lat: previousLat,
+        previous_lng: previousLng,
+        current_lat: currentLocation?.lat ?? null,
+        current_lng: currentLocation?.lng ?? null,
+      } as unknown as Record<string, number>,
+    });
+  }
+
+  // Device fingerprint check (today)
+  const isNewDevice = await checkAndRecordDeviceFingerprint(
+    client,
+    tenantId,
+    user.id,
+    fingerprint ?? null
+  );
+
+  // 6. Record login attempt for velocity anomaly detection
+  //    and check if anomaly flag is already set for this user
+  const [velocityAnomaly, existingFlag] = await Promise.all([
+    recordLoginAttempt(tenantId, user.id, ipAddress ?? null),
+    isVelocityAnomalyFlagged(tenantId, user.id),
+  ]);
+  const hasVelocityAnomaly = velocityAnomaly || existingFlag;
+
+  if (hasVelocityAnomaly && !velocityAnomaly) {
+    // Flag was already set from a previous window — log it
+    await tenantDb.insert(schema.riskLogs).values({
+      tenantId,
+      userId: user.id,
+      eventType: "velocity_anomaly_detected",
+      mfaTriggered: false,
+      ipAddress: ipAddress ?? null,
+    });
+  }
+
+  if (velocityAnomaly) {
+    // Just triggered — log the detection event
+    await tenantDb.insert(schema.riskLogs).values({
+      tenantId,
+      userId: user.id,
+      eventType: "velocity_anomaly_detected",
+      mfaTriggered: false,
+      ipAddress: ipAddress ?? null,
+    });
+  }
+
+  // Failed passwords on this account in the last hour (brute force /
+  // spraying that just succeeded). Counted before this attempt is logged.
+  const [{ failedRecent }] = await tenantDb
+    .select({ failedRecent: count() })
+    .from(schema.riskLogs)
+    .where(
+      and(
+        eq(schema.riskLogs.userId, user.id),
+        eq(schema.riskLogs.eventType, "login_failed"),
+        gte(schema.riskLogs.createdAt, new Date(Date.now() - 60 * 60 * 1000))
+      )
+    );
+
+  // Where this login comes from, stored in the audit log's own columns.
+  const geoColumns = {
+    geoLat: currentLocation ? currentLocation.lat.toString() : null,
+    geoLng: currentLocation ? currentLocation.lng.toString() : null,
+  };
+
+  const now = new Date();
+  const loginHour = now.getUTCHours();
+  const featureVector = assembleFeatureVector({
+    ipAddress: ipAddress ?? "",
+    userAgent: userAgent ?? "",
+    fingerprint: fingerprint ?? null,
+    loginHour,
+    hourFrequencyScore: computeHourFamiliarity(
+      user.loginHourProfile as number[] | null,
+      loginHour
+    ),
+    // Where this login comes from (the model uses it as "GeoIP resolved").
+    geoLat: currentLocation?.lat ?? null,
+    geoLng: currentLocation?.lng ?? null,
+    geoVelocityKmh: geoVelocityKmh,
+    isNewDevice,
+    velocityAnomaly: hasVelocityAnomaly,
+    recentFailedAttempts: Number(failedRecent),
+    daysSinceLastLogin: previousLoginAt
+      ? Math.max(
+          0,
+          (now.getTime() - new Date(previousLoginAt).getTime()) / 86_400_000
+        )
+      : null,
+  });
+
+  const failOpen = (tenant.settings?.failOpen as boolean) ?? true;
+  // Recorded with every scored event so the dashboard can tell a real
+  // model score from the fallback used while the AI engine is down.
+  let scoreOutcome: RiskScoreOutcome = {
+    source: "model",
+    modelVersion: null,
+  };
+  const riskScore = await getRiskScore(
+    featureVector,
+    failOpen,
+    traceId,
+    (o) => {
+      scoreOutcome = o;
+    }
+  );
+  const scoreMeta = {
+    score_source: scoreOutcome.source,
+    model_version: scoreOutcome.modelVersion,
+  };
+  const riskThreshold = (tenant.settings?.riskThreshold as number) ?? 0.7;
+
+  const mfaDecision = decideMfa({
+    mfaEnabled: user.mfaEnabled ?? false,
+    riskScore: riskScore,
+    riskThreshold: riskThreshold,
+    velocityForced: hasVelocityAnomaly,
+  });
+
+  if (mfaDecision.required) {
+    //Creating session challenge - random token not a jwt
+    const sessionChallenge = randomBytes(32).toString("hex");
+    const challengeHash = sha256(sessionChallenge);
+    const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
+
+    await tenantDb.insert(schema.otpTokens).values({
+      tenantId,
+      userId: user.id,
+      tokenHash: challengeHash,
+      type: "mfa_challenge",
+      expiresAt,
     });
 
-    if (mfaDecision.required) {
-      //Creating session challenge - random token not a jwt
-      const sessionChallenge = randomBytes(32).toString("hex");
-      const challengeHash = sha256(sessionChallenge);
-      const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
+    if (!user.mfaEnabled || !user.mfaSecret) {
+      const { rawOtp, otpHash } = generateOtp();
+      const otpExpiresAt = new Date(Date.now() + 10 * 60 * 1000);
 
       await tenantDb.insert(schema.otpTokens).values({
         tenantId,
         userId: user.id,
-        tokenHash: challengeHash,
-        type: "mfa_challenge",
-        expiresAt,
+        tokenHash: otpHash,
+        type: "mfa_fallback",
+        expiresAt: otpExpiresAt,
       });
 
-      if (!user.mfaEnabled || !user.mfaSecret) {
-        const { rawOtp, otpHash } = generateOtp();
-        const otpExpiresAt = new Date(Date.now() + 10 * 60 * 1000);
-
-        await tenantDb.insert(schema.otpTokens).values({
-          tenantId,
-          userId: user.id,
-          tokenHash: otpHash,
-          type: "mfa_fallback",
-          expiresAt: otpExpiresAt,
-        });
-
-        await sendOtpEmail(user.email, rawOtp, "mfa_challenge");
-      }
-
-      await tenantDb.insert(schema.riskLogs).values({
-        tenantId,
-        userId: user.id,
-        eventType: "mfa_triggered",
-        riskScore,
-        mfaTriggered: true,
-        ipAddress: ipAddress ?? null,
-        userAgent: userAgent ?? null,
-        fingerprint: fingerprint ?? null,
-        ...geoColumns,
-        features: {
-          ...featureVector,
-          ...scoreMeta,
-          mfa_reason: mfaDecision.reason,
-          risk_threshold: riskThreshold,
-        } as unknown as Record<string, number>,
-      });
-
-      mfaRequired = true;
-      sessionChallengeOut = sessionChallenge;
-      mfaMethodOut = user.mfaEnabled && user.mfaSecret ? "totp" : "email";
-      userId = user.id;
-
-      return;
+      await sendOtpEmail(user.email, rawOtp, "mfa_challenge");
     }
 
-    const sessionId = randomUUID();
-    accessToken = signJwt(
-      {
-        sub: user.id,
-        tenantId,
-        email: user.email,
-        isVerified: user.isVerified,
-        sessionId,
-      },
-      tenant.privateKeyEncrypted
-    );
-
-    const tokenHash = hashToken(accessToken);
-    const expiresAt = new Date(Date.now() + parseExpiry(env.JWT_ACCESS_EXPIRY));
-
-    const [session] = await tenantDb
-      .insert(schema.sessions)
-      .values({
-        id: sessionId,
-        tenantId,
-        userId: user.id,
-        tokenHash,
-        isRevoked: false,
-        expiresAt,
-      })
-      .returning({ id: schema.sessions.id });
-
-    const issued = await issueInitialRefreshToken({
-      client,
-      tenantId,
-      userId: user.id,
-      sessionId: session.id,
-    });
-    refreshToken = issued.refreshToken;
-    cookieMaxAgeSeconds = issued.cookieMaxAgeSeconds;
-
-    //Update Login Hour Profile
-    const currentProfile =
-      (user.loginHourProfile as number[] | null) ?? new Array(24).fill(0);
-    currentProfile[loginHour] = (currentProfile[loginHour] ?? 0) + 1;
-
-    userId = user.id;
-    // console.log("Refresh token here in the response body: ", refreshToken);
-    // Log successful login
     await tenantDb.insert(schema.riskLogs).values({
       tenantId,
       userId: user.id,
-      eventType: "login_success",
-      riskScore, // was null
-      mfaTriggered: false,
+      eventType: "mfa_triggered",
+      riskScore,
+      mfaTriggered: true,
       ipAddress: ipAddress ?? null,
-      userAgent: userAgent ?? null, // was null
-      fingerprint: fingerprint ?? null, // was null
+      userAgent: userAgent ?? null,
+      fingerprint: fingerprint ?? null,
       ...geoColumns,
       features: {
         ...featureVector,
         ...scoreMeta,
+        mfa_reason: mfaDecision.reason,
         risk_threshold: riskThreshold,
-      } as unknown as Record<string, unknown>,
+        ...methodFeature,
+      } as unknown as Record<string, number>,
     });
 
-    await tenantDb
-      .update(schema.users)
-      .set({
-        lastLoginAt: new Date(),
-        lastLoginIp: ipAddress ?? null,
-        lastLoginLat: currentLocation ? currentLocation.lat.toString() : null,
-        lastLoginLng: currentLocation ? currentLocation.lng.toString() : null,
-        loginHourProfile: currentProfile,
-        updatedAt: new Date(),
-      })
-      .where(eq(schema.users.id, user.id));
+    return {
+      mfaRequired: true,
+      sessionChallenge,
+      mfaMethod: user.mfaEnabled && user.mfaSecret ? "totp" : "email",
+      userId: user.id,
+    };
+  }
 
-    await clearVelocityFlag(tenantId, user.id);
+  const sessionId = randomUUID();
+  const accessToken = signJwt(
+    {
+      sub: user.id,
+      tenantId,
+      email: user.email,
+      isVerified: user.isVerified,
+      sessionId,
+    },
+    tenant.privateKeyEncrypted
+  );
+
+  const tokenHash = hashToken(accessToken);
+  const expiresAt = new Date(Date.now() + parseExpiry(env.JWT_ACCESS_EXPIRY));
+
+  const [session] = await tenantDb
+    .insert(schema.sessions)
+    .values({
+      id: sessionId,
+      tenantId,
+      userId: user.id,
+      tokenHash,
+      isRevoked: false,
+      expiresAt,
+    })
+    .returning({ id: schema.sessions.id });
+
+  const issued = await issueInitialRefreshToken({
+    client,
+    tenantId,
+    userId: user.id,
+    sessionId: session.id,
   });
 
+  //Update Login Hour Profile
+  const currentProfile =
+    (user.loginHourProfile as number[] | null) ?? new Array(24).fill(0);
+  currentProfile[loginHour] = (currentProfile[loginHour] ?? 0) + 1;
+
+  // console.log("Refresh token here in the response body: ", refreshToken);
+  // Log successful login
+  await tenantDb.insert(schema.riskLogs).values({
+    tenantId,
+    userId: user.id,
+    eventType: "login_success",
+    riskScore, // was null
+    mfaTriggered: false,
+    ipAddress: ipAddress ?? null,
+    userAgent: userAgent ?? null, // was null
+    fingerprint: fingerprint ?? null, // was null
+    ...geoColumns,
+    features: {
+      ...featureVector,
+      ...scoreMeta,
+      risk_threshold: riskThreshold,
+      ...methodFeature,
+    } as unknown as Record<string, unknown>,
+  });
+
+  await tenantDb
+    .update(schema.users)
+    .set({
+      lastLoginAt: new Date(),
+      lastLoginIp: ipAddress ?? null,
+      lastLoginLat: currentLocation ? currentLocation.lat.toString() : null,
+      lastLoginLng: currentLocation ? currentLocation.lng.toString() : null,
+      loginHourProfile: currentProfile,
+      updatedAt: new Date(),
+    })
+    .where(eq(schema.users.id, user.id));
+
+  await clearVelocityFlag(tenantId, user.id);
+
   return {
-    accessToken: accessToken,
-    refreshToken: refreshToken,
-    cookieMaxAgeSeconds,
-    mfaRequired,
-    sessionChallenge: sessionChallengeOut,
-    mfaMethod: mfaMethodOut,
-    userId: userId!,
+    accessToken,
+    refreshToken: issued.refreshToken,
+    cookieMaxAgeSeconds: issued.cookieMaxAgeSeconds,
+    mfaRequired: false,
+    userId: user.id,
   };
 }
 

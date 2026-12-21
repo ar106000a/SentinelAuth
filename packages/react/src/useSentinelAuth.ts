@@ -46,6 +46,18 @@ export function useSentinelAuth() {
     [sdk]
   );
 
+  const signInWithGoogle = useCallback(
+    (options?: { redirectUri?: string }) => sdk.signInWithGoogle(options),
+    [sdk]
+  );
+
+  const handleOAuthCallback = useCallback(
+    (): Promise<LoginResponse | null> => sdk.handleOAuthCallback(),
+    [sdk]
+  );
+
+  const getSignInProviders = useCallback(() => sdk.getSignInProviders(), [sdk]);
+
   const logout = useCallback(
     (accessToken?: string) => sdk.logout(accessToken),
     [sdk]
@@ -111,6 +123,9 @@ export function useSentinelAuth() {
     register,
     verifyEmail,
     login,
+    signInWithGoogle,
+    handleOAuthCallback,
+    getSignInProviders,
     logout,
     refresh,
     forgotPassword,

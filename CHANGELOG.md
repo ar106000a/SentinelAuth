@@ -6,6 +6,30 @@ deployment) are listed by release date.
 
 ## Unreleased
 
+### Added
+
+- **Sign in with Google** for tenants' end users. Tenants turn it on in
+  Dashboard → Settings, with their own Google OAuth client or SentinelAuth's
+  shared one (when the deployment provides it). The sign-in component shows
+  "Continue with Google" automatically.
+  - Google logins go through the same AI risk check as passwords, so risky
+    ones still get an MFA step.
+  - The flow uses PKCE on both legs, a nonce, single-use state, and a
+    60-second one-time code back to the app; tokens never appear in URLs.
+  - Accounts link by email only when Google owns the address (Gmail or
+    Workspace). Linking to an account that never verified its email removes
+    that account's password and signs it out everywhere. The user gets an
+    email when Google is linked.
+  - Google-only accounts have no password (set one with "Forgot password?")
+    and turn MFA off with their authenticator code alone.
+  - New audit events: "Google sign-in linked", "Google sign-in failed"; the
+    sign-in method shows in each event's details.
+  - SDK: `signInWithGoogle()`, `handleOAuthCallback()`,
+    `getSignInProviders()`; `getMfaStatus()` now includes `hasPassword`.
+  - API: migration 0013 (`user_identities`, optional password, tenant Google
+    settings); new settings `API_PUBLIC_URL`, `GOOGLE_CLIENT_ID`,
+    `GOOGLE_CLIENT_SECRET`.
+
 ### Security
 
 - **Publishable and secret keys.** Each tenant now has a publishable key

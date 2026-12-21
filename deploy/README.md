@@ -61,6 +61,16 @@ role, row-level security; all idempotent), then serves.
    docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env --profile demo up -d --build
    ```
    Add `https://DEMO_DOMAIN` to the tenant's allowed origins.
+7. **Optional: Sign in with Google.** Each tenant can add its own Google OAuth
+   client in Dashboard → Settings. To also offer a shared client (the Google
+   screen then says "SentinelAuth"), create one in Google Cloud Console:
+   - an OAuth consent screen (External; scopes `openid`, `email`, `profile`;
+     links to your privacy policy and terms), published to production;
+   - a "Web application" client with the authorized redirect URI
+     `https://API_DOMAIN/oauth/google/callback`.
+
+   Put its ID and secret in `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` in
+   `deploy/.env` and restart the API.
 
 ## Operations
 

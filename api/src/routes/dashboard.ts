@@ -12,6 +12,11 @@ import {
   updateTenantSettings,
 } from "../services/tenant-settings.service";
 import { updateSettingsSchema } from "../validators/settings.validator";
+import { googleSignInUpdateSchema } from "../validators/oauth.validator";
+import {
+  getGoogleSignInSettings,
+  updateGoogleSignInSettings,
+} from "../services/google-signin.service";
 import {
   getTenantKeys,
   rollPublishableKey,
@@ -164,6 +169,31 @@ dashboard.put("/settings", dashboardAuth, async (c) => {
   }
   const updated = await updateTenantSettings(tenantId, parsed.data);
   return successResponse(c, updated, 200);
+});
+
+dashboard.get("/google-signin", dashboardAuth, async (c) => {
+  return successResponse(
+    c,
+    await getGoogleSignInSettings(c.get("tenantId")),
+    200
+  );
+});
+
+dashboard.put("/google-signin", dashboardAuth, async (c) => {
+  const body = await c.req.json().catch(() => {
+    throw new ValidationError("Request body must be a valid JSON");
+  });
+  const parsed = googleSignInUpdateSchema.safeParse(body);
+  if (!parsed.success) {
+    throw new ValidationError(
+      parsed.error.issues.map((i) => i.message).join(", ")
+    );
+  }
+  return successResponse(
+    c,
+    await updateGoogleSignInSettings(c.get("tenantId"), parsed.data),
+    200
+  );
 });
 
 dashboard.get("/domain", dashboardAuth, async (c) => {

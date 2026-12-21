@@ -82,6 +82,51 @@ const TEMPLATE = /* html */ `
     display: flex;
     flex-direction: column;
   }
+
+  .google {
+    display: none;
+    flex-direction: column;
+    gap: var(--_spacing);
+  }
+
+  .google.visible {
+    display: flex;
+  }
+
+  .google-button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.625rem;
+    background: var(--sentinel-input-background, #ffffff);
+    color: var(--_text);
+    border: 1px solid var(--_border);
+  }
+
+  .google-button:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--_text) 5%, var(--sentinel-input-background, #ffffff));
+  }
+
+  .google-button svg {
+    width: 18px;
+    height: 18px;
+    flex: none;
+  }
+
+  .divider {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    color: color-mix(in srgb, var(--_text) 60%, transparent);
+    font-size: 0.8125rem;
+  }
+
+  .divider::before,
+  .divider::after {
+    content: "";
+    flex: 1;
+    border-top: 1px solid var(--_border);
+  }
     .forgot-password-link {
   background: none;
   border: none;
@@ -95,6 +140,13 @@ const TEMPLATE = /* html */ `
 </style>
 
 <form>
+  <div class="google" part="google">
+    <button type="button" class="google-button" part="google-button">
+      <svg viewBox="0 0 18 18" aria-hidden="true"><path fill="#4285F4" d="M17.64 9.2c0-.64-.06-1.25-.16-1.84H9v3.48h4.84a4.14 4.14 0 0 1-1.8 2.72v2.26h2.92c1.7-1.57 2.68-3.88 2.68-6.62z"/><path fill="#34A853" d="M9 18c2.43 0 4.47-.8 5.96-2.18l-2.92-2.26c-.8.54-1.84.86-3.04.86-2.34 0-4.32-1.58-5.03-3.7H.96v2.33A9 9 0 0 0 9 18z"/><path fill="#FBBC05" d="M3.97 10.72A5.4 5.4 0 0 1 3.68 9c0-.6.1-1.18.29-1.72V4.95H.96A9 9 0 0 0 0 9c0 1.45.35 2.83.96 4.05l3.01-2.33z"/><path fill="#EA4335" d="M9 3.58c1.32 0 2.5.45 3.44 1.35l2.58-2.58A9 9 0 0 0 .96 4.95l3.01 2.33C4.68 5.16 6.66 3.58 9 3.58z"/></svg>
+      <span>Continue with Google</span>
+    </button>
+    <div class="divider">or</div>
+  </div>
   <div class="field">
     <label for="email">Email</label>
     <input type="email" id="email" name="email" required autocomplete="email" />
@@ -114,6 +166,8 @@ export class SentinelAuthLoginElement extends HTMLElementBase {
   private form: HTMLFormElement;
   private errorEl: HTMLElement;
   private submitBtn: HTMLButtonElement;
+  private googleSection: HTMLElement;
+  private googleBtn: HTMLButtonElement;
 
   constructor() {
     super();
@@ -122,7 +176,10 @@ export class SentinelAuthLoginElement extends HTMLElementBase {
 
     this.form = shadow.querySelector("form")!;
     this.errorEl = shadow.querySelector(".error")!;
-    this.submitBtn = shadow.querySelector("button")!;
+    this.submitBtn = shadow.querySelector('button[type="submit"]')!;
+    this.googleSection = shadow.querySelector(".google")!;
+    this.googleBtn = shadow.querySelector(".google-button")!;
+    this.googleBtn.addEventListener("click", this.handleGoogle);
     const forgotBtn = shadow.querySelector(".forgot-password-link")!;
 
     this.form.addEventListener("submit", this.handleSubmit);
@@ -144,6 +201,69 @@ export class SentinelAuthLoginElement extends HTMLElementBase {
    */
   setSdk(sdk: SentinelAuth) {
     this.sdk = sdk;
+    // Show "Continue with Google" only when the app has it turned on.
+    void sdk
+      .getSignInProviders()
+      .then((p) => this.googleSection.classList.toggle("visible", p.google))
+      .catch(() => {
+        // Without the answer, keep the button hidden; passwords still work.
+      });
+    // Back from Google: finish the sign-in like a password login.
+    if (sdk.hasOAuthCallback()) {
+      this.setBusy(true, "Finishing Google sign-in...");
+      sdk
+        .handleOAuthCallback()
+        .then((result) => {
+          if (result) this.emitSuccess(result);
+        })
+        .catch((err) => this.emitError(err, "Google sign-in failed"))
+        .finally(() => this.setBusy(false));
+    }
+  }
+
+  private handleGoogle = async () => {
+    this.errorEl.textContent = "";
+    if (!this.sdk) {
+      this.errorEl.textContent =
+        "SentinelAuth SDK not connected to this component.";
+      return;
+    }
+    this.setBusy(true);
+    try {
+      await this.sdk.signInWithGoogle();
+      // The page navigates away to Google.
+    } catch (err) {
+      this.emitError(err, "Google sign-in failed");
+      this.setBusy(false);
+    }
+  };
+
+  private setBusy(busy: boolean, label = "Signing in...") {
+    this.submitBtn.disabled = busy;
+    this.googleBtn.disabled = busy;
+    this.submitBtn.textContent = busy ? label : "Sign in";
+  }
+
+  private emitSuccess(result: LoginResponse) {
+    this.dispatchEvent(
+      new CustomEvent<LoginResponse>("sentinel-login-success", {
+        detail: result,
+        bubbles: true,
+        composed: true, // crosses the shadow boundary — tenant page can listen
+      })
+    );
+  }
+
+  private emitError(err: unknown, fallback: string) {
+    const message = err instanceof Error ? err.message : fallback;
+    this.errorEl.textContent = message;
+    this.dispatchEvent(
+      new CustomEvent("sentinel-login-error", {
+        detail: { message },
+        bubbles: true,
+        composed: true,
+      })
+    );
   }
 
   private handleSubmit = async (e: Event) => {
@@ -160,31 +280,13 @@ export class SentinelAuthLoginElement extends HTMLElementBase {
     const email = formData.get("email") as string;
     const password = formData.get("password") as string;
 
-    this.submitBtn.disabled = true;
-    this.submitBtn.textContent = "Signing in...";
-
+    this.setBusy(true);
     try {
-      const result = await this.sdk.login(email, password);
-      this.dispatchEvent(
-        new CustomEvent<LoginResponse>("sentinel-login-success", {
-          detail: result,
-          bubbles: true,
-          composed: true, // crosses the shadow boundary — tenant page can listen
-        })
-      );
+      this.emitSuccess(await this.sdk.login(email, password));
     } catch (err) {
-      const message = err instanceof Error ? err.message : "Login failed";
-      this.errorEl.textContent = message;
-      this.dispatchEvent(
-        new CustomEvent("sentinel-login-error", {
-          detail: { message },
-          bubbles: true,
-          composed: true,
-        })
-      );
+      this.emitError(err, "Login failed");
     } finally {
-      this.submitBtn.disabled = false;
-      this.submitBtn.textContent = "Sign in";
+      this.setBusy(false);
     }
   };
 }

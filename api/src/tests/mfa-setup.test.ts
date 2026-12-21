@@ -324,6 +324,18 @@ describe("POST /api/auth/mfa/disable", () => {
     expect(res.status).toBe(401);
   });
 
+  it("requires the password when the account has one", async () => {
+    const code = await generate({ secret: totpSecret });
+    const res = await app.fetch(
+      new Request("http://localhost/api/auth/mfa/disable", {
+        method: "POST",
+        headers: userHeaders(),
+        body: JSON.stringify({ code }),
+      })
+    );
+    expect(res.status).toBe(401);
+  });
+
   it("disables MFA with valid password and code", async () => {
     const code = await generate({ secret: totpSecret });
 
@@ -344,6 +356,59 @@ describe("POST /api/auth/mfa/disable", () => {
 
     expect(user.mfaEnabled).toBe(false);
     expect(user.mfaSecret).toBeNull();
+  });
+
+  it("accounts without a password (Google sign-in) disable with the code alone", async () => {
+    const where = and(
+      eq(users.tenantId, tenantId),
+      eq(users.email, USER_EMAIL)
+    );
+    const [before] = await adminDb
+      .select({ passwordHash: users.passwordHash })
+      .from(users)
+      .where(where);
+    await adminDb.update(users).set({ passwordHash: null }).where(where);
+    try {
+      const setup = await app.fetch(
+        new Request("http://localhost/api/auth/mfa/setup", {
+          method: "POST",
+          headers: userHeaders(),
+        })
+      );
+      const secret = (
+        (await setup.json()) as ApiSuccessResponse<MfaSetupResponse>
+      ).data.secret;
+      await app.fetch(
+        new Request("http://localhost/api/auth/mfa/enable", {
+          method: "POST",
+          headers: userHeaders(),
+          body: JSON.stringify({ code: await generate({ secret }) }),
+        })
+      );
+
+      const wrong = await app.fetch(
+        new Request("http://localhost/api/auth/mfa/disable", {
+          method: "POST",
+          headers: userHeaders(),
+          body: JSON.stringify({ code: "000000" }),
+        })
+      );
+      expect(wrong.status).toBe(401);
+
+      const res = await app.fetch(
+        new Request("http://localhost/api/auth/mfa/disable", {
+          method: "POST",
+          headers: userHeaders(),
+          body: JSON.stringify({ code: await generate({ secret }) }),
+        })
+      );
+      expect(res.status).toBe(200);
+    } finally {
+      await adminDb
+        .update(users)
+        .set({ passwordHash: before.passwordHash })
+        .where(where);
+    }
   });
 
   it("rejects disable when MFA not enabled", async () => {
@@ -374,7 +439,7 @@ describe("GET /api/auth/mfa/status", () => {
     const { res, body } = await status();
 
     expect(res.status).toBe(200);
-    expect(body.data).toEqual({ mfaEnabled: false });
+    expect(body.data).toEqual({ mfaEnabled: false, hasPassword: true });
   });
 
   it("reports MFA on once enabled, and off again after disable", async () => {
@@ -394,7 +459,10 @@ describe("GET /api/auth/mfa/status", () => {
       })
     );
 
-    expect((await status()).body.data).toEqual({ mfaEnabled: true });
+    expect((await status()).body.data).toEqual({
+      mfaEnabled: true,
+      hasPassword: true,
+    });
 
     await app.fetch(
       new Request("http://localhost/api/auth/mfa/disable", {
@@ -407,7 +475,10 @@ describe("GET /api/auth/mfa/status", () => {
       })
     );
 
-    expect((await status()).body.data).toEqual({ mfaEnabled: false });
+    expect((await status()).body.data).toEqual({
+      mfaEnabled: false,
+      hasPassword: true,
+    });
   });
 
   it("requires a user token", async () => {

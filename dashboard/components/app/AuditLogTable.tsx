@@ -421,6 +421,9 @@ export function AuditLogTable() {
 
 /** Feature-vector keys shown with a friendly label, in this order. */
 const FEATURE_LABELS: [string, string][] = [
+  ["auth_method", "Signed in with"],
+  ["provider", "Provider"],
+  ["removed_unverified_password", "Removed unverified password"],
   ["mfa_reason", "MFA reason"],
   ["risk_threshold", "Threshold at the time"],
   ["is_new_device", "New device"],
@@ -440,7 +443,14 @@ function formatValue(key: string, value: unknown): string {
   if (value === null || value === undefined) {
     return key === "days_since_last_login" ? "first sign-in" : "—";
   }
-  if (key === "is_new_device" || key === "velocity_anomaly") {
+  if (key === "auth_method" || key === "provider") {
+    return value === "google" ? "Google" : String(value);
+  }
+  if (
+    key === "is_new_device" ||
+    key === "velocity_anomaly" ||
+    key === "removed_unverified_password"
+  ) {
     return value === 1 || value === true ? "Yes" : "No";
   }
   if (key === "mfa_reason" || key === "reason")

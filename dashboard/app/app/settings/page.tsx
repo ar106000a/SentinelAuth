@@ -1,5 +1,6 @@
 import { requireDashboardSession } from "@/lib/dashboard-session";
 import { SettingsForm } from "@/components/app/SettingsForm";
+import { GoogleSignInCard } from "@/components/app/GoogleSignInCard";
 
 export default async function SettingsPage() {
   const { settings } = await requireDashboardSession();
@@ -11,6 +12,7 @@ export default async function SettingsPage() {
         initialRiskThreshold={settings.riskThreshold}
         initialFailOpen={settings.failOpen}
       />
+      <GoogleSignInCard />
     </div>
   );
 }
