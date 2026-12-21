@@ -8,6 +8,11 @@ deployment) are listed by release date.
 
 ### Added
 
+- **Hosted quickstart** at `/quickstart` on the dashboard site: sign up,
+  allowed origins, the React provider, sign-in and sign-up pages, protected
+  pages, and verifying tokens on the backend with the JWKS URL, plus a
+  plain Web Components version and a go-live checklist. The header, footer
+  and homepage link to it.
 - **JWKS endpoint.** Each tenant's signing key is published at
   `GET /tenants/<tenant-id>/.well-known/jwks.json`, so backends can verify
   access tokens with any JWT library (for example `jose`'s

@@ -9,6 +9,7 @@ const FOOTER_COLUMNS = [
     links: [
       { href: "/#features", label: "Features" },
       { href: "/#how-it-works", label: "How it works" },
+      { href: "/quickstart", label: "Quickstart" },
       { href: "/#security", label: "Security" },
     ],
   },
