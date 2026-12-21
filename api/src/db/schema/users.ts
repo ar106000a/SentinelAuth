@@ -8,7 +8,9 @@ export const users = pgTable("users", {
     .notNull()
     .references(() => tenants.id, { onDelete: "cascade" }),
   email: text("email").notNull(),
-  passwordHash: text("password_hash").notNull(),
+  // Null for accounts that only sign in with Google (a password can be set
+  // later through password reset).
+  passwordHash: text("password_hash"),
   isVerified: boolean("is_verified").notNull().default(false),
   mfaEnabled: boolean("mfa_enabled").notNull().default(false),
   mfaSecret: text("mfa_secret"),

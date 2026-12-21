@@ -55,6 +55,12 @@ export const tenants = pgTable(
     // Last time a secret key arrived from a browser (drives a dashboard
     // warning). Updated at most hourly.
     legacyBrowserUseAt: timestamp("legacy_browser_use_at"),
+    // Sign in with Google for the tenant's end users. With no client id of
+    // their own, the tenant uses SentinelAuth's shared Google client (beta).
+    googleEnabled: boolean("google_enabled").notNull().default(false),
+    googleClientId: text("google_client_id"),
+    // AES-encrypted with MASTER_ENCRYPTION_KEY, like the signing key.
+    googleClientSecretEncrypted: text("google_client_secret_encrypted"),
     settings: jsonb("settings")
       .$type<TenantSettingsJson>()
       .notNull()

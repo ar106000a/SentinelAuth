@@ -76,11 +76,47 @@ export async function sendOtpEmail(
     `,
   };
 
+  await deliver(
+    to,
+    subjects[purpose],
+    bodies[purpose],
+    `${purpose} code for ${to}: ${otp}`
+  );
+}
+
+/** Tells a user that Google sign-in was linked to their existing account. */
+export async function sendGoogleLinkedEmail(
+  to: string,
+  appName: string
+): Promise<void> {
+  const subject = "Google sign-in was added to your account";
+  const body = `
+      <h2>Google sign-in added</h2>
+      <p>You can now sign in to ${escapeHtml(appName)} with your Google account (${escapeHtml(to)}).</p>
+      <p>If this wasn't you, reset your password and contact the app's support.</p>
+    `;
+  await deliver(to, subject, body, `google linked notice for ${to}`);
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+async function deliver(
+  to: string,
+  subject: string,
+  body: string,
+  consoleSummary: string
+): Promise<void> {
   if (env.EMAIL_TRANSPORT === "console") {
-    // Local development / offline demo: show the code in the API log.
+    // Local development / offline demo: show the email in the API log.
     // env.ts refuses this transport when NODE_ENV=production.
     console.warn(
-      `[email:console] ${purpose} code for ${to}: ${otp} (set EMAIL_TRANSPORT=gmail to send real email)`
+      `[email:console] ${consoleSummary} (set EMAIL_TRANSPORT=gmail to send real email)`
     );
     return;
   }
@@ -92,8 +128,8 @@ export async function sendOtpEmail(
         Destination: { ToAddresses: [to] },
         Content: {
           Simple: {
-            Subject: { Data: subjects[purpose], Charset: "UTF-8" },
-            Body: { Html: { Data: bodies[purpose], Charset: "UTF-8" } },
+            Subject: { Data: subject, Charset: "UTF-8" },
+            Body: { Html: { Data: body, Charset: "UTF-8" } },
           },
         },
       })
@@ -102,7 +138,7 @@ export async function sendOtpEmail(
   }
 
   const gmail = createGmailClient();
-  const raw = buildEmailRaw(to, subjects[purpose], bodies[purpose]);
+  const raw = buildEmailRaw(to, subject, body);
 
   await gmail.users.messages.send({
     userId: "me",

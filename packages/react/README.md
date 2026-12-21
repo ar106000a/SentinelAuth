@@ -145,8 +145,9 @@ request (RS256, with the tenant public key from the dashboard).
 
 ### `useSentinelAuth()`
 
-The underlying SDK instance, for everything else (`refresh()`,
-`getTransportState()`, `addEventListener("session-expired", …)`).
+Every SDK method, for custom UI (`login()`, `signInWithGoogle()`,
+`handleOAuthCallback()`, `refresh()`, …), plus the raw instance as `sdk` for
+events (`sdk.addEventListener("session-expired", …)`).
 
 ### Components
 
@@ -162,6 +163,11 @@ The underlying SDK instance, for everything else (`refresh()`,
 The login flow asks for a second factor when SentinelAuth's risk engine flags
 the sign-in or the user has an authenticator app, and tells the user where the
 code is ("we emailed you a code" or "open your authenticator app").
+
+With Sign in with Google turned on in the dashboard, `SentinelAuthLoginFlow`
+also shows "Continue with Google". Google returns the user to the same page,
+where the component finishes the sign-in and calls `onSuccess` as usual (after
+the MFA step, if the risk check asks for one).
 
 ## Theming
 

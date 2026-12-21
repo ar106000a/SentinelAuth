@@ -516,3 +516,31 @@ export function fetchRiskDistribution(
     `/dashboard/analytics/risk-distribution${qs ? `?${qs}` : ""}`
   );
 }
+
+export interface GoogleSignInSettings {
+  enabled: boolean;
+  /** The tenant's own Google client id; null when using the shared client. */
+  clientId: string | null;
+  hasClientSecret: boolean;
+  /** Whether this deployment offers SentinelAuth's shared Google client. */
+  sharedClientAvailable: boolean;
+  /** Must be an authorized redirect URI in the Google client. */
+  redirectUri: string;
+}
+
+export interface GoogleSignInUpdate {
+  enabled?: boolean;
+  clientId?: string | null;
+  clientSecret?: string;
+}
+
+export function fetchGoogleSignIn() {
+  return apiFetch<GoogleSignInSettings>("/dashboard/google-signin");
+}
+
+export function updateGoogleSignIn(update: GoogleSignInUpdate) {
+  return apiFetch<GoogleSignInSettings>("/dashboard/google-signin", {
+    method: "PUT",
+    body: JSON.stringify(update),
+  });
+}

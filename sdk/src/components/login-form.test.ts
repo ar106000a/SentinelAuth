@@ -5,6 +5,10 @@ import type { SentinelAuth } from "../index.js";
 function createMockSdk(overrides: Partial<SentinelAuth> = {}): SentinelAuth {
   return {
     login: vi.fn(),
+    getSignInProviders: vi.fn().mockResolvedValue({ google: false }),
+    hasOAuthCallback: vi.fn().mockReturnValue(false),
+    handleOAuthCallback: vi.fn().mockResolvedValue(null),
+    signInWithGoogle: vi.fn().mockResolvedValue(undefined),
     ...overrides,
   } as unknown as SentinelAuth;
 }
@@ -147,7 +151,7 @@ describe("sentinel-auth-login", () => {
 
     await new Promise((r) => setTimeout(r, 0));
 
-    const button = el.shadowRoot.querySelector("button");
+    const button = el.shadowRoot.querySelector('button[type="submit"]');
     expect(button.disabled).toBe(true);
     expect(button.textContent).toBe("Signing in...");
 
@@ -182,5 +186,68 @@ describe("sentinel-auth-login", () => {
     el.shadowRoot.querySelector(".forgot-password-link").click();
 
     expect(handler).toHaveBeenCalledTimes(1);
+  });
+
+  describe("Continue with Google", () => {
+    const flush = () => new Promise((r) => setTimeout(r, 0));
+
+    it("stays hidden unless the app has Google sign-in on", async () => {
+      const el = document.createElement("sentinel-auth-login") as any;
+      document.body.appendChild(el);
+      el.setSdk(createMockSdk());
+      await flush();
+      expect(
+        el.shadowRoot.querySelector(".google").classList.contains("visible")
+      ).toBe(false);
+    });
+
+    it("shows the button and starts Google sign-in on click", async () => {
+      const sdk = createMockSdk({
+        getSignInProviders: vi.fn().mockResolvedValue({ google: true }),
+      });
+      const el = document.createElement("sentinel-auth-login") as any;
+      document.body.appendChild(el);
+      el.setSdk(sdk);
+      await flush();
+      expect(
+        el.shadowRoot.querySelector(".google").classList.contains("visible")
+      ).toBe(true);
+      el.shadowRoot.querySelector(".google-button").click();
+      expect(sdk.signInWithGoogle).toHaveBeenCalledTimes(1);
+    });
+
+    it("finishes a return from Google like a password sign-in", async () => {
+      const result = { mfaRequired: true, sessionChallenge: "c", userId: "u" };
+      const sdk = createMockSdk({
+        hasOAuthCallback: vi.fn().mockReturnValue(true),
+        handleOAuthCallback: vi.fn().mockResolvedValue(result),
+      });
+      const el = document.createElement("sentinel-auth-login") as any;
+      document.body.appendChild(el);
+      const handler = vi.fn();
+      el.addEventListener("sentinel-login-success", handler);
+      el.setSdk(sdk);
+      await flush();
+      expect(handler.mock.calls[0][0].detail).toEqual(result);
+    });
+
+    it("shows the error when Google sign-in came back with one", async () => {
+      const sdk = createMockSdk({
+        hasOAuthCallback: vi.fn().mockReturnValue(true),
+        handleOAuthCallback: vi
+          .fn()
+          .mockRejectedValue(new Error("Google sign-in was cancelled.")),
+      });
+      const el = document.createElement("sentinel-auth-login") as any;
+      document.body.appendChild(el);
+      el.setSdk(sdk);
+      await flush();
+      expect(el.shadowRoot.querySelector(".error").textContent).toBe(
+        "Google sign-in was cancelled."
+      );
+      expect(
+        el.shadowRoot.querySelector('button[type="submit"]').disabled
+      ).toBe(false);
+    });
   });
 });

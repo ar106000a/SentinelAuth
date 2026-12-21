@@ -12,6 +12,8 @@ const EVENT_LABELS: Record<string, string> = {
   login_success: "Sign-in succeeded",
   login_failed: "Sign-in failed",
   logout: "Signed out",
+  oauth_linked: "Google sign-in linked",
+  oauth_failed: "Google sign-in failed",
   mfa_triggered: "MFA challenge issued",
   mfa_success: "MFA passed",
   mfa_failed: "MFA code wrong",
@@ -40,7 +42,13 @@ export const EVENT_GROUPS: { label: string; all: string; types: string[] }[] = [
   {
     label: "Sign-in",
     all: "All sign-in events",
-    types: ["login_success", "login_failed", "logout"],
+    types: [
+      "login_success",
+      "login_failed",
+      "logout",
+      "oauth_linked",
+      "oauth_failed",
+    ],
   },
   {
     label: "MFA",
@@ -114,6 +122,8 @@ const REASON_LABELS: Record<string, string> = {
   wrong_password: "Wrong password",
   unknown_email: "Unknown email",
   email_not_verified: "Email not verified",
+  google_exchange_failed: "Google didn't confirm the sign-in",
+  link_needs_password: "Email exists; not a Gmail or Workspace address",
   user_enrolled: "User has MFA on",
   risk_threshold: "Risk above threshold",
   velocity_forced: "Many IPs on the account",

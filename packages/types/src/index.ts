@@ -217,6 +217,8 @@ export interface ResetPasswordResponse {
 
 export interface MfaStatusResponse {
   mfaEnabled: boolean;
+  /** False for accounts created through Google sign-in (no password yet). */
+  hasPassword: boolean;
 }
 
 export interface MfaSetupResponse {
