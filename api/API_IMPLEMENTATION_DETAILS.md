@@ -138,7 +138,13 @@ Stores tenant (organization/application owner) accounts.
 - `adminEmail` (`text`, Not Null, Unique)
 - `passwordHash` (`text`, Not Null) — Argon2id hash.
 - `publicKey` (`text`, Not Null) — RSA 2048-bit Public Key in PEM format.
-- `secretKeyHash` (`text`, Not Null) — SHA-256 hash of the tenant's API Secret Key.
+- `secretKeyHash` (`text`, Not Null) — SHA-256 hash of the tenant's secret key (`sk_…`; keys issued before the split have no prefix).
+- `publishableKey` (`text`, Not Null, Unique) — the browser key (`pk_…`), stored as is (public by design).
+- `previousSecretKeyHash`, `previousSecretKeyExpiresAt`, `previousPublishableKey`, `previousPublishableKeyExpiresAt` — the key replaced by the last roll, accepted until its expiry (24 hours).
+- `legacyKeysUntil` (`timestamp`) — until when a secret key is still accepted from browsers (tenants created before the split: 30 days after migration 0012). Null: never.
+- `legacyBrowserUseAt` (`timestamp`) — last time a secret key arrived from a browser (updated at most hourly); drives the dashboard warning.
+- `googleEnabled` (`boolean`, Not Null, default `false`) — Sign in with Google on/off for the tenant's end users.
+- `googleClientId`, `googleClientSecretEncrypted` (`text`) — the tenant's own Google OAuth client (secret AES-256-OCB encrypted with `MASTER_ENCRYPTION_KEY`). Null: the shared client from `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET`, if the deployment has one.
 - `settings` (`jsonb`, Not Null, default: `{ riskThreshold: 0.7, failOpen: true }`)
 - `isVerified` (`boolean`, Not Null, default: `false`)
 - `privateKeyEncrypted` (`text`, Not Null, default: `"sample"`) — AES-256-OCB encrypted RSA Private Key.
@@ -152,7 +158,7 @@ Stores end-user accounts created under specific tenants.
 - `id` (`uuid`, Primary Key, `defaultRandom()`)
 - `tenantId` (`uuid`, Foreign Key -> `tenants.id`, `ON DELETE CASCADE`)
 - `email` (`text`, Not Null)
-- `passwordHash` (`text`, Not Null) — Argon2id hash.
+- `passwordHash` (`text`, Nullable) — Argon2id hash. Null for accounts created through Google sign-in; password reset sets one.
 - `isVerified` (`boolean`, Not Null, default: `false`)
 - `mfaEnabled` (`boolean`, Not Null, default: `false`)
 - `mfaSecret` (`text`, Nullable) — AES-256-OCB encrypted 32-character Base32 TOTP secret.
@@ -227,6 +233,18 @@ Security audit log and risk telemetry repository.
 - `geoLng` (`text`, Nullable)
 - `features` (`jsonb`, Nullable) — Stores complete feature vector (`Record<string, number>`).
 - `createdAt` (`timestamp`, defaultNow())
+
+#### 8. `user_identities` (`src/db/schema/user-identities.ts`)
+
+External sign-in accounts linked to a user (Google today). Tenant-isolated by row-level security (migration 0013).
+
+- `id` (`uuid`, Primary Key)
+- `tenantId` (`uuid`, Foreign Key -> `tenants.id`, `ON DELETE CASCADE`)
+- `userId` (`uuid`, Foreign Key -> `users.id`, `ON DELETE CASCADE`)
+- `provider` (`text`) — `"google"`.
+- `subject` (`text`) — the provider's stable account id (Google `sub`), never the email. Unique per (`tenantId`, `provider`, `subject`).
+- `email` (`text`) — the provider's email at link time (informational).
+- `createdAt`, `lastUsedAt` (`timestamp`)
 
 ---
 
@@ -457,11 +475,11 @@ Requests flow through middleware in the following order:
 ### Middleware Implementations (`src/middleware/`)
 
 - **`tenantContext` (`src/middleware/tenant-context.ts`)**:
-  - Extracts `Authorization: Bearer <secretKey>`.
-  - Hashes `<secretKey>` using SHA-256.
-  - Queries `tenants` table for matching `secretKeyHash`.
+  - Extracts `Authorization: Bearer <key>`. A `pk_` prefix means a publishable key (matched as is against `publishableKey`, or `previousPublishableKey` before its expiry); anything else is a secret key (SHA-256, matched against `secretKeyHash` or `previousSecretKeyHash` before its expiry).
   - Verifies `tenant.isVerified === true` (otherwise throws `ForbiddenError`).
-  - Sets context variables: `c.set("tenantId")`, `c.set("tenantName")`, `c.set("tenantSettings")`.
+  - Publishable key without an `Origin` header (a server call): `403 PUBLISHABLE_KEY_SERVER_USE`. `tenantOriginGuard` then checks the origin against `allowedOrigins`.
+  - Secret key with an `Origin` header (a browser call): `403 SECRET_KEY_IN_BROWSER`, unless `legacyKeysUntil` is in the future, in which case it is accepted with an `X-SentinelAuth-Warning` header and `legacyBrowserUseAt` is recorded.
+  - Sets context variables: `c.set("tenantId")`, `c.set("tenantName")`, `c.set("tenantSettings")`, `c.set("apiKeyType")`.
 - **`userAuth` (`src/middleware/user-auth.ts`)**:
   - Protects user-authenticated routes. Reads `X-User-Token` header.
   - Fetches tenant's `publicKey` from DB.
@@ -529,7 +547,8 @@ Requests flow through middleware in the following order:
     "data": {
       "tenantId": "uuid",
       "publicKey": "-----BEGIN PUBLIC KEY-----\n...",
-      "secretKey": "64-char-hex-string",
+      "publishableKey": "pk_ + 48 hex chars",
+      "secretKey": "sk_ + 64 hex chars",
       "message": "Email verified. Store your secret key securely- it will not be shown again."
     },
     "timestamp": "..."
@@ -692,10 +711,28 @@ https:// {
 `127.0.0.1:3000`). `EDGE_SHARED_SECRET` must match the API's value (at least
 32 characters).
 
-#### `POST /dashboard/keys/rotate`
+#### `GET /dashboard/keys`
 
 - **Middleware**: `dashboardAuth`
-- **Flow**: Generates new RSA 2048-bit keypair and new 32-byte API Secret Key -> Encrypts private key -> Updates tenant credentials in DB -> Revokes ALL active user sessions in `sessions` table (`isRevoked = true`) -> Logs `key_rotated` to `risk_logs` -> Returns new `publicKey` and `secretKey`.
+- **Response**: `publishableKey`, `publicKey` (PEM), `previousPublishableKeyExpiresAt`, `previousSecretKeyExpiresAt`, `legacyKeysUntil`, `legacyBrowserUseAt` (expired times are returned as `null`). Never returns a secret.
+
+#### `POST /dashboard/keys/secret/roll`
+
+- **Middleware**: `dashboardAuth`
+- **Flow**: New `sk_` key -> current hash moves to `previousSecretKeyHash`, valid 24 hours -> logs `secret_key_rolled`. No sessions are revoked.
+- **Response**: `secretKey` (shown once), `previousKeyExpiresAt`.
+
+#### `POST /dashboard/keys/publishable/roll`
+
+- **Middleware**: `dashboardAuth`
+- **Flow**: New `pk_` key -> current key moves to `previousPublishableKey`, valid 24 hours -> logs `publishable_key_rolled`. No sessions are revoked.
+- **Response**: `publishableKey`, `previousKeyExpiresAt`.
+
+#### `POST /dashboard/keys/signing/rotate`
+
+- **Middleware**: `dashboardAuth`
+- **Flow**: New RSA 2048-bit key pair (private key encrypted) -> revokes ALL sessions of the tenant (tokens signed with the old key no longer verify) -> logs `signing_key_rotated`. API keys are unchanged.
+- **Response**: `publicKey`, `revokedSessions`.
 
 #### `GET /dashboard/audit-logs`
 
@@ -768,6 +805,22 @@ _All routes under `/api/auth` require `tenantContext` middleware (Bearer Secret 
   - Clears velocity flags in Redis.
   - Returns `{ accessToken, mfaRequired: false, userId }`.
 
+#### Sign in with Google (`src/services/oauth.service.ts`)
+
+1. **`GET /oauth/google/start`** (browser navigation, outside `/api`; IP rate limit `AUTH_RATE_LIMIT`). Query: `publishable_key` (`pk_…`), `redirect_uri` (the app page to return to; must be on the tenant's `allowedOrigins`), `code_challenge` (the SDK's own S256 PKCE challenge). Stores `state` → {tenant, return URL, app challenge, Google PKCE verifier, nonce, client id} in Redis for 10 minutes, then redirects to Google (`openid email profile`, PKCE S256, nonce, `prompt=select_account`). Unknown key → 401; bad return URL → 400 (no redirect); Google off → back to the app with `?sentinel_error=google_not_enabled`.
+2. **`GET /oauth/google/callback`** (Google returns here: `API_PUBLIC_URL` + this path must be an authorized redirect URI of the Google client). `GETDEL`s the state (single use), exchanges the code with Google's PKCE verifier, verifies the ID token with `google-auth-library` (signature, issuer, audience, expiry) and the nonce. Then finds the user:
+   - linked identity (by Google `sub`) → that user;
+   - same email, and Google owns the address (`@gmail.com` or a Workspace `hd` claim) → link and email the user. If that account never verified its email, its password is removed and its sessions revoked (blocks pre-registered "pre-hijack" accounts). Logs `oauth_linked`;
+   - same email, other domain → `?sentinel_error=account_exists` (logs `oauth_failed`, reason `link_needs_password`);
+   - otherwise → new verified user without a password (logs `user_registered` with `auth_method: google`).
+
+   Redirects back to the app with `?sentinel_code=<one-time code>` (Redis, 60 s, single use). No tokens in URLs. Other errors: `access_denied`, `google_failed`, `email_not_verified`.
+
+3. **`POST /api/auth/oauth/exchange`** (normal `/api` middleware: publishable key + allowed Origin). Body `{ code, codeVerifier, fingerprint? }`. `GETDEL`s the code, checks the tenant and the SDK's PKCE verifier, then runs `completeLogin()`, the same risk scoring, MFA decision and session issue as a password login. The response is identical to `/api/auth/login` (MFA challenge, or tokens in the body / cookie). `login_success` rows carry `features.auth_method = "google"`. Invalid code → 401 `OAUTH_CODE_INVALID`.
+
+- **`GET /api/auth/providers`** → `{ google: boolean }`: whether the sign-in component should show "Continue with Google".
+- **`GET /dashboard/google-signin`** → `{ enabled, clientId, hasClientSecret, sharedClientAvailable, redirectUri }`. **`PUT /dashboard/google-signin`** with `{ enabled?, clientId? (null = back to the shared client), clientSecret? }`. The secret is write-only. Turning it on needs the tenant's own client or a shared one. Changes are logged as `settings_updated`.
+
 #### `POST /api/auth/mfa/verify`
 
 - **Body**: `{ sessionChallenge: string (64 hex), code: string (6 digits TOTP), fingerprint?: string }`
@@ -787,8 +840,8 @@ _All routes under `/api/auth` require `tenantContext` middleware (Bearer Secret 
 #### `POST /api/auth/mfa/disable`
 
 - **Middleware**: `userAuth`
-- **Body**: `{ password: string, code: string }`
-- **Flow**: Verifies user password -> Verifies TOTP code -> Sets `users.mfaEnabled = false` and `users.mfaSecret = null` -> Logs `mfa_disabled`.
+- **Body**: `{ password?: string, code: string }`
+- **Flow**: Verifies the password when the account has one (Google-only accounts have none: the code alone) -> Verifies TOTP code -> Sets `users.mfaEnabled = false` and `users.mfaSecret = null` -> Logs `mfa_disabled`.
 
 #### `POST /api/auth/refresh`
 

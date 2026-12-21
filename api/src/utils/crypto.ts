@@ -9,6 +9,7 @@ import {
   timingSafeEqual as cryptoTimingSafeEqual,
 } from "crypto";
 import { env } from "../config/env";
+import { SECRET_KEY_PREFIX } from "../lib/api-keys";
 
 export async function hashPassword(password: string): Promise<string> {
   return argon2.hash(password, {
@@ -55,11 +56,16 @@ export function generateRSAKeyPair(): {
   return { publicKey, privateKey };
 }
 
+/**
+ * A tenant secret key, for servers only. Stored as a SHA-256 hash and shown
+ * once. Keys issued before the publishable/secret split have no prefix; they
+ * are treated as secret keys.
+ */
 export function generateSecretKey(): {
   rawSecret: string;
   secretKeyHash: string;
 } {
-  const rawSecret = randomBytes(32).toString("hex");
+  const rawSecret = SECRET_KEY_PREFIX + randomBytes(32).toString("hex");
   const secretKeyHash = createHash("sha256").update(rawSecret).digest("hex");
 
   return { rawSecret, secretKeyHash };

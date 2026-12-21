@@ -11,7 +11,7 @@ import {
   riskLogs,
 } from "../db/schema/index.js";
 import { eq, and, desc } from "drizzle-orm";
-import { cleanupTenants, seedTenant } from "./utils/seed.js";
+import { cleanupTenants, seedTenant, withTenantKey } from "./utils/seed.js";
 import { generateOtp } from "../utils/crypto.js";
 import { hashToken } from "../utils/jwt.js";
 import { env } from "../config/env.js";
@@ -25,14 +25,14 @@ const TENANT_EMAIL = "body-mode-tenant@sentineltest.com";
 const USER_EMAIL = "body-user@example.com";
 const USER_PASSWORD = "SecurePass!123";
 let tenantSecret: string;
+let tenantPublishable: string;
 let tenantId: string;
 
 function authHeaders(extraHeaders: Record<string, string> = {}) {
-  return {
-    "Content-Type": "application/json",
-    Authorization: `Bearer ${tenantSecret}`,
-    ...extraHeaders,
-  };
+  return withTenantKey(
+    { "Content-Type": "application/json", ...extraHeaders },
+    { secret: tenantSecret, publishable: tenantPublishable }
+  );
 }
 
 async function registerAndVerifyUser(email: string, password: string) {
@@ -85,6 +85,7 @@ describe("Body-mode refresh-token transport", () => {
     });
     tenantId = seeded.tenant.id;
     tenantSecret = seeded.rawSecret;
+    tenantPublishable = seeded.publishableKey;
 
     // Set allowedOrigins in settings
     await adminDb

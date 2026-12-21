@@ -68,6 +68,18 @@ const envSchema = z.object({
   // when the dashboard reaches the API through its own origin).
   COOKIE_DOMAIN: z.string().default("localhost"),
   AI_ENGINE_URL: z.url().default("http://localhost:8000"),
+  // This API's public address, as browsers reach it. Google sends users back
+  // to <API_PUBLIC_URL>/oauth/google/callback, so that exact URL must be an
+  // authorized redirect URI of every Google client used.
+  API_PUBLIC_URL: z
+    .url()
+    .default("http://localhost:3000")
+    .transform((v) => v.replace(/\/+$/, "")),
+  // SentinelAuth's shared Google OAuth client, used by tenants that turn on
+  // Google sign-in without their own client. Leave empty to require tenants
+  // to bring their own.
+  GOOGLE_CLIENT_ID: optionalText(z.string()),
+  GOOGLE_CLIENT_SECRET: optionalText(z.string()),
   AI_ENGINE_TIMEOUT_MS: z.coerce.number().default(5000),
 
   //Deployment_relevant
@@ -103,6 +115,9 @@ const envSchema = z.object({
   REFRESH_ABSOLUTE_TTL: z.string().default("30d"),
   // Grace window in seconds for lost-response idempotency replay.
   REFRESH_GRACE_SECONDS: z.coerce.number().default(10),
+  // Days to keep the security log (risk_logs) and remembered devices.
+  // The privacy policy states this period: change both together.
+  RISK_LOG_RETENTION_DAYS: z.coerce.number().int().min(30).default(365),
 
   // ── Per-tenant token transport ────────────────────────────────────────────
   EDGE_CNAME_TARGET: z.string().optional(),
@@ -256,6 +271,9 @@ export const env = data as {
   COOKIE_DOMAIN: string;
   AI_ENGINE_TIMEOUT_MS: number;
   AI_ENGINE_URL: string;
+  API_PUBLIC_URL: string;
+  GOOGLE_CLIENT_ID?: string;
+  GOOGLE_CLIENT_SECRET?: string;
   TRUSTED_PROXY_HOPS: number;
   DASHBOARD_ORIGINS: string[];
   // P0-6
@@ -263,6 +281,7 @@ export const env = data as {
   REFRESH_IDLE_TTL: string;
   REFRESH_ABSOLUTE_TTL: string;
   REFRESH_GRACE_SECONDS: number;
+  RISK_LOG_RETENTION_DAYS: number;
   // Per-tenant token transport
   EDGE_CNAME_TARGET?: string;
   EDGE_SHARED_SECRET?: string;

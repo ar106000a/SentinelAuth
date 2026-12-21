@@ -23,7 +23,13 @@ import {
   loginUser,
   logoutUser,
   refreshAccessToken,
+  type LoginOutput,
 } from "../services/auth.service";
+import {
+  exchangeOAuthCode,
+  getSignInProviders,
+} from "../services/oauth.service";
+import { oauthExchangeSchema } from "../validators/oauth.validator";
 import { successResponse } from "../utils/response";
 import { userAuth } from "../middleware/user-auth";
 import { adminDb } from "../db";
@@ -118,6 +124,45 @@ const logoutMeta = (c: Context) => ({
   userAgent: c.req.header("user-agent") ?? null,
 });
 
+/**
+ * The response for a finished first step of sign-in (password or Google):
+ * an MFA challenge, or tokens with the refresh token in the body or an
+ * HttpOnly cookie depending on the tenant's transport.
+ */
+function loginResponse(c: Context, output: LoginOutput) {
+  const { refreshToken, cookieMaxAgeSeconds, ...result } = output;
+  const tCtx = c.get("transportContext");
+  const originHeader = c.req.header("Origin");
+
+  if (result.mfaRequired || !refreshToken) {
+    const transport = buildTransportWire(tCtx, {
+      carrier: "body",
+      migration: "none",
+      originHeader,
+    });
+    return successResponse(c, { ...result, transport }, 200);
+  }
+
+  const carrier = tCtx.cookieAllowed ? "cookie" : "body";
+  const transport = buildTransportWire(tCtx, {
+    carrier,
+    migration: "none",
+    originHeader,
+  });
+
+  if (carrier === "cookie") {
+    if (cookieMaxAgeSeconds === undefined) {
+      throw new Error(
+        "cookieMaxAgeSeconds missing when refreshToken was issued"
+      );
+    }
+    setRefreshCookie(c, refreshToken, cookieMaxAgeSeconds, transport.hostUrl);
+    return successResponse(c, { ...result, transport }, 200);
+  }
+
+  return successResponse(c, { ...result, refreshToken, transport }, 200);
+}
+
 const auth = new Hono();
 auth.post("/register", async (c) => {
   const tenantId = c.get("tenantId");
@@ -190,37 +235,7 @@ auth.post("/login", credentialStuffingGuard, async (c) => {
     if (ip !== null) {
       await recordSuccessfulLogin(ip);
     }
-
-    const tCtx = c.get("transportContext");
-    const originHeader = c.req.header("Origin");
-
-    if (result.mfaRequired || !refreshToken) {
-      const transport = buildTransportWire(tCtx, {
-        carrier: "body",
-        migration: "none",
-        originHeader,
-      });
-      return successResponse(c, { ...result, transport }, 200);
-    }
-
-    const carrier = tCtx.cookieAllowed ? "cookie" : "body";
-    const transport = buildTransportWire(tCtx, {
-      carrier,
-      migration: "none",
-      originHeader,
-    });
-
-    if (carrier === "cookie") {
-      if (cookieMaxAgeSeconds === undefined) {
-        throw new Error(
-          "cookieMaxAgeSeconds missing when refreshToken was issued"
-        );
-      }
-      setRefreshCookie(c, refreshToken, cookieMaxAgeSeconds, transport.hostUrl);
-      return successResponse(c, { ...result, transport }, 200);
-    }
-
-    return successResponse(c, { ...result, refreshToken, transport }, 200);
+    return loginResponse(c, { refreshToken, cookieMaxAgeSeconds, ...result });
   } catch (error) {
     //log failed attempt before re-throwing
     if (
@@ -234,6 +249,35 @@ auth.post("/login", credentialStuffingGuard, async (c) => {
     }
     throw error;
   }
+});
+
+// Which extra sign-in methods this app offers (drives the login component).
+auth.get("/providers", async (c) => {
+  return successResponse(c, await getSignInProviders(c.get("tenantId")), 200);
+});
+
+// Finishes Sign in with Google: the one-time code from the redirect plus the
+// SDK's PKCE verifier. Answers exactly like /login (MFA or tokens).
+auth.post("/oauth/exchange", async (c) => {
+  const body = await c.req.json().catch(() => {
+    throw new ValidationError("Request body must be a valid json.");
+  });
+  const parsed = oauthExchangeSchema.safeParse(body);
+  if (!parsed.success) {
+    throw new ValidationError(
+      parsed.error.issues.map((i) => i.message).join(", ")
+    );
+  }
+  const output = await exchangeOAuthCode({
+    tenantId: c.get("tenantId"),
+    code: parsed.data.code,
+    codeVerifier: parsed.data.codeVerifier,
+    ipAddress: clientIp(c),
+    userAgent: c.req.header("user-agent") ?? "unknown",
+    fingerprint: parsed.data.fingerprint ?? null,
+    traceId: c.get("requestId"),
+  });
+  return loginResponse(c, output);
 });
 
 auth.post("/logout", async (c) => {

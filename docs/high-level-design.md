@@ -268,7 +268,7 @@ Some paths use a second connection pool (`adminDb`) as the database owner, which
 The full integration for a Next.js app is roughly ten small files:
 
 1. `pnpm add @sentinelauth/react`
-2. Set `NEXT_PUBLIC_SENTINEL_API_URL` and `NEXT_PUBLIC_SENTINEL_API_KEY`.
+2. Set `NEXT_PUBLIC_SENTINEL_API_URL` and `NEXT_PUBLIC_SENTINEL_PUBLISHABLE_KEY` (the tenant's `pk_…` key; the secret `sk_…` key stays on the tenant's server).
 3. Wrap the app in `<SentinelAuthProvider>` (with optional `appearance` theming).
 4. Add pages with `<SentinelAuthLoginFlow>`, `<SentinelAuthRegisterFlow>` and `<SentinelAuthPasswordResetFlow>`.
 5. Protect pages with `<RequireAuth>`; switch UI with `<SignedIn>` / `<SignedOut>`; use `useAuth()` for the user and `getToken()`.

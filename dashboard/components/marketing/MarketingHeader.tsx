@@ -1,7 +1,8 @@
 import Link from "next/link";
+import { LogoMark } from "@/components/brand/LogoMark";
 import { buttonVariants } from "@/components/ui/Button";
 import { MobileNav } from "@/components/marketing/MobileNav";
-import { cookies } from "next/headers";
+import { sessionCookieHeader } from "@/lib/session-cookie";
 import { API_URL } from "@/lib/env";
 
 const NAV_LINKS = [
@@ -12,14 +13,13 @@ const NAV_LINKS = [
 ];
 
 export async function MarketingHeader() {
-  const cookieStore = await cookies();
-  const sessionToken = cookieStore.get("dashboard_session")?.value;
+  const sessionCookie = await sessionCookieHeader();
 
   let authenticated = false;
-  if (sessionToken) {
+  if (sessionCookie) {
     try {
       const res = await fetch(`${API_URL}/dashboard/me`, {
-        headers: { Cookie: `dashboard_session=${sessionToken}` },
+        headers: { Cookie: sessionCookie },
         cache: "no-store",
       });
       const body = await res.json();
@@ -32,7 +32,11 @@ export async function MarketingHeader() {
   return (
     <header className="sticky top-0 z-20 border-b border-[var(--color-border)] bg-[var(--color-base)]/80 backdrop-blur">
       <div className="relative mx-auto flex h-16 max-w-6xl items-center justify-between px-6">
-        <Link href="/" className="text-display-md shrink-0">
+        <Link
+          href="/"
+          className="text-display-md flex shrink-0 items-center gap-2.5"
+        >
+          <LogoMark className="h-7 w-7" />
           SentinelAuth
         </Link>
 

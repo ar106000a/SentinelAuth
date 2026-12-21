@@ -1,7 +1,9 @@
 import { Hono } from "hono";
 import { ValidationError } from "../utils/error";
 import { loginTenant, logoutTenant } from "../services/tenant-auth.service";
-import { deleteCookie, getCookie, setCookie } from "hono/cookie";
+import { deleteCookie, setCookie } from "hono/cookie";
+import type { Context } from "hono";
+import { getCookieValues, parentCookieDomain } from "../lib/cookies";
 import { env } from "../config/env";
 import { successResponse } from "../utils/response";
 import { dashboardAuth } from "../middleware/dashboard-auth";
@@ -10,7 +12,17 @@ import {
   updateTenantSettings,
 } from "../services/tenant-settings.service";
 import { updateSettingsSchema } from "../validators/settings.validator";
-import { RotateTenantKeys } from "../services/key-rotation.service";
+import { googleSignInUpdateSchema } from "../validators/oauth.validator";
+import {
+  getGoogleSignInSettings,
+  updateGoogleSignInSettings,
+} from "../services/google-signin.service";
+import {
+  getTenantKeys,
+  rollPublishableKey,
+  rollSecretKey,
+  rotateSigningKey,
+} from "../services/key-rotation.service";
 import {
   getAuditEventTypes,
   getAuditLogs,
@@ -56,6 +68,23 @@ function sessionCookieDomain(): { domain?: string } {
   return env.COOKIE_DOMAIN ? { domain: env.COOKIE_DOMAIN } : {};
 }
 
+/**
+ * Deletes a session cookie left on the parent domain by an earlier
+ * COOKIE_DOMAIN setting. A host-only cookie can't replace it (deleting needs
+ * the same Domain), and browsers send it first, so it would shadow every new
+ * login.
+ */
+function clearParentDomainCookie(c: Context): void {
+  if (env.COOKIE_DOMAIN) return;
+  const parent = parentCookieDomain(c.req.header("Host"));
+  if (!parent) return;
+  deleteCookie(c, "dashboard_session", {
+    path: "/",
+    domain: parent,
+    secure: env.NODE_ENV === "production",
+  });
+}
+
 dashboard.post("/login", async (c) => {
   const body = await c.req.json().catch(() => {
     throw new ValidationError("Request body must be valid json");
@@ -69,6 +98,7 @@ dashboard.post("/login", async (c) => {
   }
   const result = await loginTenant(parsed.data);
 
+  clearParentDomainCookie(c);
   setCookie(c, "dashboard_session", result.rawToken, {
     httpOnly: true,
     secure: env.NODE_ENV === "production",
@@ -88,16 +118,21 @@ dashboard.post("/login", async (c) => {
   );
 });
 
-dashboard.post("logout", dashboardAuth, async (c) => {
-  const rawToken = getCookie(c, "dashboard_session");
-
-  if (rawToken) {
-    await logoutTenant(rawToken);
+// No session required: logging out must always work, including when the
+// browser only holds expired or stale cookies. Every presented session is
+// revoked and every cookie variant cleared.
+dashboard.post("/logout", async (c) => {
+  for (const token of getCookieValues(
+    c.req.header("Cookie"),
+    "dashboard_session"
+  )) {
+    await logoutTenant(token);
   }
   deleteCookie(c, "dashboard_session", {
     path: "/",
     ...sessionCookieDomain(),
   });
+  clearParentDomainCookie(c);
   return successResponse(c, { message: "Logged out successfully" }, 200);
 });
 dashboard.get("/me", dashboardAuth, async (c) => {
@@ -136,6 +171,31 @@ dashboard.put("/settings", dashboardAuth, async (c) => {
   return successResponse(c, updated, 200);
 });
 
+dashboard.get("/google-signin", dashboardAuth, async (c) => {
+  return successResponse(
+    c,
+    await getGoogleSignInSettings(c.get("tenantId")),
+    200
+  );
+});
+
+dashboard.put("/google-signin", dashboardAuth, async (c) => {
+  const body = await c.req.json().catch(() => {
+    throw new ValidationError("Request body must be a valid JSON");
+  });
+  const parsed = googleSignInUpdateSchema.safeParse(body);
+  if (!parsed.success) {
+    throw new ValidationError(
+      parsed.error.issues.map((i) => i.message).join(", ")
+    );
+  }
+  return successResponse(
+    c,
+    await updateGoogleSignInSettings(c.get("tenantId"), parsed.data),
+    200
+  );
+});
+
 dashboard.get("/domain", dashboardAuth, async (c) => {
   const tenantId = c.get("tenantId");
   const result = await getDomainState(tenantId);
@@ -169,11 +229,35 @@ dashboard.delete("/domain", dashboardAuth, async (c) => {
   return successResponse(c, result, 200);
 });
 
-dashboard.post("/keys/rotate", dashboardAuth, async (c) => {
-  const tenantId = c.get("tenantId");
-  const ip = clientIp(c);
+// API keys. The publishable key and the token-verification public key are
+// public, so they are always readable; the secret key is only ever returned
+// by a roll, once.
+dashboard.get("/keys", dashboardAuth, async (c) => {
+  return successResponse(c, await getTenantKeys(c.get("tenantId")), 200);
+});
 
-  const result = await RotateTenantKeys(tenantId, ip ?? undefined);
+dashboard.post("/keys/secret/roll", dashboardAuth, async (c) => {
+  const result = await rollSecretKey(
+    c.get("tenantId"),
+    clientIp(c) ?? undefined
+  );
+  return successResponse(c, result, 200);
+});
+
+dashboard.post("/keys/publishable/roll", dashboardAuth, async (c) => {
+  const result = await rollPublishableKey(
+    c.get("tenantId"),
+    clientIp(c) ?? undefined
+  );
+  return successResponse(c, result, 200);
+});
+
+// Signs every end user out; the dashboard asks for confirmation first.
+dashboard.post("/keys/signing/rotate", dashboardAuth, async (c) => {
+  const result = await rotateSigningKey(
+    c.get("tenantId"),
+    clientIp(c) ?? undefined
+  );
   return successResponse(c, result, 200);
 });
 dashboard.get("/audit-logs", dashboardAuth, async (c) => {

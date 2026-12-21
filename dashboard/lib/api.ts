@@ -127,6 +127,7 @@ export function registerTenant(
 export interface TenantVerifyResult {
   tenantId: string;
   publicKey: string;
+  publishableKey: string;
   secretKey: string;
   message: string;
 }
@@ -263,15 +264,40 @@ export function deleteCustomDomain() {
     method: "DELETE",
   });
 }
-export interface RotateKeysResult {
+export interface TenantKeys {
+  publishableKey: string;
+  /** RSA public key (PEM) for verifying access tokens. */
   publicKey: string;
-  secretKey: string;
+  previousPublishableKeyExpiresAt: string | null;
+  previousSecretKeyExpiresAt: string | null;
+  /** Until when secret keys still work from browsers; null when never. */
+  legacyKeysUntil: string | null;
+  legacyBrowserUseAt: string | null;
 }
 
-export function rotateApiKeys() {
-  return apiFetch<RotateKeysResult>("/dashboard/keys/rotate", {
-    method: "POST",
-  });
+export function fetchTenantKeys() {
+  return apiFetch<TenantKeys>("/dashboard/keys");
+}
+
+export function rollSecretKey() {
+  return apiFetch<{ secretKey: string; previousKeyExpiresAt: string }>(
+    "/dashboard/keys/secret/roll",
+    { method: "POST" }
+  );
+}
+
+export function rollPublishableKey() {
+  return apiFetch<{ publishableKey: string; previousKeyExpiresAt: string }>(
+    "/dashboard/keys/publishable/roll",
+    { method: "POST" }
+  );
+}
+
+export function rotateSigningKey() {
+  return apiFetch<{ publicKey: string; revokedSessions: number }>(
+    "/dashboard/keys/signing/rotate",
+    { method: "POST" }
+  );
 }
 export interface TenantUser {
   id: string;
@@ -489,4 +515,32 @@ export function fetchRiskDistribution(
   return apiFetch<RiskDistributionResponse>(
     `/dashboard/analytics/risk-distribution${qs ? `?${qs}` : ""}`
   );
+}
+
+export interface GoogleSignInSettings {
+  enabled: boolean;
+  /** The tenant's own Google client id; null when using the shared client. */
+  clientId: string | null;
+  hasClientSecret: boolean;
+  /** Whether this deployment offers SentinelAuth's shared Google client. */
+  sharedClientAvailable: boolean;
+  /** Must be an authorized redirect URI in the Google client. */
+  redirectUri: string;
+}
+
+export interface GoogleSignInUpdate {
+  enabled?: boolean;
+  clientId?: string | null;
+  clientSecret?: string;
+}
+
+export function fetchGoogleSignIn() {
+  return apiFetch<GoogleSignInSettings>("/dashboard/google-signin");
+}
+
+export function updateGoogleSignIn(update: GoogleSignInUpdate) {
+  return apiFetch<GoogleSignInSettings>("/dashboard/google-signin", {
+    method: "PUT",
+    body: JSON.stringify(update),
+  });
 }

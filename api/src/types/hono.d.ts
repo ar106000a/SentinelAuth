@@ -1,5 +1,6 @@
 import "hono";
 import type { TenantSettingsJson } from "../db/schema/tenants";
+import type { ApiKeyType } from "../lib/api-keys";
 import type {
   TenantTransportFields,
   TransportContextValue,
@@ -10,6 +11,7 @@ declare module "hono" {
     tenantId: string;
     tenantName: string;
     tenantSettings: TenantSettingsJson;
+    apiKeyType: ApiKeyType;
     tenantTransportMeta: TenantTransportFields;
     transportContext: TransportContextValue;
     requestId: string;

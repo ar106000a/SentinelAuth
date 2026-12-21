@@ -8,6 +8,49 @@ deployment) are listed by release date.
 
 ### Added
 
+- **Sign in with Google** for tenants' end users. Tenants turn it on in
+  Dashboard → Settings, with their own Google OAuth client or SentinelAuth's
+  shared one (when the deployment provides it). The sign-in component shows
+  "Continue with Google" automatically.
+  - Google logins go through the same AI risk check as passwords, so risky
+    ones still get an MFA step.
+  - The flow uses PKCE on both legs, a nonce, single-use state, and a
+    60-second one-time code back to the app; tokens never appear in URLs.
+  - Accounts link by email only when Google owns the address (Gmail or
+    Workspace). Linking to an account that never verified its email removes
+    that account's password and signs it out everywhere. The user gets an
+    email when Google is linked.
+  - Google-only accounts have no password (set one with "Forgot password?")
+    and turn MFA off with their authenticator code alone.
+  - New audit events: "Google sign-in linked", "Google sign-in failed"; the
+    sign-in method shows in each event's details.
+  - SDK: `signInWithGoogle()`, `handleOAuthCallback()`,
+    `getSignInProviders()`; `getMfaStatus()` now includes `hasPassword`.
+  - API: migration 0013 (`user_identities`, optional password, tenant Google
+    settings); new settings `API_PUBLIC_URL`, `GOOGLE_CLIENT_ID`,
+    `GOOGLE_CLIENT_SECRET`.
+
+### Security
+
+- **Publishable and secret keys.** Each tenant now has a publishable key
+  (`pk_…`) for browser code and a secret key (`sk_…`) for servers. The API
+  refuses publishable keys from servers and secret keys from browsers, so the
+  secret key can no longer end up in an app's JavaScript. Tenants created
+  before this change keep browser access with their existing key for 30 days
+  (migration 0012), with a warning header and a dashboard banner.
+- **Separate key actions.** Rolling the secret or publishable key keeps the
+  old one working for 24 hours and signs no one out. Rotating the token
+  signing key is a separate action (it still signs everyone out). The
+  dashboard's API keys page always shows the publishable key and the token
+  verification public key, which were previously shown only once.
+- SDK and React: a `publishableKey` option; `apiKey` still works with a
+  deprecation warning, and the SDK warns if it is given a secret key. Stored
+  sessions move over when the key changes, so switching or rolling keys
+  doesn't sign users out. The demo app reads
+  `NEXT_PUBLIC_SENTINEL_PUBLISHABLE_KEY` (old variable still read).
+
+### Added
+
 - `GET /api/auth/mfa/status` reports whether the signed-in user has
   two-factor authentication on, with `getMfaStatus()` in the SDK and in
   `useSentinelAuth()`. The access token doesn't carry this flag.
@@ -43,7 +86,35 @@ deployment) are listed by release date.
 - Email settings for the transport not in use may be left empty; empty values
   count as unset instead of failing validation.
 
+### Added
+
+- Terms of Service and Privacy Policy pages on the dashboard site, linked
+  from the footer, the signup form and the demo app. Facts they state
+  (operator, contact, jurisdiction, retention) live in `dashboard/lib/legal.ts`.
+- A Contact page (support email, GitHub issues, private vulnerability
+  reports) and an optional Status link in the footer, Contact and Terms. Public
+  links live in `dashboard/lib/site.ts`; links set to null stay hidden.
+- A daily data-retention job: security-log entries and remembered devices are
+  deleted after `RISK_LOG_RETENTION_DAYS` (default 365), and expired
+  sessions, dashboard sessions and one-time codes are purged.
+
+### Changed
+
+- The SDK turns off FingerprintJS's usage statistics (`monitoring: false`),
+  so visitors' browsers no longer send occasional requests to FingerprintJS's
+  servers.
+- The SentinelAuth logo (a keyhole inside a risk gauge) in `brand/`, as SVG
+  and PNG, and in the dashboard: browser-tab and home-screen icons, and the
+  mark beside the name in the site header, footer, sign-in page and app
+  sidebar.
+
 ### Fixed
+
+- A dashboard session cookie left on the parent domain (from an earlier
+  `COOKIE_DOMAIN`) no longer locks the admin out. The API accepts the first
+  valid one of several `dashboard_session` cookies, login deletes the
+  parent-domain copy, and logout works without a valid session, revoking
+  every session presented and clearing both copies.
 
 - Login for an unknown email now runs the same password check as a wrong
   password, so response time no longer reveals which emails are registered

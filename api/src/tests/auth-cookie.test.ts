@@ -4,7 +4,7 @@ import app from "../index.js";
 import { adminDb } from "../db/index.js";
 import { tenants, users, otpTokens } from "../db/schema/index.js";
 import { eq, and } from "drizzle-orm";
-import { cleanupTenants } from "./utils/seed.js";
+import { cleanupTenants, publishableKeyOf } from "./utils/seed.js";
 import {
   generateRSAKeyPair,
   generateSecretKey,
@@ -21,6 +21,7 @@ const TENANT_EMAIL = "refresh-cookie-tenant@sentineltest.com";
 const USER_EMAIL = "cookie-user@example.com";
 const USER_PASSWORD = "SecurePass!123";
 let tenantSecret: string;
+let tenantPublishable: string;
 let tenantId: string;
 
 const CUSTOM_DOMAIN = "auth.cookie-test.com";
@@ -29,7 +30,7 @@ const ALLOWED_ORIGIN = "https://app.cookie-test.com";
 function authHeaders() {
   return {
     "Content-Type": "application/json",
-    Authorization: `Bearer ${tenantSecret}`,
+    Authorization: `Bearer ${tenantPublishable}`,
     Host: CUSTOM_DOMAIN,
     Origin: ALLOWED_ORIGIN,
   };
@@ -102,6 +103,7 @@ beforeAll(async () => {
   const { rawSecret, secretKeyHash } = generateSecretKey();
   const privateKeyEncrypted = encryptPrivateKey(privateKey);
   tenantSecret = rawSecret;
+  tenantPublishable = await publishableKeyOf(TENANT_EMAIL);
 
   await adminDb
     .update(tenants)

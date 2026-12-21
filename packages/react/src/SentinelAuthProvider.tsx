@@ -46,13 +46,14 @@ export interface SentinelAuthProviderProps extends SentinelAuthConfig {
  */
 export function SentinelAuthProvider({
   apiUrl,
+  publishableKey,
   apiKey,
   storage,
   appearance,
   children,
 }: SentinelAuthProviderProps) {
   const sdk = useMemo(
-    () => new SentinelAuth({ apiUrl, apiKey, storage }),
+    () => new SentinelAuth({ apiUrl, publishableKey, apiKey, storage }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     []
   );

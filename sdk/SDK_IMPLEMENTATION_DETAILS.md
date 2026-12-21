@@ -65,7 +65,8 @@ export interface StorageAdapter {
 
 export interface SentinelAuthConfig {
   apiUrl: string; // Base URL of SentinelAuth API (e.g., "http://localhost:3000")
-  apiKey: string; // Tenant API Secret Key (passed as Bearer token in Authorization header)
+  publishableKey?: string; // Tenant publishable key (pk_…), sent as the Bearer token
+  apiKey?: string; // Deprecated alias for publishableKey (logs a warning)
   storage?: StorageAdapter; // Custom storage adapter (defaults to localStorage in browser)
 }
 ```
@@ -95,7 +96,7 @@ All HTTP communication passes through the internal `HttpClient` class (`src/clie
 - A refresh response with status 401 or 403 clears the session and triggers session-expiration and signed-out callbacks. Network errors and server failures preserve the session and are rethrown.
 - `SentinelAuth` dispatches `"session-expired"` for session expiration and `"signed-out"` for successful or cross-tab logout. Application code can subscribe to these events:
   ```typescript
-  const sentinel = new SentinelAuth({ apiUrl, apiKey });
+  const sentinel = new SentinelAuth({ apiUrl, publishableKey });
   sentinel.addEventListener("session-expired", () => {
     window.location.href = "/login";
   });
@@ -385,7 +386,9 @@ Unknown combinations warn once and leave the current state unchanged.
 #### Storage Key Namespacing
 
 To avoid cross-tenant collisions on the same origin (e.g. `localhost`), storage keys are deterministically namespaced:
-`sentinel_rt_<sha16>`, where `<sha16>` is the first 16 hexadecimal characters of SHA-256(`apiUrl:apiKey`).
+`sentinel_rt_<sha16>`, where `<sha16>` is the first 16 hexadecimal characters of SHA-256(`apiUrl:key`).
+
+Because the name depends on the key, `sentinel_active_<sha16(apiUrl)>` records the hash last in use. When the key changes (switching to the publishable key, or rolling it), startup moves the stored refresh token and transport metadata to the new names, so users stay signed in.
 
 #### Silent Session Restore (`sdk.ready`)
 

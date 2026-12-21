@@ -99,6 +99,7 @@ export interface VerifyEmailInput {
 export interface VerifyEmailOutput {
   tenantId: string;
   publicKey: string;
+  publishableKey: string;
   secretKey: string;
 }
 export async function verifyTenantEmail(
@@ -166,7 +167,7 @@ export async function verifyTenantEmail(
   const { rawSecret, secretKeyHash } = generateSecretKey();
 
   const privateKeyEncrypted = encryptPrivateKey(privateKey);
-  await adminDb
+  const [{ publishableKey }] = await adminDb
     .update(tenants)
     .set({
       isVerified: true,
@@ -175,12 +176,14 @@ export async function verifyTenantEmail(
       privateKeyEncrypted,
       updatedAt: new Date(),
     })
-    .where(eq(tenants.id, tenant.id));
+    .where(eq(tenants.id, tenant.id))
+    .returning({ publishableKey: tenants.publishableKey });
 
   //public key is meant to be public here because it is used only to confirm that one specific JWT is signed by you.
   return {
     tenantId: tenant.id,
     publicKey,
+    publishableKey,
     secretKey: rawSecret,
   };
 }

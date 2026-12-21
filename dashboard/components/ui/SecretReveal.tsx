@@ -16,7 +16,8 @@ export interface SecretRevealProps {
   onAcknowledge: () => void;
 }
 
-function CopyableField({ label, value }: SecretRevealField) {
+/** A labelled, copyable value. Also used for keys that are always visible. */
+export function CopyableField({ label, value }: SecretRevealField) {
   const [copied, setCopied] = useState(false);
 
   const handleCopy = async () => {

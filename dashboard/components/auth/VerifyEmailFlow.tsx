@@ -39,11 +39,18 @@ export function VerifyEmailFlow({ email }: { email: string }) {
   if (result) {
     return (
       <SecretReveal
-        warning="This secret key will not be shown again. Store it in your server-side environment configuration now — not in source control."
+        warning="The secret key will not be shown again. Store it in your server's environment now, never in browser code or source control. The publishable key and public key stay visible under API keys."
         acknowledgeLabel="Continue to sign in"
         fields={[
-          { label: "Public key", value: result.publicKey },
-          { label: "Secret key", value: result.secretKey },
+          {
+            label: "Publishable key (browser code)",
+            value: result.publishableKey,
+          },
+          { label: "Secret key (your server only)", value: result.secretKey },
+          {
+            label: "Public key (verify access tokens)",
+            value: result.publicKey,
+          },
         ]}
         onAcknowledge={() => router.push("/login")}
       />

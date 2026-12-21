@@ -169,7 +169,17 @@ export default function Home() {
             © {new Date().getFullYear()} Ledgerline. A SentinelAuth reference
             app; the company is fictional.
           </p>
-          <SecuredBy />
+          <div className="flex items-center gap-5">
+            {process.env.NEXT_PUBLIC_PRIVACY_URL && (
+              <a
+                href={process.env.NEXT_PUBLIC_PRIVACY_URL}
+                className="hover:text-foreground"
+              >
+                Privacy
+              </a>
+            )}
+            <SecuredBy />
+          </div>
         </div>
       </footer>
     </div>

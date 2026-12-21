@@ -10,8 +10,42 @@ export interface StorageAdapter {
 
 export interface SentinelAuthConfig {
   apiUrl: string;
-  apiKey: string; // the tenant's secretKey — used as Bearer token
+  /** Your publishable key (pk_…) from Dashboard → API keys. Safe in browser code. */
+  publishableKey?: string;
+  /**
+   * @deprecated Use `publishableKey`. Still accepted; never pass a secret key
+   * (sk_…) here: browsers are refused secret keys.
+   */
+  apiKey?: string;
   storage?: StorageAdapter;
+}
+
+/**
+ * The key the SDK sends, from `publishableKey` or the deprecated `apiKey`,
+ * with warnings for the deprecated option and for secret keys in a browser.
+ */
+export function resolveApiKey(config: SentinelAuthConfig): string {
+  const key = config.publishableKey ?? config.apiKey;
+  if (!key) {
+    throw new Error("SentinelAuth: publishableKey is required");
+  }
+  if (!config.publishableKey) {
+    console.warn(
+      "SentinelAuth: the 'apiKey' option is deprecated; pass your publishable key as 'publishableKey'."
+    );
+  }
+  if (!key.startsWith("pk_") && typeof window !== "undefined") {
+    console.warn(
+      "SentinelAuth: this looks like a secret key. Secret keys must never be in browser code; use your publishable key (pk_…) from Dashboard → API keys."
+    );
+  }
+  return key;
+}
+
+/** What HttpClient needs: the resolved key, never the raw config. */
+export interface HttpClientConfig {
+  apiUrl: string;
+  apiKey: string;
 }
 
 export interface RequestTarget {
@@ -35,7 +69,7 @@ export class HttpClient {
   private apiKey: string;
   private sessionManager: SessionManager | null = null;
 
-  constructor(config: SentinelAuthConfig) {
+  constructor(config: HttpClientConfig) {
     this.baseUrl = config.apiUrl.replace(/\/$/, ""); // strip trailing slash
     this.apiKey = config.apiKey;
   }

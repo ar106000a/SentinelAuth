@@ -17,7 +17,11 @@ import {
 } from "../utils/crypto.js";
 import { signRefreshToken } from "../utils/jwt.js";
 import { updateTenantSettings } from "../services/tenant-settings.service.js";
-import { cleanupTenants } from "./utils/seed.js";
+import {
+  cleanupTenants,
+  publishableKeyOf,
+  withTenantKey,
+} from "./utils/seed.js";
 
 vi.mock("../services/email.service.js", () => ({
   sendOtpEmail: vi.fn().mockResolvedValue(undefined),
@@ -32,15 +36,15 @@ const SAME_SITE_ORIGIN = "https://app.acme-transport.com";
 const CROSS_SITE_ORIGIN = "https://evil-site.com";
 
 let tenantSecret: string;
+let tenantPublishable: string;
 let tenantId: string;
 let userId: string;
 
 function apiHeaders(extra: Record<string, string> = {}) {
-  return {
-    "Content-Type": "application/json",
-    Authorization: `Bearer ${tenantSecret}`,
-    ...extra,
-  };
+  return withTenantKey(
+    { "Content-Type": "application/json", ...extra },
+    { secret: tenantSecret, publishable: tenantPublishable }
+  );
 }
 
 function extractCookiePair(setCookie: string | null): string {
@@ -88,6 +92,7 @@ beforeAll(async () => {
   const { rawSecret, secretKeyHash } = generateSecretKey();
   const privateKeyEncrypted = encryptPrivateKey(privateKey);
   tenantSecret = rawSecret;
+  tenantPublishable = await publishableKeyOf(TENANT_EMAIL);
 
   await adminDb
     .update(tenants)

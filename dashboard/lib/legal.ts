@@ -1,0 +1,18 @@
+/**
+ * Facts the legal pages state. Change them here, not in the pages.
+ *
+ * FILL IN before deploying: OPERATOR_NAME and CONTACT_EMAIL. The contact
+ * address must actually receive mail: people use it for privacy requests.
+ */
+export const LEGAL = {
+  /** The person or company legally responsible for the service. */
+  OPERATOR_NAME: "Ali Raza",
+  CONTACT_EMAIL: "ar1062000a@gmail.com",
+  /** Country whose law governs the Terms and where disputes are heard. */
+  JURISDICTION: "Pakistan",
+  HOSTING_REGION: "Mumbai, India (AWS ap-south-1)",
+  /** Same date on both pages: bump it whenever either changes. */
+  LAST_UPDATED: "20 December 2026",
+  /** Must match RISK_LOG_RETENTION_DAYS in the API (default 365). */
+  SECURITY_LOG_RETENTION: "12 months",
+} as const;

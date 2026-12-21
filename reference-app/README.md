@@ -21,7 +21,7 @@ authentication, styled to match the product's own brand.
 
    ```bash
    NEXT_PUBLIC_SENTINEL_API_URL=http://localhost:3000
-   NEXT_PUBLIC_SENTINEL_API_KEY=<your tenant API key>
+   NEXT_PUBLIC_SENTINEL_PUBLISHABLE_KEY=<your tenant's publishable key, pk_…>
    ```
 
 3. `pnpm --filter reference-app dev`, then open http://localhost:3002.
@@ -37,7 +37,7 @@ these few pieces:
 ```tsx
 <SentinelAuthProvider
   apiUrl={process.env.NEXT_PUBLIC_SENTINEL_API_URL}
-  apiKey={process.env.NEXT_PUBLIC_SENTINEL_API_KEY}
+  publishableKey={process.env.NEXT_PUBLIC_SENTINEL_PUBLISHABLE_KEY}
   appearance={{ variables: { primaryColor: "#0f766e", borderRadius: "10px", /* … */ } }}
 >
 ```

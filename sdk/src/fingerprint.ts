@@ -30,7 +30,10 @@ export async function getDeviceFingerprint(): Promise<string> {
 
   cachedPromise = (async () => {
     try {
-      const fp = await FingerprintJS.load();
+      // monitoring: false stops the library sending usage statistics to
+      // FingerprintJS's servers, which would expose visitors' IPs to a third
+      // party the privacy policy doesn't list.
+      const fp = await FingerprintJS.load({ monitoring: false });
       const result = await fp.get();
       cachedFingerprint = result.visitorId;
       return cachedFingerprint;
