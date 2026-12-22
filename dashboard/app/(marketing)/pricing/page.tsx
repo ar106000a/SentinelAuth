@@ -7,12 +7,12 @@ import { Card } from "@/components/ui/Card";
 import { cn } from "@/lib/cn";
 import { getPricingStatus, type PricingStatus } from "@/lib/beta";
 import { LEGAL } from "@/lib/legal";
-import { FOUNDING_USD_PER_MONTH, PRICING } from "@/lib/pricing";
+import { FOUNDING_USD_PER_MONTH, PRICING, usd } from "@/lib/pricing";
 import { SITE } from "@/lib/site";
 
 export const metadata: Metadata = {
   title: "Pricing · SentinelAuth",
-  description: `Start free. Pro is $${PRICING.PRO_USD_PER_MONTH} a month, or run SentinelAuth on your own servers.`,
+  description: `Start free. Pro is ${usd(PRICING.PRO_USD_PER_MONTH)} a month, or run SentinelAuth on your own servers.`,
 };
 
 // The copy follows the API's BETA_ENDS_AT switch.
@@ -51,12 +51,13 @@ const plansFor = (phase: Phase): Plan[] => [
   },
   {
     name: "Pro",
-    price: `$${PRICING.PRO_USD_PER_MONTH}`,
+    price: usd(PRICING.PRO_USD_PER_MONTH),
     period: phase === "live" ? "per month" : "per month, once the beta ends",
     summary: "For apps with real users.",
     features: [
       `${n(PRICING.PRO_MONTHLY_USERS)} monthly active users`,
       `${n(PRICING.PRO_MONTHLY_EMAILS)} emails a month`,
+      `Optional extra emails: ${usd(PRICING.EXTRA_EMAILS_USD_PER_THOUSAND)} per 1,000, with a maximum you set`,
       "Everything in Free",
       "Your own auth domain (auth.yourapp.com)",
       "HttpOnly cookie sessions on that domain",
@@ -70,6 +71,19 @@ const plansFor = (phase: Phase): Plan[] => [
       href: "/register",
     },
     highlighted: true,
+  },
+  {
+    name: "Custom",
+    price: "Let\u2019s talk",
+    period: "priced for your app",
+    summary: "For companies that need more than Pro.",
+    features: [
+      "User and email limits agreed with you",
+      "Everything in Pro",
+      "Help with setup and migration",
+      "Priority email support",
+    ],
+    cta: { label: "Contact us", href: "/contact" },
   },
   {
     name: "Self-hosted",
@@ -101,7 +115,8 @@ function phaseQuestions(phase: Phase, endDate: string | null): Question[] {
         q: "Can I get a refund?",
         a: (
           <>
-            Yes, in full, within {LEGAL.REFUND_DAYS} days of a payment. See the{" "}
+            Yes, within {LEGAL.REFUND_DAYS} days of a payment, apart from extra
+            emails you already sent. See the{" "}
             <Link href="/refunds">Refund Policy</Link>.
           </>
         ),
@@ -135,7 +150,7 @@ interface Question {
 const questions: Question[] = [
   {
     q: "What happens at a limit?",
-    a: `We email you at 80% and at 100%. At the limit, new sign-ups pause until the next month or an upgrade. Your existing users can still sign in; their emailed codes stop only at twice the email limit. None of this applies during the beta.`,
+    a: `We email you at 80% and at 100%. At the limit, new sign-ups pause until the next month or an upgrade. Your existing users can still sign in; their emailed codes stop only at twice the email limit. Pro apps can turn on extra emails to keep going. None of this applies during the beta.`,
   },
   {
     q: "What is a monthly active user?",
@@ -146,11 +161,20 @@ const questions: Question[] = [
     a: "Each message we send to your users: sign-up codes, sign-in codes and password resets. Codes from an authenticator app don't count, so turning on two-factor lowers your email use.",
   },
   {
+    q: "Can I get a surprise bill?",
+    a: `No. Pro is ${usd(PRICING.PRO_USD_PER_MONTH)} a month plus any sales tax. Extra emails are off unless you turn them on, and you choose the most they can cost in a month. We never charge for extra users.`,
+  },
+  {
+    q: "How do extra emails work?",
+    a: `On Pro, you can pay ${usd(PRICING.EXTRA_EMAILS_USD_PER_THOUSAND)} per 1,000 emails over the monthly limit. Turn them on in the dashboard and set a monthly maximum. They are added to your next bill, only full thousands are charged, and at your maximum they stop.`,
+  },
+  {
     q: "What if I need more than Pro?",
     a: (
       <>
-        <Link href="/contact">Get in touch</Link> and we&apos;ll work it out, or
-        run SentinelAuth on your own servers.
+        That&apos;s the Custom plan. <Link href="/contact">Tell us</Link> how
+        many users and emails you expect and we&apos;ll agree limits and a
+        price. You can also run SentinelAuth on your own servers.
       </>
     ),
   },
@@ -167,7 +191,7 @@ export default async function PricingPage() {
     }) ?? null;
 
   return (
-    <div className="mx-auto max-w-5xl px-6 py-16">
+    <div className="mx-auto max-w-6xl px-6 py-16">
       <header className="mx-auto max-w-2xl text-center">
         <h1 className="text-display-xl">
           {phase === "live"
@@ -183,7 +207,7 @@ export default async function PricingPage() {
         </p>
       </header>
 
-      <div className="mt-12 grid gap-4 md:grid-cols-3">
+      <div className="mt-12 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {plansFor(phase).map((plan) => (
           <Card
             key={plan.name}
@@ -236,8 +260,8 @@ export default async function PricingPage() {
           </h2>
           <p className="text-body mt-3 max-w-3xl text-[var(--color-text-secondary)]">
             The first {PRICING.FOUNDING_APPS} apps to sign up during the beta
-            pay ${FOUNDING_USD_PER_MONTH} a month instead of $
-            {PRICING.PRO_USD_PER_MONTH} for their first{" "}
+            pay {usd(FOUNDING_USD_PER_MONTH)} a month instead of{" "}
+            {usd(PRICING.PRO_USD_PER_MONTH)} for their first{" "}
             {PRICING.FOUNDING_MONTHS} months of Pro. There is no code to enter:
             we go by the order apps were created, and you don&apos;t have to
             take it up.

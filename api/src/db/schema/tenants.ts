@@ -20,7 +20,7 @@ export type DomainStatus =
   | "degraded";
 export type TokenTransportChoice = "body" | "cookie";
 
-export type PlanId = "free" | "pro";
+export type PlanId = "free" | "pro" | "custom";
 export type PlanSource = "paddle" | "manual";
 
 export interface TenantSettingsJson {
@@ -90,6 +90,12 @@ export const tenants = pgTable(
     plan: text("plan").$type<PlanId>().notNull().default("free"),
     // Who set the plan: Paddle's webhooks or the operator's plan script.
     planSource: text("plan_source").$type<PlanSource>(),
+    // Limits agreed with an app on the Custom plan.
+    customActiveUsers: integer("custom_active_users"),
+    customEmails: integer("custom_emails"),
+    // The most a Pro app agreed to pay a month for emails over its limit, in
+    // whole US dollars. Null: extra emails are off.
+    extraEmailsCapUsd: integer("extra_emails_cap_usd"),
     // One of the first apps of the beta: founding discount on Pro.
     founding: boolean("founding").notNull().default(false),
     foundingDiscountUsedAt: timestamp("founding_discount_used_at"),

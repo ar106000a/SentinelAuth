@@ -5,13 +5,20 @@
  * limits once they are enforced:
  *   - at a limit, new sign-ups pause until next month or an upgrade;
  *   - existing users always sign in, and their codes keep going out up to
- *     twice the email limit.
+ *     twice the email limit;
+ *   - a Pro app can agree to pay for emails over its limit, up to a monthly
+ *     amount. Until that is used up, neither of the above applies to emails.
  * Counting also runs during the beta, so the numbers are known before it ends.
  */
 import { sql } from "drizzle-orm";
 import { adminDb } from "../db";
 import { AppError } from "../utils/error";
-import { getPlanLimits, getUsage, usageMonth } from "./billing.service";
+import {
+  getPlanLimits,
+  getUsage,
+  signupsPaused,
+  usageMonth,
+} from "./billing.service";
 
 export class SignupsPausedError extends AppError {
   constructor() {
@@ -38,12 +45,7 @@ export async function assertSignupsOpen(tenantId: string): Promise<void> {
   const limits = await getPlanLimits(tenantId);
   if (!limits.enforced) return;
   const usage = await getUsage(tenantId);
-  if (
-    usage.emails >= limits.emails ||
-    usage.activeUsers >= limits.activeUsers
-  ) {
-    throw new SignupsPausedError();
-  }
+  if (signupsPaused(limits, usage)) throw new SignupsPausedError();
 }
 
 /**
@@ -64,12 +66,21 @@ export async function sendCounted(
       ? limits.emails
       : limits.emailCeiling;
 
+  const extra = limits.extraEmailsAllowed;
+
+  // Only emails sent over the limit while extra emails are on are charged for.
   const { rowCount } = await adminDb.execute(sql`
     INSERT INTO tenant_usage AS u (tenant_id, month, emails)
     VALUES (${tenantId}, ${month}, 1)
     ON CONFLICT (tenant_id, month) DO UPDATE
-      SET emails = u.emails + 1, updated_at = NOW()
-      WHERE ${cap}::int IS NULL OR u.emails < ${cap}::int
+      SET emails = u.emails + 1,
+          extra_emails = u.extra_emails + CASE
+            WHEN u.emails >= ${limits.emails}::int
+             AND u.extra_emails < ${extra}::int THEN 1 ELSE 0 END,
+          updated_at = NOW()
+      WHERE ${cap}::int IS NULL
+         OR u.emails < ${cap}::int
+         OR u.extra_emails < ${extra}::int
   `);
   if (!rowCount) {
     throw kind === "signup" ? new SignupsPausedError() : new EmailLimitError();
@@ -80,7 +91,10 @@ export async function sendCounted(
   } catch (err) {
     await adminDb
       .execute(
-        sql`UPDATE tenant_usage SET emails = GREATEST(emails - 1, 0)
+        // Never leaves more extra emails than emails over the limit.
+        sql`UPDATE tenant_usage SET emails = GREATEST(emails - 1, 0),
+              extra_emails = LEAST(
+                extra_emails, GREATEST(emails - 1 - ${limits.emails}::int, 0))
             WHERE tenant_id = ${tenantId} AND month = ${month}`
       )
       .catch(() => {});

@@ -555,13 +555,28 @@ export interface CheckoutConfig {
 }
 
 export interface BillingOverview {
-  plan: "free" | "pro";
+  plan: "free" | "pro" | "custom";
   /** beta: no end date yet. notice: date known. live: limits apply. */
   phase: "beta" | "notice" | "live";
   limitsStartAt: string | null;
-  usage: { emails: number; activeUsers: number; resetsAt: string };
+  usage: {
+    emails: number;
+    activeUsers: number;
+    extraEmails: number;
+    resetsAt: string;
+  };
   limits: { emails: number; activeUsers: number; emailCeiling: number };
   signupsPaused: boolean;
+  extraEmails: {
+    /** This app can turn extra emails on now. */
+    available: boolean;
+    /** Agreed monthly maximum; null when off. */
+    capUsd: number | null;
+    usdPerThousand: number;
+    maxCapUsd: number;
+    /** This month so far. */
+    costUsd: number;
+  };
   foundingOffer: boolean;
   subscription: {
     status: string;
@@ -583,6 +598,14 @@ export function fetchBilling() {
 export function createCheckout() {
   return apiFetch<{ transactionId: string }>("/dashboard/billing/checkout", {
     method: "POST",
+  });
+}
+
+/** A monthly maximum in whole dollars, or null to turn extra emails off. */
+export function setExtraEmailsCap(capUsd: number | null) {
+  return apiFetch<BillingOverview>("/dashboard/billing/extra-emails", {
+    method: "PUT",
+    body: JSON.stringify({ capUsd }),
   });
 }
 

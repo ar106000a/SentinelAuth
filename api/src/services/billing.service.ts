@@ -8,10 +8,22 @@
  */
 import { and, count, eq, sql } from "drizzle-orm";
 import { adminDb } from "../db";
-import { tenants, tenantUsage, type PlanId, type Tenant } from "../db/schema";
+import {
+  riskLogs,
+  tenants,
+  tenantUsage,
+  type PlanId,
+  type Tenant,
+} from "../db/schema";
 import { env } from "../config/env";
-import { EMAIL_CEILING_FACTOR, FOUNDING_APPS, PLANS } from "../config/plans";
-import { ForbiddenError, NotFoundError } from "../utils/error";
+import {
+  EMAIL_CEILING_FACTOR,
+  EXTRA_EMAILS,
+  FOUNDING_APPS,
+  PLANS,
+  type Limits,
+} from "../config/plans";
+import { ConflictError, ForbiddenError, NotFoundError } from "../utils/error";
 
 /** UTC calendar month, e.g. "2027-03". */
 export function usageMonth(now = new Date()): string {
@@ -51,11 +63,13 @@ export interface PlanLimits {
   emails: number;
   /** Codes for existing users stop here. */
   emailCeiling: number;
+  /** How many emails over the limit the tenant agreed to pay for; 0 when off. */
+  extraEmailsAllowed: number;
 }
 
 export async function getPlanLimits(tenantId: string): Promise<PlanLimits> {
   const [tenant] = await adminDb
-    .select({ plan: tenants.plan, limitsStartAt: tenants.limitsStartAt })
+    .select()
     .from(tenants)
     .where(eq(tenants.id, tenantId))
     .limit(1);
@@ -63,13 +77,56 @@ export async function getPlanLimits(tenantId: string): Promise<PlanLimits> {
   return toLimits(tenant);
 }
 
-function toLimits(tenant: Pick<Tenant, "plan" | "limitsStartAt">): PlanLimits {
-  const limits = PLANS[tenant.plan];
+type LimitFields = Pick<
+  Tenant,
+  | "plan"
+  | "limitsStartAt"
+  | "customActiveUsers"
+  | "customEmails"
+  | "extraEmailsCapUsd"
+  | "paddleStatus"
+  | "planEndsAt"
+>;
+
+export function baseLimits(
+  tenant: Pick<Tenant, "plan" | "customActiveUsers" | "customEmails">
+): Limits {
+  if (tenant.plan !== "custom") return PLANS[tenant.plan];
+  return {
+    activeUsers: tenant.customActiveUsers ?? PLANS.pro.activeUsers,
+    emails: tenant.customEmails ?? PLANS.pro.emails,
+  };
+}
+
+/**
+ * Extra emails go on the next Paddle bill, so they need a subscription that
+ * will have one: paid up, and not due to be cancelled.
+ */
+export function canBuyExtraEmails(
+  tenant: Pick<Tenant, "plan" | "paddleStatus" | "planEndsAt">
+): boolean {
+  return (
+    tenant.plan === "pro" &&
+    tenant.paddleStatus === "active" &&
+    tenant.planEndsAt === null &&
+    paddleConfigured()
+  );
+}
+
+export function toLimits(tenant: LimitFields): PlanLimits {
+  const limits = baseLimits(tenant);
+  const enforced = isEnforced(tenant);
   return {
     plan: tenant.plan,
-    enforced: isEnforced(tenant),
+    enforced,
     ...limits,
     emailCeiling: limits.emails * EMAIL_CEILING_FACTOR,
+    extraEmailsAllowed:
+      enforced && tenant.extraEmailsCapUsd && canBuyExtraEmails(tenant)
+        ? Math.round(
+            (tenant.extraEmailsCapUsd / EXTRA_EMAILS.USD_PER_THOUSAND) * 1000
+          )
+        : 0,
   };
 }
 
@@ -78,13 +135,71 @@ export async function getUsage(tenantId: string, month = usageMonth()) {
     .select({
       emails: tenantUsage.emails,
       activeUsers: tenantUsage.activeUsers,
+      extraEmails: tenantUsage.extraEmails,
     })
     .from(tenantUsage)
     .where(
       and(eq(tenantUsage.tenantId, tenantId), eq(tenantUsage.month, month))
     )
     .limit(1);
-  return row ?? { emails: 0, activeUsers: 0 };
+  return row ?? { emails: 0, activeUsers: 0, extraEmails: 0 };
+}
+
+/** Whether new sign-ups are paused by a limit. */
+export function signupsPaused(
+  limits: PlanLimits,
+  usage: { emails: number; activeUsers: number; extraEmails: number }
+): boolean {
+  return (
+    limits.enforced &&
+    (usage.activeUsers >= limits.activeUsers ||
+      (usage.emails >= limits.emails &&
+        usage.extraEmails >= limits.extraEmailsAllowed))
+  );
+}
+
+/** What a number of extra emails costs: full thousands only. */
+export function extraEmailsCostUsd(emails: number): number {
+  return Math.floor(emails / 1000) * EXTRA_EMAILS.USD_PER_THOUSAND;
+}
+
+/** Turns extra emails on (a monthly maximum in dollars) or off (null). */
+export async function setExtraEmailsCap(
+  tenantId: string,
+  capUsd: number | null
+): Promise<void> {
+  await adminDb.transaction(async (tx) => {
+    const [tenant] = await tx
+      .select()
+      .from(tenants)
+      .where(eq(tenants.id, tenantId))
+      .limit(1)
+      .for("update");
+    if (!tenant) throw new NotFoundError("Tenant");
+    if (capUsd !== null && !canBuyExtraEmails(tenant)) {
+      throw new ConflictError(
+        "Extra emails need a running Pro subscription.",
+        "EXTRA_EMAILS_UNAVAILABLE"
+      );
+    }
+    if (tenant.extraEmailsCapUsd === capUsd) return;
+    await tx
+      .update(tenants)
+      .set({ extraEmailsCapUsd: capUsd, updatedAt: new Date() })
+      .where(eq(tenants.id, tenantId));
+    // The record of what the tenant agreed to pay, and when.
+    await tx.insert(riskLogs).values({
+      tenantId,
+      userId: null,
+      eventType: "extra_emails_changed",
+      mfaTriggered: false,
+      features: {
+        fromUsdPerMonth: tenant.extraEmailsCapUsd,
+        toUsdPerMonth: capUsd,
+        usdPerThousand: EXTRA_EMAILS.USD_PER_THOUSAND,
+      },
+    });
+  });
 }
 
 /** Throws unless the tenant may turn on a Pro feature. */
@@ -92,7 +207,7 @@ export function requirePro(
   tenant: Pick<Tenant, "plan" | "limitsStartAt">,
   feature: string
 ): void {
-  if (tenant.plan === "pro" || !isEnforced(tenant)) return;
+  if (tenant.plan !== "free" || !isEnforced(tenant)) return;
   throw new ForbiddenError(
     `${feature} needs the Pro plan. Upgrade on the Usage page.`,
     "PLAN_UPGRADE_REQUIRED"
@@ -158,9 +273,25 @@ export interface BillingOverview {
   /** beta: no date yet. notice: date known. live: limits apply. */
   phase: "beta" | "notice" | "live";
   limitsStartAt: string | null;
-  usage: { emails: number; activeUsers: number; resetsAt: string };
+  usage: {
+    emails: number;
+    activeUsers: number;
+    /** Emails over the limit that will be charged for. */
+    extraEmails: number;
+    resetsAt: string;
+  };
   limits: { emails: number; activeUsers: number; emailCeiling: number };
   signupsPaused: boolean;
+  extraEmails: {
+    /** This app can turn extra emails on now. */
+    available: boolean;
+    /** Agreed monthly maximum; null when off. */
+    capUsd: number | null;
+    usdPerThousand: number;
+    maxCapUsd: number;
+    /** This month so far. */
+    costUsd: number;
+  };
   /** The founding discount is still available to this app. */
   foundingOffer: boolean;
   subscription: {
@@ -196,10 +327,14 @@ export async function getBillingOverview(
       activeUsers: limits.activeUsers,
       emailCeiling: limits.emailCeiling,
     },
-    signupsPaused:
-      limits.enforced &&
-      (usage.emails >= limits.emails ||
-        usage.activeUsers >= limits.activeUsers),
+    signupsPaused: signupsPaused(limits, usage),
+    extraEmails: {
+      available: limits.enforced && canBuyExtraEmails(tenant),
+      capUsd: tenant.extraEmailsCapUsd,
+      usdPerThousand: EXTRA_EMAILS.USD_PER_THOUSAND,
+      maxCapUsd: EXTRA_EMAILS.MAX_CAP_USD,
+      costUsd: extraEmailsCostUsd(usage.extraEmails),
+    },
     foundingOffer: tenant.founding && !tenant.foundingDiscountUsedAt,
     subscription: isLivePaddleStatus(tenant.paddleStatus)
       ? {

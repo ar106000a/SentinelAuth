@@ -29,11 +29,26 @@ const TIMEOUT_MS = 10_000;
 /** How old a webhook may be. Replays are harmless (see applyEvent). */
 const SIGNATURE_TOLERANCE_MS = 5 * 60 * 1000;
 
-async function paddleRequest<T>(path: string, body: unknown): Promise<T> {
+/** Paddle answered with a refusal, so the request certainly had no effect. */
+export class PaddleRefusedError extends AppError {
+  constructor(readonly paddleCode: string) {
+    super(
+      "Couldn't reach the payment provider. Try again in a minute.",
+      502,
+      "PAYMENT_PROVIDER_ERROR"
+    );
+  }
+}
+
+export async function paddleRequest<T>(
+  path: string,
+  body: unknown
+): Promise<T> {
   const base = env.PADDLE_API_KEY!.startsWith("pdl_sdbx_")
     ? "https://sandbox-api.paddle.com"
     : "https://api.paddle.com";
   let detail: string;
+  let refused: string | null = null;
   try {
     const res = await fetch(`${base}${path}`, {
       method: "POST",
@@ -51,12 +66,16 @@ async function paddleRequest<T>(path: string, body: unknown): Promise<T> {
     };
     if (res.ok && json.data) return json.data;
     detail = `${res.status} ${json.error?.code ?? ""}`;
+    if (res.status >= 400 && res.status < 500) {
+      refused = json.error?.code ?? String(res.status);
+    }
   } catch (err) {
     detail = err instanceof Error ? err.message : String(err);
   }
   console.error(
     JSON.stringify({ signal: "paddle_request_failed", path, detail })
   );
+  if (refused) throw new PaddleRefusedError(refused);
   throw new AppError(
     "Couldn't reach the payment provider. Try again in a minute.",
     502,
@@ -92,8 +111,11 @@ export async function createProCheckout(
       "BETA_STILL_FREE"
     );
   }
-  if (tenant.plan === "pro") {
-    throw new ConflictError("This app is already on Pro.", "ALREADY_PRO");
+  if (tenant.plan !== "free") {
+    throw new ConflictError(
+      "This app is already on a paid plan.",
+      "ALREADY_PRO"
+    );
   }
   const discounted = tenant.founding && !tenant.foundingDiscountUsedAt;
   const transaction = await paddleRequest<{ id: string }>("/transactions", {
@@ -231,9 +253,11 @@ export async function applyPaddleEvent(payload: unknown): Promise<void> {
       return;
     }
 
-    // Pro given by the operator outlives a cancelled subscription.
-    const keepManual = !live && tenant.planSource === "manual";
-    const plan = live || keepManual ? "pro" : "free";
+    // A plan given by the operator outlives a cancelled subscription, and a
+    // Custom plan is never replaced by Pro.
+    const keepManual =
+      tenant.planSource === "manual" && (!live || tenant.plan === "custom");
+    const plan = keepManual ? tenant.plan : live ? "pro" : "free";
     const ending =
       live && sub.scheduled_change?.action !== "resume"
         ? (sub.scheduled_change ?? null)
@@ -250,6 +274,8 @@ export async function applyPaddleEvent(payload: unknown): Promise<void> {
         planRenewsAt:
           live && sub.next_billed_at ? new Date(sub.next_billed_at) : null,
         planEndsAt: ending ? new Date(ending.effective_at) : null,
+        // Agreed for this subscription only; a new one starts with it off.
+        ...(live ? {} : { extraEmailsCapUsd: null }),
         // The discount is for the first 12 months of Pro, once.
         ...(live && tenant.founding && !tenant.foundingDiscountUsedAt
           ? { foundingDiscountUsedAt: occurredAt }

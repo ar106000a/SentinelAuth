@@ -286,8 +286,8 @@ const sections: LegalSection[] = [
               <td>Payments, only for tenants that buy Pro</td>
               <td>
                 The buyer&apos;s name, email, address and payment details, which
-                go straight to Paddle, and the tenant&apos;s ID. No end-user
-                data.
+                go straight to Paddle, the tenant&apos;s ID, and how many extra
+                emails to charge for. No end-user data.
               </td>
             </tr>
           </tbody>
