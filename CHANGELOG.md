@@ -181,6 +181,9 @@ deployment) are listed by release date.
 
 ### Fixed
 
+- Links to the dashboard site now show a preview image, title and description
+  when shared. Self-hosting: `NEXT_PUBLIC_SITE_URL` sets the site's address; the
+  production compose file fills it in.
 - The demo app falls back to its old key when the publishable key is empty,
   instead of saying it isn't configured.
 - Privacy page: emails are sent through Amazon SES; Gmail is only our support
