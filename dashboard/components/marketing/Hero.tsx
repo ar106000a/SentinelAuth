@@ -37,7 +37,7 @@ export function Hero() {
           <p className="hero-eyebrow text-caption uppercase tracking-wide">
             Auth-as-a-Service, adaptive by default
           </p>
-          <h1 className="hero-headline text-display-xl mt-3 ">
+          <h1 className="hero-headline text-display-xl mt-3 text-balance">
             Authentication that scores every login, not just gates it.
           </h1>
           <p className="hero-subhead text-body mt-4 max-w-md text-[var(--color-text-secondary)]">
