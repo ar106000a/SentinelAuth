@@ -75,6 +75,14 @@ deployment) are listed by release date.
 
 ### Security
 
+- **Nobody can hold an email that isn't theirs.** Signing up with someone else's
+  email used to lock the real owner out: signing up again said the account
+  existed, and there was no way to get another code. Now signing in or signing
+  up again emails a new code, and the password sent with the correct code
+  replaces any set before. This covers apps' users and dashboard customers.
+  New codes are limited to 1 a minute, 5 an hour and 10 a day per email.
+  `/api/auth/login` and `/dashboard/login` answer `EMAIL_NOT_VERIFIED` (403)
+  for such accounts, whatever the password.
 - **Publishable and secret keys.** Each tenant now has a publishable key
   (`pk_…`) for browser code and a secret key (`sk_…`) for servers. The API
   refuses publishable keys from servers and secret keys from browsers, so the
@@ -197,6 +205,10 @@ deployment) are listed by release date.
   SDK; all but `hasOAuthCallback()` are also in `useSentinelAuth()`.
 - `getMfaStatus()` in the SDK and `useSentinelAuth()`: whether the signed-in
   user has two-factor authentication on, and whether they have a password.
+- "Send a new code" in the sign-up component. Signing in before the email is
+  confirmed now asks for the emailed code and then finishes signing in.
+- `verifyEmail()` takes the password the person just typed, which becomes the
+  account's password. `login()` throws `EMAIL_NOT_VERIFIED` when a code was sent.
 - READMEs: verifying access tokens on a backend with the JWKS URL.
 
 ### Changed

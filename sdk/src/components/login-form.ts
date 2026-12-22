@@ -274,8 +274,18 @@ export class SentinelAuthLoginElement extends HTMLElementBase {
     );
   }
 
-  private handleSubmit = async (e: Event) => {
+  /** The password as typed, for the step that confirms the email. */
+  get password(): string {
+    return new FormData(this.form).get("password") as string;
+  }
+
+  private handleSubmit = (e: Event) => {
     e.preventDefault();
+    void this.submit();
+  };
+
+  /** Signs in with the email and password in the form. */
+  async submit() {
     this.errorEl.textContent = "";
 
     if (!this.sdk) {
@@ -292,11 +302,31 @@ export class SentinelAuthLoginElement extends HTMLElementBase {
     try {
       this.emitSuccess(await this.sdk.login(email, password));
     } catch (err) {
-      this.emitError(err, "Login failed");
+      if (!this.offerEmailStep(err, email)) this.emitError(err, "Login failed");
     } finally {
       this.setBusy(false);
     }
-  };
+  }
+
+  /**
+   * Tells the page that the email must be confirmed first; the API has just
+   * sent a code. A listener that takes over calls preventDefault(), as
+   * <sentinel-auth-flow> does. Otherwise the message shows as an error.
+   */
+  private offerEmailStep(err: unknown, email: string): boolean {
+    if ((err as { code?: string })?.code !== "EMAIL_NOT_VERIFIED") return false;
+    return !this.dispatchEvent(
+      new CustomEvent<{ email: string; message: string }>(
+        "sentinel-email-not-verified",
+        {
+          detail: { email, message: (err as Error).message },
+          bubbles: true,
+          composed: true,
+          cancelable: true,
+        }
+      )
+    );
+  }
 }
 
 defineCustomElement("sentinel-auth-login", SentinelAuthLoginElement);

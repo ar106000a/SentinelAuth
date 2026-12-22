@@ -18,6 +18,7 @@ export type ApiErrorCode =
   | "DOMAIN_NOT_ACTIVE"
   | "DOMAIN_CHANGED"
   | "PLAN_UPGRADE_REQUIRED"
+  | "EMAIL_NOT_VERIFIED"
   | "PAYMENT_PROVIDER_ERROR";
 
 export class ApiError extends Error {
@@ -150,10 +151,18 @@ export interface TenantVerifyResult {
   message: string;
 }
 
-export function verifyTenantEmail(adminEmail: string, otp: string) {
+/**
+ * Confirms the email. The password (and company name) sent with the code
+ * become the account's, replacing any set by an earlier attempt.
+ */
+export function verifyTenantEmail(
+  adminEmail: string,
+  otp: string,
+  typed: { password?: string; name?: string } = {}
+) {
   return apiFetch<TenantVerifyResult>("/tenants/verify-email", {
     method: "POST",
-    body: JSON.stringify({ adminEmail, otp }),
+    body: JSON.stringify({ adminEmail, otp, ...typed }),
   });
 }
 export function requestTenantPasswordReset(adminEmail: string) {

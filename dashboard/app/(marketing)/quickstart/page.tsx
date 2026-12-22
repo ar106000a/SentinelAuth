@@ -133,7 +133,8 @@ const steps: Step[] = [
         <h3 id="signup-page">Sign up</h3>
         <p>
           Asks for an email and password, then for the code we email. Verified
-          users go on to sign in.
+          users go on to sign in. Someone who lost the code can get a new one
+          here, or by signing in.
         </p>
         <NextFile path="app/signup/page.tsx" />
 

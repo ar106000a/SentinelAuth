@@ -20,8 +20,11 @@ function submitRegister(el: any, email: string, password: string) {
     .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
 }
 
+const verifyStep = (el: any): ShadowRoot =>
+  el.shadowRoot.querySelector("sentinel-auth-verify-email").shadowRoot;
+
 function submitOtp(el: any, code: string) {
-  const otpEl = el.shadowRoot.querySelector("sentinel-auth-otp");
+  const otpEl: any = verifyStep(el).querySelector("sentinel-auth-otp");
   const inputs = Array.from(
     otpEl.shadowRoot.querySelectorAll("input.digit")
   ) as HTMLInputElement[];
@@ -85,12 +88,15 @@ describe("sentinel-auth-register-flow", () => {
     submitRegister(el, "new@example.com", "SecurePass123");
     await tick();
 
-    expect(el.shadowRoot.querySelector(".verify-email").textContent).toBe(
-      "new@example.com"
+    expect(verifyStep(el).querySelector(".verify-heading")!.textContent).toBe(
+      "We sent a code to new@example.com. Enter it below."
+    );
+    expect(verifyStep(el).querySelector(".password-note")!.textContent).toBe(
+      ""
     );
   });
 
-  it("calls verifyEmail with the carried email and submitted code", async () => {
+  it("sends the code with the email and password typed at sign-up", async () => {
     const mockVerify = vi.fn().mockResolvedValue({ message: "verified" });
     const sdk = createMockSdk({
       register: vi.fn().mockResolvedValue({ message: "check your email" }),
@@ -106,7 +112,11 @@ describe("sentinel-auth-register-flow", () => {
     submitOtp(el, "123456");
     await tick();
 
-    expect(mockVerify).toHaveBeenCalledWith("new@example.com", "123456");
+    expect(mockVerify).toHaveBeenCalledWith(
+      "new@example.com",
+      "123456",
+      "SecurePass123"
+    );
   });
 
   it("dispatches sentinel-register-complete after successful verification", async () => {
@@ -152,14 +162,45 @@ describe("sentinel-auth-register-flow", () => {
     submitOtp(el, "000000");
     await tick();
 
-    const otpEl = el.shadowRoot.querySelector("sentinel-auth-otp");
-    expect(otpEl.shadowRoot.querySelector(".error-message").textContent).toBe(
+    const otpEl = verifyStep(el).querySelector("sentinel-auth-otp")!;
+    expect(otpEl.shadowRoot!.querySelector(".error-message")!.textContent).toBe(
       "Invalid verification code"
     );
     // Must NOT silently revert to the register step on a wrong code
     expect(
       el.shadowRoot.querySelector(".verify-step").classList.contains("active")
     ).toBe(true);
+  });
+
+  it("sends a new code on request and says what happened", async () => {
+    const register = vi
+      .fn()
+      .mockResolvedValueOnce({ message: "check your email" })
+      .mockResolvedValueOnce({ message: "We sent a new code to your email." })
+      .mockRejectedValueOnce(new Error("Too many requests"));
+    const el = document.createElement("sentinel-auth-register-flow") as any;
+    document.body.appendChild(el);
+    el.setSdk(createMockSdk({ register }));
+    submitRegister(el, "new@example.com", "SecurePass123");
+    await tick();
+    const button = verifyStep(el).querySelector<HTMLButtonElement>(".resend")!;
+    const status = verifyStep(el).querySelector(".status")!;
+
+    button.click();
+    expect(button.disabled).toBe(true);
+    await tick();
+    expect(register).toHaveBeenLastCalledWith(
+      "new@example.com",
+      "SecurePass123"
+    );
+    expect(status.textContent).toBe("We sent a new code to your email.");
+    expect(status.classList.contains("error")).toBe(false);
+    expect(button.disabled).toBe(false);
+
+    button.click();
+    await tick();
+    expect(status.textContent).toBe("Too many requests");
+    expect(status.classList.contains("error")).toBe(true);
   });
 
   it("reset() returns to the register step and clears the pending email", async () => {

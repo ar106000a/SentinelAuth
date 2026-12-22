@@ -64,7 +64,7 @@ describe("POST /api/auth/register", () => {
     expect(body.data.message).toContain("verification code");
   });
 
-  it("rejects duplicate email within same tenant", async () => {
+  it("rejects the email of a verified user of the same tenant", async () => {
     const payload = {
       email: "duplicate@example.com",
       password: "SecurePass!123",
@@ -77,6 +77,10 @@ describe("POST /api/auth/register", () => {
         body: JSON.stringify(payload),
       })
     );
+    await adminDb
+      .update(users)
+      .set({ isVerified: true })
+      .where(and(eq(users.tenantId, tenantId), eq(users.email, payload.email)));
 
     const res = await app.fetch(
       new Request("http://localhost/api/auth/register", {

@@ -254,4 +254,117 @@ describe("sentinel-auth-flow", () => {
       el.shadowRoot.querySelector(".mfa-step").classList.contains("active")
     ).toBe(false);
   });
+
+  describe("an email that was never confirmed", () => {
+    const notVerified = () =>
+      Object.assign(new Error("We sent a new code to your email."), {
+        code: "EMAIL_NOT_VERIFIED",
+      });
+    const complete = {
+      accessToken: "jwt",
+      refreshToken: "rt",
+      mfaRequired: false,
+      userId: "u1",
+    };
+
+    async function signInUnverified(overrides: Partial<SentinelAuth>) {
+      const sdk = createMockSdk({
+        verifyEmail: vi.fn().mockResolvedValue({ message: "verified" }),
+        ...overrides,
+      });
+      const el = document.createElement("sentinel-auth-flow") as any;
+      document.body.appendChild(el);
+      el.setSdk(sdk);
+      const done = vi.fn();
+      el.addEventListener("sentinel-auth-complete", done);
+      submitLogin(el, "me@example.com", "MyPassword123");
+      await tick();
+      const verify: ShadowRoot = el.shadowRoot.querySelector(
+        "sentinel-auth-verify-email"
+      ).shadowRoot;
+      const active = () =>
+        el.shadowRoot.querySelector(".step.active").className;
+      return { sdk, el, done, verify, active };
+    }
+
+    /** submitOtp() looks for the code boxes in the element's shadow root. */
+    const typeCode = (verify: ShadowRoot, code: string) =>
+      submitOtp({ shadowRoot: verify }, code);
+
+    it("asks for the code, then signs in with the same password", async () => {
+      const login = vi
+        .fn()
+        .mockRejectedValueOnce(notVerified())
+        .mockResolvedValueOnce(complete);
+      const { sdk, done, verify, active } = await signInUnverified({ login });
+
+      expect(active()).toContain("verify-step");
+      expect(verify.querySelector(".verify-heading")!.textContent).toBe(
+        "Confirm me@example.com to finish signing in."
+      );
+      expect(verify.querySelector(".status")!.textContent).toBe(
+        "We sent a new code to your email."
+      );
+      expect(verify.querySelector(".password-note")!.textContent).toContain(
+        "will be your password"
+      );
+
+      typeCode(verify, "123456");
+      await tick();
+      await tick();
+      expect(sdk.verifyEmail).toHaveBeenCalledWith(
+        "me@example.com",
+        "123456",
+        "MyPassword123"
+      );
+      expect(login).toHaveBeenCalledTimes(2);
+      expect(login).toHaveBeenLastCalledWith("me@example.com", "MyPassword123");
+      expect(done).toHaveBeenCalledTimes(1);
+      expect(done.mock.calls[0][0].detail).toEqual(complete);
+    });
+
+    it("goes on to the second factor when the sign-in needs one", async () => {
+      const login = vi
+        .fn()
+        .mockRejectedValueOnce(notVerified())
+        .mockResolvedValueOnce({
+          mfaRequired: true,
+          mfaMethod: "email",
+          sessionChallenge: "challenge",
+          userId: "u1",
+        });
+      const { done, verify, active } = await signInUnverified({ login });
+      typeCode(verify, "123456");
+      await tick();
+      await tick();
+
+      expect(active()).toContain("mfa-step");
+      expect(done).not.toHaveBeenCalled();
+    });
+
+    it("stays on the step after a wrong code", async () => {
+      const { verify, active, sdk } = await signInUnverified({
+        login: vi.fn().mockRejectedValue(notVerified()),
+        verifyEmail: vi.fn().mockRejectedValue(new Error("Invalid code")),
+      });
+      typeCode(verify, "000000");
+      await tick();
+
+      expect(active()).toContain("verify-step");
+      expect(
+        verify
+          .querySelector("sentinel-auth-otp")!
+          .shadowRoot!.querySelector(".error-message")!.textContent
+      ).toBe("Invalid code");
+      expect(sdk.login).toHaveBeenCalledTimes(1);
+    });
+
+    it("reset() goes back to the sign-in form", async () => {
+      const { el, active } = await signInUnverified({
+        login: vi.fn().mockRejectedValue(notVerified()),
+      });
+      el.reset();
+      expect(active()).toContain("login-step");
+    });
+  });
 });

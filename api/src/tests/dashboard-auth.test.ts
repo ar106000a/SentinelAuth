@@ -321,7 +321,7 @@ describe("dashboard login does not reveal accounts", () => {
     expect(verify).toHaveBeenCalledTimes(1);
   });
 
-  it("only says 'not verified' after a correct password", async () => {
+  it("asks an unverified account for its code, whatever the password", async () => {
     await app.fetch(
       new Request("http://localhost/tenants/register", {
         method: "POST",
@@ -334,10 +334,14 @@ describe("dashboard login does not reveal accounts", () => {
       })
     );
 
-    expect((await login(UNVERIFIED_EMAIL, "Wrong!Password123")).status).toBe(
-      401
-    );
-    expect((await login(UNVERIFIED_EMAIL, TENANT_PASSWORD)).status).toBe(403);
+    for (const password of ["Another!Password123", TENANT_PASSWORD]) {
+      const res = await login(UNVERIFIED_EMAIL, password);
+      expect(res.status).toBe(403);
+      expect(await res.json()).toMatchObject({
+        error: { code: "EMAIL_NOT_VERIFIED" },
+      });
+      expect(res.headers.get("set-cookie")).toBeNull();
+    }
   });
 });
 

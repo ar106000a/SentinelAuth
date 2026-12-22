@@ -35,8 +35,12 @@ export function useSentinelAuth() {
   );
 
   const verifyEmail = useCallback(
-    (email: string, otp: string): Promise<UserVerifyEmailResponse> =>
-      sdk.verifyEmail(email, otp),
+    (
+      email: string,
+      otp: string,
+      password?: string
+    ): Promise<UserVerifyEmailResponse> =>
+      sdk.verifyEmail(email, otp, password),
     [sdk]
   );
 

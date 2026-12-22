@@ -1,11 +1,7 @@
 import { and, count, eq, gte } from "drizzle-orm";
 import { adminDb } from "../db";
 import { tenants } from "../db/schema";
-import {
-  AuthenticationError,
-  ForbiddenError,
-  NotFoundError,
-} from "../utils/error";
+import { AuthenticationError, NotFoundError } from "../utils/error";
 import { withTenant } from "../db/with-tenant";
 import { PoolClient } from "pg";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
@@ -26,6 +22,8 @@ import {
 } from "./risk.service";
 import { sendOtpEmail } from "./email.service";
 import { recordActiveUser, sendCounted } from "./metering.service";
+import { emailNotVerified } from "./signup-code.service";
+import { resendSignupCode } from "./user.service";
 import {
   clearVelocityFlag,
   isVelocityAnomalyFlagged,
@@ -104,7 +102,7 @@ export async function loginUser(input: LoginInput): Promise<LoginOutput> {
     throw new NotFoundError("Tenant");
   }
 
-  await withTenant(tenantId, async (client: PoolClient) => {
+  const unverified = await withTenant(tenantId, async (client: PoolClient) => {
     const tenantDb = drizzle(client, { schema });
 
     const [user] = await tenantDb
@@ -126,6 +124,17 @@ export async function loginUser(input: LoginInput): Promise<LoginOutput> {
       });
       throw new AuthenticationError("Invalid Email or password.");
     }
+    // Nobody owns the account until its email is confirmed, so any password
+    // leads to the code; the one entered with the code is kept.
+    if (!user.isVerified) {
+      await logFailedLogin(tenantId, user.id, {
+        ipAddress: ipAddress ?? null,
+        userAgent: userAgent ?? null,
+        fingerprint: fingerprint ?? null,
+        reason: "email_not_verified",
+      });
+      return user;
+    }
     // Accounts created through Google have no password: same work and the
     // same answer as a wrong one.
     const passwordValid = user.passwordHash
@@ -140,19 +149,6 @@ export async function loginUser(input: LoginInput): Promise<LoginOutput> {
       });
       throw new AuthenticationError("Invalid email or password.");
     }
-    // Only after the password, so this can't reveal unverified accounts.
-    if (!user.isVerified) {
-      await logFailedLogin(tenantId, user.id, {
-        ipAddress: ipAddress ?? null,
-        userAgent: userAgent ?? null,
-        fingerprint: fingerprint ?? null,
-        reason: "email_not_verified",
-      });
-      throw new ForbiddenError(
-        "Email not verified. Check your inbox for a verification code."
-      );
-    }
-
     output = await completeLogin({
       client,
       tenantDb,
@@ -165,8 +161,12 @@ export async function loginUser(input: LoginInput): Promise<LoginOutput> {
       traceId,
       authMethod: "password",
     });
+    return null;
   });
 
+  if (unverified) {
+    throw emailNotVerified(await resendSignupCode(unverified, password));
+  }
   return output!;
 }
 
