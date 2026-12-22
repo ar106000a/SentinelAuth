@@ -75,6 +75,19 @@ deployment) are listed by release date.
 
 ### Security
 
+- **A new browser after several wrong passwords always needs a code.** With 4 or
+  more wrong passwords on an account in the last hour, a sign-in from a browser
+  that account has not used before is asked for a code, whatever its risk score,
+  the app's risk threshold, or whether the AI engine is up. Before, an account in
+  regular use scored about 0.54 at its usual hour and place, under the default
+  0.70. A browser that sends no fingerprint counts as new. Someone who mistypes on
+  a browser they already use is still judged by the score alone. The audit log and
+  overview give the reason: "New or unrecognized browser after several wrong
+  passwords".
+- **Trying again no longer skips the code.** A browser was remembered as soon as
+  the password was right, so a second try without entering the code looked like a
+  known browser and could go straight in. It is now remembered only once the
+  sign-in is complete.
 - **One computer can no longer stop everyone signing in to an app.** The limit
   for a whole app was the same as for one address (40 at once, then 2 a
   second), and session refreshes used it up too. Now:

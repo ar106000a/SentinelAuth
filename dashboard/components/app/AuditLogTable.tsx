@@ -504,6 +504,8 @@ function EntryDetails({ entry }: { entry: AuditLogEntry }) {
     "fingerprint",
     "geo_lat",
     "geo_lng",
+    // Links a code to its sign-in; means nothing to a reader.
+    "challenge_id",
   ]);
   const extra = Object.keys(f).filter((k) => !shown.has(k));
   const rows: [string, string][] = [
