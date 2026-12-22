@@ -603,7 +603,14 @@ Requests flow through middleware in the following order:
 #### `GET /dashboard/me`
 
 - **Middleware**: `dashboardAuth`
-- **Response**: `{ tenantId, tenantName, settings: { riskThreshold, failOpen } }`
+- **Response**: `{ tenantId, tenantName, settings: { riskThreshold, failOpen }, plan: { id, phase, foundingOffer } }`
+
+#### `PUT /dashboard/me`
+
+- **Middleware**: `dashboardAuth`
+- **Body**: `{ name: string (2 to 100 characters) }`
+- **Flow**: Renames the app and logs `settings_updated` with the old and new name.
+- **Response**: `{ tenantId, tenantName }`
 
 #### `GET /dashboard/settings` & `PUT /dashboard/settings`
 

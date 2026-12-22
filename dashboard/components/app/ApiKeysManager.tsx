@@ -2,7 +2,13 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { AlertTriangle, Globe, KeyRound, ShieldCheck } from "lucide-react";
+import {
+  AlertTriangle,
+  FileCode2,
+  Globe,
+  KeyRound,
+  ShieldCheck,
+} from "lucide-react";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
@@ -16,6 +22,7 @@ import {
   rotateSigningKey,
   type TenantKeys,
 } from "@/lib/api";
+import { Snippet } from "@/components/marketing/Snippet";
 import { useToast } from "@/lib/toast";
 
 type Action = "secret" | "publishable" | "signing";
@@ -46,6 +53,15 @@ const CONFIRM: Record<
     danger: true,
   },
 };
+
+/** The quickstart's .env.local with this app's values. */
+function envFile({ jwksUrl, publishableKey }: TenantKeys) {
+  return [
+    `NEXT_PUBLIC_SENTINEL_API_URL=${jwksUrl.split("/tenants/")[0]}`,
+    `NEXT_PUBLIC_SENTINEL_PUBLISHABLE_KEY=${publishableKey}`,
+    `SENTINEL_JWKS_URL=${jwksUrl}`,
+  ].join("\n");
+}
 
 function formatTime(value: string) {
   return new Date(value).toLocaleString(undefined, {
@@ -199,6 +215,29 @@ export function ApiKeysManager() {
       <div className="space-y-4">
         <LegacyBanner keys={keys} loadedAt={loadedAt} />
 
+        <Card className="p-6">
+          <KeyHeading
+            icon={<FileCode2 />}
+            title="Values for your app"
+            body={
+              <>
+                Everything the{" "}
+                <Link
+                  href="/quickstart"
+                  className="text-[var(--color-text-primary)] underline underline-offset-2"
+                >
+                  quickstart
+                </Link>{" "}
+                needs, filled in for this app. Copy it into your project; none
+                of it is secret.
+              </>
+            }
+          />
+          <div className="[&>*]:mb-0">
+            <Snippet file=".env.local" code={envFile(keys)} />
+          </div>
+        </Card>
+
         <Card className="space-y-4 p-6">
           <KeyHeading
             icon={<Globe />}
@@ -259,7 +298,9 @@ export function ApiKeysManager() {
                 Your backend verifies access tokens with this public key (RS256,
                 issuer <code className="text-data">sentinelauth</code>
                 ). Point your JWT library at the JWKS URL and it picks up a
-                rotated key by itself. Both are public; share them freely.
+                rotated key by itself. Your tenant ID is the part after{" "}
+                <code className="text-data">/tenants/</code>. All of this is
+                public.
               </>
             }
           />

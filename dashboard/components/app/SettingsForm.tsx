@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import {
   CheckCircle2,
   XCircle,
@@ -10,7 +11,7 @@ import {
 } from "lucide-react";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Card } from "@/components/ui/Card";
-import { Button } from "@/components/ui/Button";
+import { Button, buttonVariants } from "@/components/ui/Button";
 import { Switch } from "@/components/ui/Switch";
 import { Input } from "@/components/ui/Input";
 import { Dialog } from "@/components/ui/Dialog";
@@ -29,19 +30,23 @@ import {
   type DomainState,
   type DomainStatus,
   type OriginWarning,
+  type PlanSummary,
   type TenantSettingsDetail,
   type TokenTransportChoice,
 } from "@/lib/api";
+import { PlanBadge } from "@/components/app/PlanBadge";
 import { useToast } from "@/lib/toast";
 
 export interface SettingsFormProps {
   initialRiskThreshold: number;
   initialFailOpen: boolean;
+  plan: PlanSummary;
 }
 
 export function SettingsForm({
   initialRiskThreshold,
   initialFailOpen,
+  plan,
 }: SettingsFormProps) {
   const { toast } = useToast();
   const [riskThreshold, setRiskThreshold] = useState(initialRiskThreshold);
@@ -135,6 +140,23 @@ export function SettingsForm({
   useEffect(() => {
     void loadAll();
   }, [loadAll]);
+
+  // The browser looked for #custom-domain before the form was there.
+  useEffect(() => {
+    if (loadState === "ready" && window.location.hash === "#custom-domain") {
+      document.getElementById("custom-domain")?.scrollIntoView();
+    }
+  }, [loadState]);
+
+  const proBadge =
+    plan.id !== "free" ? null : (
+      <PlanBadge>
+        {plan.phase === "live" ? "Pro" : "Pro, free in the beta"}
+      </PlanBadge>
+    );
+  // The API refuses these on Free, except for apps that already use them.
+  const domainNeedsPro =
+    plan.id === "free" && plan.phase === "live" && !customDomainState;
 
   const originsChanged =
     JSON.stringify(allowedOrigins) !== JSON.stringify(savedOrigins);
@@ -376,8 +398,9 @@ export function SettingsForm({
               className="mt-1"
             />
             <div>
-              <p className="text-body font-medium text-[var(--color-text-primary)]">
+              <p className="text-body flex flex-wrap items-center gap-2 font-medium text-[var(--color-text-primary)]">
                 Cookie (HttpOnly on custom domain)
+                {proBadge}
               </p>
               <p className="text-caption text-[var(--color-text-secondary)]">
                 {cookieAllowedByDomain
@@ -389,15 +412,34 @@ export function SettingsForm({
         </div>
 
         {/* Custom domain section */}
-        <div className="space-y-3 border-t border-[var(--color-border-subtle)] pt-4">
-          <div className="flex items-center justify-between">
-            <p className="text-body font-medium text-[var(--color-text-primary)]">
+        <div
+          id="custom-domain"
+          className="scroll-mt-24 space-y-3 border-t border-[var(--color-border-subtle)] pt-4"
+        >
+          <div className="flex items-center justify-between gap-3">
+            <p className="text-body flex flex-wrap items-center gap-2 font-medium text-[var(--color-text-primary)]">
               Custom domain
+              {proBadge}
             </p>
             <DomainStatusBadge status={domainStatus} />
           </div>
+          <p className="text-caption">
+            Run sign-in on your own address, such as auth.yourapp.com. It also
+            unlocks cookie sessions.
+          </p>
 
-          <div className="flex flex-wrap items-end gap-2">
+          {domainNeedsPro && (
+            <Link
+              href="/app/usage"
+              className={buttonVariants({ variant: "secondary" })}
+            >
+              Upgrade to Pro to add a domain
+            </Link>
+          )}
+          <div
+            className="flex flex-wrap items-end gap-2"
+            hidden={domainNeedsPro}
+          >
             <div className="min-w-0 basis-full sm:flex-1 sm:basis-0">
               <Input
                 label="Hostname"

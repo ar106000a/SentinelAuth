@@ -10,8 +10,10 @@ import { successResponse } from "../utils/response";
 import { dashboardAuth } from "../middleware/dashboard-auth";
 import {
   getTenantSettings,
+  renameTenant,
   updateTenantSettings,
 } from "../services/tenant-settings.service";
+import { updateTenantSchema } from "../validators/tenant.validator";
 import { updateSettingsSchema } from "../validators/settings.validator";
 import { googleSignInUpdateSchema } from "../validators/oauth.validator";
 import {
@@ -52,6 +54,7 @@ import {
 } from "../services/paddle.service";
 import {
   getBillingOverview,
+  getPlanSummary,
   setExtraEmailsCap,
 } from "../services/billing.service";
 import { EXTRA_EMAILS } from "../config/plans";
@@ -146,18 +149,31 @@ dashboard.post("/logout", async (c) => {
   return successResponse(c, { message: "Logged out successfully" }, 200);
 });
 dashboard.get("/me", dashboardAuth, async (c) => {
-  // console.log("tenantSettings from context:", c.get("tenantSettings"));
-  // console.log("tenantId from context:", c.get("tenantId"));
-  // console.log("tenantName from context:", c.get("tenantName"));
   return successResponse(
     c,
     {
       tenantId: c.get("tenantId"),
       tenantName: c.get("tenantName"),
       settings: c.get("tenantSettings"),
+      plan: await getPlanSummary(c.get("tenantId")),
     },
     200
   );
+});
+
+dashboard.put("/me", dashboardAuth, async (c) => {
+  const body = await c.req.json().catch(() => {
+    throw new ValidationError("Request body must be a valid JSON");
+  });
+  const parsed = updateTenantSchema.safeParse(body);
+  if (!parsed.success) {
+    throw new ValidationError(
+      parsed.error.issues.map((i) => i.message).join(", ")
+    );
+  }
+  const tenantId = c.get("tenantId");
+  await renameTenant(tenantId, parsed.data.name);
+  return successResponse(c, { tenantId, tenantName: parsed.data.name }, 200);
 });
 
 dashboard.get("/settings", dashboardAuth, async (c) => {

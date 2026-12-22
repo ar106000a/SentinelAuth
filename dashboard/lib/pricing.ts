@@ -22,6 +22,10 @@ export const PRICING = {
 export const FOUNDING_USD_PER_MONTH =
   PRICING.PRO_USD_PER_MONTH * (1 - PRICING.FOUNDING_DISCOUNT_PERCENT / 100);
 
+/** How many times Free's limits Pro has. */
+export const PRO_TIMES_FREE =
+  PRICING.PRO_MONTHLY_USERS / PRICING.FREE_MONTHLY_USERS;
+
 /** 25 → "$25", 12.5 → "$12.50". */
 export const usd = (amount: number): string =>
   `$${Number.isInteger(amount) ? amount.toLocaleString("en-US") : amount.toFixed(2)}`;

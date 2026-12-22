@@ -2,6 +2,8 @@
 
 import { useEffect, useRef } from "react";
 import { Menu, X } from "lucide-react";
+import type { PlanSummary } from "@/lib/api";
+import { PlanCard } from "./PlanCard";
 import { MainNav, Wordmark } from "./Sidebar";
 
 const iconButton =
@@ -12,7 +14,7 @@ const iconButton =
  * <dialog> keeps focus inside, closes on Escape and returns focus to the
  * button.
  */
-export function MobileNav() {
+export function MobileNav({ plan }: { plan: PlanSummary }) {
   const ref = useRef<HTMLDialogElement>(null);
   const close = () => ref.current?.close();
 
@@ -55,6 +57,7 @@ export function MobileNav() {
             </button>
           </div>
           <MainNav onNavigate={close} />
+          <PlanCard plan={plan} onNavigate={close} />
         </div>
       </dialog>
     </div>

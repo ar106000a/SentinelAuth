@@ -94,6 +94,34 @@ export async function getTenantSettings(
   };
 }
 
+/** Renames the app. Users who already set up MFA keep the old label. */
+export async function renameTenant(
+  tenantId: string,
+  name: string
+): Promise<void> {
+  await adminDb.transaction(async (tx) => {
+    const [tenant] = await tx
+      .select({ name: tenants.name })
+      .from(tenants)
+      .where(eq(tenants.id, tenantId))
+      .limit(1)
+      .for("update");
+    if (!tenant) throw new NotFoundError("Tenant");
+    if (tenant.name === name) return;
+    await tx
+      .update(tenants)
+      .set({ name, updatedAt: new Date() })
+      .where(eq(tenants.id, tenantId));
+    await tx.insert(riskLogs).values({
+      tenantId,
+      userId: null,
+      eventType: "settings_updated",
+      mfaTriggered: false,
+      features: { appName: { from: tenant.name, to: name } },
+    });
+  });
+}
+
 export async function updateTenantSettings(
   tenantId: string,
   updates: Partial<TenantSettings>
