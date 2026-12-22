@@ -28,6 +28,7 @@ import { sendGoogleLinkedEmail } from "../services/email.service.js";
 import { usageMonth } from "../services/billing.service.js";
 import { getRiskScore } from "../services/risk.service.js";
 import { env } from "../config/env.js";
+import { PLANS } from "../config/plans.js";
 
 vi.mock("../lib/google-oauth.js", async (importOriginal) => {
   const actual =
@@ -346,10 +347,14 @@ describe("after the beta, over the plan's limit", () => {
       .where(eq(tenants.id, tenantId));
     await adminDb
       .insert(tenantUsage)
-      .values({ tenantId, month: usageMonth(), activeUsers: 1000 })
+      .values({
+        tenantId,
+        month: usageMonth(),
+        activeUsers: PLANS.free.activeUsers,
+      })
       .onConflictDoUpdate({
         target: [tenantUsage.tenantId, tenantUsage.month],
-        set: { activeUsers: 1000 },
+        set: { activeUsers: PLANS.free.activeUsers },
       });
     try {
       const { landing: refused } = await signInWithGoogle(profile());

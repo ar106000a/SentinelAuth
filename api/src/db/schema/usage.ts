@@ -20,12 +20,20 @@ export const tenantUsage = pgTable(
     month: text("month").notNull(),
     // Emails sent to the tenant's users (mail to the tenant is not counted).
     emails: integer("emails").notNull().default(0),
+    // Emails over the limit that the tenant agreed to pay for, and how many of
+    // them were already sent to Paddle to charge.
+    extraEmails: integer("extra_emails").notNull().default(0),
+    extraEmailsCharged: integer("extra_emails_charged").notNull().default(0),
+    extraChargeTriedAt: timestamp("extra_charge_tried_at", {
+      withTimezone: true,
+    }),
     // Distinct users who completed a sign-in. Kept as a number so it stays
     // right after a user is deleted.
     activeUsers: integer("active_users").notNull().default(0),
     // Highest limit warning already emailed this month: 0, 80 or 100.
     emailsWarned: integer("emails_warned").notNull().default(0),
     usersWarned: integer("users_warned").notNull().default(0),
+    extraWarned: integer("extra_warned").notNull().default(0),
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.tenantId, t.month] })]

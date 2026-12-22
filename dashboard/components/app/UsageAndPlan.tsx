@@ -15,7 +15,8 @@ import {
 } from "@/lib/api";
 import { LEGAL } from "@/lib/legal";
 import { loadPaddle } from "@/lib/paddle";
-import { FOUNDING_USD_PER_MONTH, PRICING } from "@/lib/pricing";
+import { FOUNDING_USD_PER_MONTH, PRICING, usd } from "@/lib/pricing";
+import { ExtraEmails } from "@/components/app/ExtraEmails";
 import { useToast } from "@/lib/toast";
 
 const n = (value: number) => value.toLocaleString("en-US");
@@ -91,6 +92,11 @@ function StatusNote({ billing }: { billing: BillingOverview }) {
           New sign-ups are paused until {formatDate(billing.usage.resetsAt)}.
           Existing users can still sign in, and their codes keep going out up to{" "}
           {n(billing.limits.emailCeiling)} emails.
+          {billing.extraEmails.available &&
+            billing.usage.activeUsers < billing.limits.activeUsers &&
+            (billing.extraEmails.capUsd === null
+              ? " Turn on extra emails below to reopen sign-ups now."
+              : " Raise your extra emails maximum below to reopen sign-ups now.")}
         </p>
       </Card>
     );
@@ -110,6 +116,12 @@ function StatusNote({ billing }: { billing: BillingOverview }) {
     </Card>
   );
 }
+
+const PLAN_NAMES: Record<BillingOverview["plan"], string> = {
+  free: "Free plan",
+  pro: "Pro plan",
+  custom: "Custom plan",
+};
 
 /** This month's usage against the plan's limits, and upgrading to Pro. */
 export function UsageAndPlan() {
@@ -226,10 +238,12 @@ export function UsageAndPlan() {
       <Card className="space-y-4 p-6">
         <div>
           <h2 className="text-body font-medium text-[var(--color-text-primary)]">
-            {billing.plan === "pro" ? "Pro plan" : "Free plan"}
+            {PLAN_NAMES[billing.plan]}
           </h2>
           <p className="text-caption mt-1">
-            {billing.plan === "pro" ? (
+            {billing.plan === "custom" ? (
+              "These limits were agreed for your app. Write to us to change them."
+            ) : billing.plan === "pro" ? (
               subscription?.endsAt ? (
                 `Cancelled: Pro stays on until ${formatDate(subscription.endsAt)}, then your app moves to Free.`
               ) : subscription?.status === "past_due" ? (
@@ -241,11 +255,11 @@ export function UsageAndPlan() {
               )
             ) : (
               <>
-                Pro raises both limits to {n(PRICING.PRO_MONTHLY_USERS)} and
-                adds a custom auth domain and cookie sessions, for ${price} a
-                month
+                Pro raises the limits to {n(PRICING.PRO_MONTHLY_USERS)} active
+                users and {n(PRICING.PRO_MONTHLY_EMAILS)} emails, and adds a
+                custom auth domain and cookie sessions, for {usd(price)} a month
                 {billing.foundingOffer &&
-                  ` for your first ${PRICING.FOUNDING_MONTHS} months, then $${PRICING.PRO_USD_PER_MONTH}`}
+                  ` for your first ${PRICING.FOUNDING_MONTHS} months, then ${usd(PRICING.PRO_USD_PER_MONTH)}`}
                 .
               </>
             )}
@@ -258,7 +272,7 @@ export function UsageAndPlan() {
           </p>
         )}
         <div className="flex flex-wrap gap-2">
-          {billing.plan === "pro"
+          {billing.plan !== "free"
             ? subscription && (
                 <Button
                   variant="secondary"
@@ -292,6 +306,10 @@ export function UsageAndPlan() {
           </Link>
         </div>
       </Card>
+
+      {billing.phase === "live" && billing.plan === "pro" && subscription && (
+        <ExtraEmails billing={billing} onChange={setBilling} />
+      )}
     </div>
   );
 }

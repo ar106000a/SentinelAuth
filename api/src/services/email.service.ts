@@ -1,7 +1,8 @@
 import { SESv2Client, SendEmailCommand } from "@aws-sdk/client-sesv2";
 import { google } from "googleapis";
 import { env } from "../config/env.js";
-import { EMAIL_CEILING_FACTOR, PLANS } from "../config/plans.js";
+import { EMAIL_CEILING_FACTOR, EXTRA_EMAILS, PLANS } from "../config/plans.js";
+import type { PlanId } from "../db/schema/index.js";
 
 let sesClient: SESv2Client | null = null;
 
@@ -131,39 +132,72 @@ export async function sendLimitWarningEmail(
   to: string,
   input: {
     appName: string;
-    what: string;
+    what: "emails" | "active users" | "extra emails";
     used: number;
     limit: number;
     reached: boolean;
-    canUpgrade: boolean;
+    plan: PlanId;
+    /** The tenant pays for emails over its limit. */
+    extraEmailsOn: boolean;
   }
 ): Promise<void> {
   const n = (v: number) => v.toLocaleString("en-US");
-  const app = escapeHtml(input.appName);
-  const next = input.canUpgrade
-    ? `<a href="${env.DASHBOARD_URL}/app/usage">Upgrade to Pro</a> to raise the limit.`
-    : `<a href="${env.DASHBOARD_URL}/contact">Contact us</a> to raise the limit.`;
-  const body = `
-      <h2>${input.reached ? "Limit reached" : "Close to your limit"}</h2>
-      <p>${app} has used ${n(input.used)} of its ${n(input.limit)} ${input.what} this month.</p>
-      <p>${
-        input.reached
-          ? "New sign-ups are paused until next month."
-          : "At the limit, new sign-ups pause until next month."
-      } Existing users can still sign in.${
-        input.what === "emails"
-          ? ` Their sign-in codes and password resets stop at ${n(input.limit * EMAIL_CEILING_FACTOR)} emails.`
-          : ""
-      }</p>
-      <p>${next}</p>
-    `;
+  const { what, reached } = input;
+  const usagePage = `${env.DASHBOARD_URL}/app/usage`;
+  const contact = `<a href="${env.DASHBOARD_URL}/contact">Contact us</a>`;
+  const price = `$${EXTRA_EMAILS.USD_PER_THOUSAND.toFixed(2)} per 1,000`;
+
+  let subject = reached
+    ? `New sign-ups are paused: ${what} limit reached`
+    : `You've used 80% of this month's ${what}`;
+  let heading = reached ? "Limit reached" : "Close to your limit";
+  let effect = `${
+    reached
+      ? "New sign-ups are paused until next month."
+      : "At the limit, new sign-ups pause until next month."
+  } Existing users can still sign in.`;
+  let next =
+    input.plan === "free"
+      ? `<a href="${usagePage}">Upgrade to Pro</a> to raise the limit.`
+      : `${contact} to raise the limit.`;
+
+  if (what === "emails") {
+    if (input.extraEmailsOn) {
+      subject = reached
+        ? "You've used your plan's emails; extra emails are now charged"
+        : subject;
+      heading = reached ? "Extra emails have started" : heading;
+      effect = `${reached ? "Emails keep going out and" : "After the limit, emails keep going out and"} cost ${price}, up to the monthly maximum you set.`;
+      next = `<a href="${usagePage}">See or change your maximum</a>.`;
+    } else {
+      effect += ` Their sign-in codes and password resets stop at ${n(input.limit * EMAIL_CEILING_FACTOR)} emails.`;
+      if (input.plan === "pro") {
+        next = `<a href="${usagePage}">Turn on extra emails</a> (${price}), or <a href="${env.DASHBOARD_URL}/contact">contact us</a> about higher limits.`;
+      }
+    }
+  } else if (what === "extra emails") {
+    subject = reached
+      ? "New sign-ups are paused: extra emails maximum reached"
+      : "You've used 80% of your extra emails";
+    heading = reached
+      ? "Extra emails maximum reached"
+      : "Close to your extra emails maximum";
+    effect = reached
+      ? "You won't be charged more this month. New sign-ups are paused until next month. Existing users can still sign in, though their emailed codes may stop."
+      : "At the maximum you set, charges stop and new sign-ups pause until next month.";
+    next = `<a href="${usagePage}">Raise your maximum</a> to keep sign-ups open.`;
+  }
+
   await deliver(
     to,
-    input.reached
-      ? `New sign-ups are paused: ${input.what} limit reached`
-      : `You've used 80% of this month's ${input.what}`,
-    body,
-    `limit warning for ${to}: ${input.used}/${input.limit} ${input.what}`
+    subject,
+    `
+      <h2>${heading}</h2>
+      <p>${escapeHtml(input.appName)} has used ${n(input.used)} of its ${n(input.limit)} ${what} this month.</p>
+      <p>${effect}</p>
+      <p>${next}</p>
+    `,
+    `limit warning for ${to}: ${input.used}/${input.limit} ${what}`
   );
 }
 

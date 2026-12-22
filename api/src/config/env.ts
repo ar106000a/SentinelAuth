@@ -146,7 +146,7 @@ const envSchema = z.object({
     .url()
     .default("http://localhost:3001")
     .transform((v) => v.replace(/\/+$/, "")),
-  // Paddle checkout. Set all five or none; without them the dashboard's
+  // Paddle checkout. Set all six or none; without them the dashboard's
   // upgrade button writes to the operator instead. Sandbox or live is read
   // from the API key.
   PADDLE_API_KEY: optionalText(
@@ -158,6 +158,9 @@ const envSchema = z.object({
   ),
   PADDLE_PRO_PRICE_ID: optionalText(z.string().startsWith("pri_")),
   PADDLE_FOUNDING_DISCOUNT_ID: optionalText(z.string().startsWith("dsc_")),
+  // One-time price for 1,000 extra emails, on its own product so the founding
+  // discount can't apply to it.
+  PADDLE_EXTRA_EMAILS_PRICE_ID: optionalText(z.string().startsWith("pri_")),
 
   // ── Per-tenant token transport ────────────────────────────────────────────
   EDGE_CNAME_TARGET: z.string().optional(),
@@ -288,6 +291,7 @@ const PADDLE_KEYS = [
   "PADDLE_CLIENT_TOKEN",
   "PADDLE_PRO_PRICE_ID",
   "PADDLE_FOUNDING_DISCOUNT_ID",
+  "PADDLE_EXTRA_EMAILS_PRICE_ID",
 ];
 const missingPaddle = PADDLE_KEYS.filter((k) => !data[k]);
 if (missingPaddle.length > 0 && missingPaddle.length < PADDLE_KEYS.length) {
@@ -354,6 +358,7 @@ export const env = data as {
   PADDLE_CLIENT_TOKEN?: string;
   PADDLE_PRO_PRICE_ID?: string;
   PADDLE_FOUNDING_DISCOUNT_ID?: string;
+  PADDLE_EXTRA_EMAILS_PRICE_ID?: string;
   // Per-tenant token transport
   EDGE_CNAME_TARGET?: string;
   EDGE_SHARED_SECRET?: string;

@@ -9,7 +9,7 @@ deployment) are listed by release date.
 ### Added
 
 - **Pricing page** at `/pricing` on the dashboard site: free during the
-  beta, with the planned Free, Pro ($20 a month) and Self-hosted plans and
+  beta, with the planned Free, Pro ($25 a month), Custom and Self-hosted plans and
   the founding offer (first 50 apps, 50% off Pro for a year). The page
   follows the beta switch below.
 - **Plans, usage limits and payments, off until `BETA_ENDS_AT` is set.**
@@ -22,6 +22,11 @@ deployment) are listed by release date.
     (`EMAIL_LIMIT_REACHED`). Tenants are emailed at 80% and 100%.
   - New custom domains and cookie sessions then need Pro
     (`PLAN_UPGRADE_REQUIRED`); tenants already using them keep them.
+  - Free includes 5,000 active users and 5,000 emails a month, Pro 50,000 of
+    each. Custom limits are set per tenant with the `plan` script.
+  - Extra emails: a Pro tenant can pay $0.50 per 1,000 emails over its limit, up
+    to a monthly maximum it sets. Off by default, added to the next bill.
+    Migration `0015`.
   - Pro through Paddle checkout (optional), or by hand with the `plan` script.
   - Migration `0014` marks the 50 oldest verified tenants as founding apps.
 - **Refund Policy** at `/refunds`, and matching Terms and Privacy updates.

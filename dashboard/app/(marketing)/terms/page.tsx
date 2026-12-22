@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { LegalPage, type LegalSection } from "@/components/marketing/LegalPage";
 import { LEGAL } from "@/lib/legal";
+import { PRICING, usd } from "@/lib/pricing";
 import { SITE } from "@/lib/site";
 
 export const metadata: Metadata = {
@@ -166,13 +167,37 @@ const sections: LegalSection[] = [
           email limit.
         </p>
         <p>
+          On Pro you can turn on extra emails: you agree to pay{" "}
+          {usd(PRICING.EXTRA_EMAILS_USD_PER_THOUSAND)}, plus any sales tax, for
+          each full 1,000 emails sent over the monthly limit while they are on,
+          up to a monthly maximum you set. They are off unless you turn them on,
+          and you can change the maximum or turn them off at any time in the
+          dashboard; emails already sent are still charged. We count usage by
+          calendar month (UTC) and add the charge to your next Pro bill, or
+          charge it at once if you have cancelled Pro. At your maximum, the
+          limits above apply. All emails your app causes us to send count,
+          including those from automated or abusive sign-ups. We don&apos;t
+          charge for extra users.
+        </p>
+        <p>
           Pro is billed monthly in advance and renews until you cancel, which
           you can do at any time in the dashboard. Payments are handled by
           Paddle, which sells Pro to you as our reseller, takes the payment and
           adds any sales tax. Paddle&apos;s buyer terms, shown at checkout, also
           apply. Refunds are covered by our{" "}
-          <Link href="/refunds">Refund Policy</Link>. If we raise the price of a
-          plan you pay for, we email you at least 30 days before.
+          <Link href="/refunds">Refund Policy</Link>. If we raise a price you
+          pay or lower the limits of a plan you pay for, we email you at least
+          30 days before.
+        </p>
+        <p>
+          If a payment fails, Paddle tries again and asks you to update your
+          card. Pro stays on meanwhile, but extra emails stop. If the payment
+          still doesn&apos;t go through, your app moves to the Free plan.
+        </p>
+        <p>
+          Limits, price and payment on a Custom plan are agreed with you in
+          writing. Where that agreement differs from this section, the agreement
+          applies.
         </p>
       </>
     ),

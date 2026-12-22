@@ -124,19 +124,32 @@ example CloudShell), in the SES region, not with the server's role:
 Do this first in a [sandbox](https://sandbox-vendors.paddle.com) account, then
 again in the live one, which needs Paddle's approval of you and your domain.
 
-1. **Product and price:** Pro, US$20, monthly. The price ID (`pri_…`) is
+1. **Product and price:** Pro, US$25, monthly. The price ID (`pri_…`) is
    `PADDLE_PRO_PRICE_ID`.
 2. **Founding discount:** 50% off, recurring, for 12 billing periods, limited to
    that product, not offered as a code at checkout. Its ID (`dsc_…`) is
    `PADDLE_FOUNDING_DISCOUNT_ID`.
-3. **Default payment link:** `https://DASHBOARD_DOMAIN/pay`.
-4. **Client-side token** (`PADDLE_CLIENT_TOKEN`) and an **API key**
-   (`PADDLE_API_KEY`) that may write transactions and customer portal sessions.
+3. **Extra emails:** a second product with a one-time price of US$0.50 for 1,000
+   emails, quantity 1 to 1000. Keep it a separate product: the founding discount
+   is limited to Pro and must not apply to it. The price ID is
+   `PADDLE_EXTRA_EMAILS_PRICE_ID`.
+4. **Default payment link:** `https://DASHBOARD_DOMAIN/pay`.
+5. **Client-side token** (`PADDLE_CLIENT_TOKEN`) and an **API key**
+   (`PADDLE_API_KEY`) that may write transactions, subscriptions (for extra
+   emails) and customer portal sessions.
    API keys expire (90 days by default, one year at most): note the date.
-5. **Notification destination:** `https://API_DOMAIN/webhooks/paddle`, all
+6. **Notification destination:** `https://API_DOMAIN/webhooks/paddle`, all
    `subscription.*` events. Its secret is `PADDLE_WEBHOOK_SECRET`.
 
-Prices live in Paddle and in `dashboard/lib/pricing.ts`; change both.
+Prices live in Paddle and in `dashboard/lib/pricing.ts` (extra emails also in
+`api/src/config/plans.ts`); change them together.
+
+Extra emails of a finished month are added to the subscription's next bill in
+the last day before it renews, because Paddle drops waiting charges when a
+subscription is cancelled. After a cancellation they are charged at once. In the
+API log, `extra_emails_charge_refused` is tried again an hour later;
+`extra_emails_charge_unknown` means Paddle's answer was lost. Look the
+subscription up in Paddle and add the charge by hand if it is missing.
 
 ## Ending the beta
 
@@ -155,7 +168,8 @@ Until `BETA_ENDS_AT` is set, usage is counted but nothing is limited or sold.
 Moving the date later emails tenants again. Emptying it puts everything back to
 the free beta. Tenants that sign up after the end start with limits on.
 
-**Plans by hand** (`pro`, `free`, `founding-on`, `founding-off` or `show`):
+**Plans by hand** (`pro`, `free`, `founding-on`, `founding-off` or `show`; for a
+Custom plan `custom <email> <users> <emails>` with the agreed monthly limits):
 
 ```bash
 docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env exec api node dist/scripts/plan.js show admin@example.com

@@ -84,6 +84,7 @@ beforeEach(() => {
     PADDLE_CLIENT_TOKEN: "test_token",
     PADDLE_PRO_PRICE_ID: PRICE,
     PADDLE_FOUNDING_DISCOUNT_ID: "dsc_founding",
+    PADDLE_EXTRA_EMAILS_PRICE_ID: "pri_extra",
   });
   fetchMock.mockReset();
   vi.stubGlobal("fetch", fetchMock);
@@ -98,6 +99,7 @@ afterEach(() => {
     "PADDLE_CLIENT_TOKEN",
     "PADDLE_PRO_PRICE_ID",
     "PADDLE_FOUNDING_DISCOUNT_ID",
+    "PADDLE_EXTRA_EMAILS_PRICE_ID",
   ] as const) {
     delete env[k];
   }
@@ -200,6 +202,24 @@ describe("subscription events", () => {
     expect((await row(id)).plan).toBe("pro");
   });
 
+  it("never replace a Custom plan", async () => {
+    const id = await makeTenant({ plan: "custom", planSource: "manual" });
+    await deliver(subscription(id, 0));
+    await deliver(subscription(id, 10, { status: "canceled" }));
+    expect(await row(id)).toMatchObject({
+      plan: "custom",
+      planSource: "manual",
+    });
+  });
+
+  it("turn extra emails off when the subscription ends", async () => {
+    const id = await makeTenant({ extraEmailsCapUsd: 25 });
+    await deliver(subscription(id, 0));
+    expect((await row(id)).extraEmailsCapUsd).toBe(25);
+    await deliver(subscription(id, 10, { status: "canceled" }));
+    expect((await row(id)).extraEmailsCapUsd).toBeNull();
+  });
+
   it("ignore other products and unknown tenants", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const id = await makeTenant();
@@ -282,4 +302,9 @@ it("needs a dashboard session for billing", async () => {
     method: "POST",
   });
   expect(res.status).toBe(401);
+  const extra = await app.request("/dashboard/billing/extra-emails", {
+    method: "PUT",
+    body: JSON.stringify({ capUsd: 5 }),
+  });
+  expect(extra.status).toBe(401);
 });

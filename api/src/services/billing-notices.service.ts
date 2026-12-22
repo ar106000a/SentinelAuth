@@ -5,7 +5,9 @@
  * Every 15 minutes it:
  *   - tells each verified tenant when its limits start: BETA_ENDS_AT, but at
  *     least NOTICE_DAYS after the email. Sent again if the date moves later;
- *   - warns tenants at 80% and 100% of a limit, once each per month;
+ *   - warns tenants at 80% and 100% of a limit, and of the amount they agreed
+ *     to pay for extra emails, once each per month;
+ *   - sends finished months' extra emails to Paddle to charge;
  *   - purges last months' lists of counted users.
  * A row is claimed before its email is sent, so several API processes never
  * send the same one twice; a failed send gives the claim back for next time.
@@ -14,9 +16,10 @@ import { and, eq, isNull, lt, or, sql } from "drizzle-orm";
 import { adminDb } from "../db";
 import { tenants, tenantUsage, usageActiveUsers } from "../db/schema";
 import { env } from "../config/env";
-import { NOTICE_DAYS, PLANS } from "../config/plans";
-import { isEnforced, usageMonth } from "./billing.service";
+import { NOTICE_DAYS } from "../config/plans";
+import { toLimits, usageMonth, type PlanLimits } from "./billing.service";
 import { sendBetaEndEmail, sendLimitWarningEmail } from "./email.service";
+import { chargeExtraEmails } from "./extra-emails.service";
 
 const DAY = 24 * 60 * 60 * 1000;
 export const NOTICE_INTERVAL_MS = 15 * 60 * 1000;
@@ -69,30 +72,42 @@ export async function sendBetaEndNotices(now = new Date()): Promise<number> {
 }
 
 const METERS = [
-  { used: "emails", warned: "emailsWarned", label: "emails" },
-  { used: "activeUsers", warned: "usersWarned", label: "active users" },
+  {
+    used: "emails",
+    warned: "emailsWarned",
+    label: "emails",
+    limit: (l: PlanLimits) => l.emails,
+  },
+  {
+    used: "activeUsers",
+    warned: "usersWarned",
+    label: "active users",
+    limit: (l: PlanLimits) => l.activeUsers,
+  },
+  {
+    used: "extraEmails",
+    warned: "extraWarned",
+    label: "extra emails",
+    limit: (l: PlanLimits) => l.extraEmailsAllowed,
+  },
 ] as const;
 
 export async function sendLimitWarnings(): Promise<number> {
   if (!env.BETA_ENDS_AT) return 0;
   const month = usageMonth();
   const rows = await adminDb
-    .select({
-      usage: tenantUsage,
-      plan: tenants.plan,
-      limitsStartAt: tenants.limitsStartAt,
-      name: tenants.name,
-      adminEmail: tenants.adminEmail,
-    })
+    .select({ usage: tenantUsage, tenant: tenants })
     .from(tenantUsage)
     .innerJoin(tenants, eq(tenants.id, tenantUsage.tenantId))
     .where(eq(tenantUsage.month, month));
 
   let sent = 0;
   for (const row of rows) {
-    if (!isEnforced(row)) continue;
+    const limits = toLimits(row.tenant);
+    if (!limits.enforced) continue;
     for (const meter of METERS) {
-      const limit = PLANS[row.plan][meter.used];
+      const limit = meter.limit(limits);
+      if (limit === 0) continue; // extra emails are off
       const used = row.usage[meter.used];
       const level = used >= limit ? 100 : used >= limit * 0.8 ? 80 : 0;
       const previous = row.usage[meter.warned];
@@ -109,13 +124,14 @@ export async function sendLimitWarnings(): Promise<number> {
         .returning({ id: tenantUsage.tenantId });
       if (!claimed) continue;
       try {
-        await sendLimitWarningEmail(row.adminEmail, {
-          appName: row.name,
+        await sendLimitWarningEmail(row.tenant.adminEmail, {
+          appName: row.tenant.name,
           what: meter.label,
           used,
           limit,
           reached: level === 100,
-          canUpgrade: row.plan === "free",
+          plan: limits.plan,
+          extraEmailsOn: limits.extraEmailsAllowed > 0,
         });
         sent++;
       } catch (err) {
@@ -155,6 +171,7 @@ async function runBillingNotices(): Promise<void> {
   try {
     await sendBetaEndNotices();
     await sendLimitWarnings();
+    await chargeExtraEmails();
     await purgeCountedUsers();
   } catch (err) {
     console.error("[billing-notices] run failed:", err);

@@ -11,7 +11,7 @@ import {
   it,
   vi,
 } from "vitest";
-import { eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 
 const mail = vi.hoisted(() => ({
   sendOtpEmail: vi.fn(),
@@ -22,9 +22,10 @@ const mail = vi.hoisted(() => ({
 vi.mock("../services/email.service.js", () => mail);
 
 import { env } from "../config/env.js";
-import { FOUNDING_APPS, PLANS } from "../config/plans.js";
+import { EXTRA_EMAILS, FOUNDING_APPS, PLANS } from "../config/plans.js";
 import { adminDb } from "../db/index.js";
 import {
+  riskLogs,
   tenants,
   tenantUsage,
   usageActiveUsers,
@@ -34,6 +35,7 @@ import {
   getBillingOverview,
   getUsage,
   isEnforced,
+  setExtraEmailsCap,
   startTenantPlan,
   usageMonth,
 } from "../services/billing.service.js";
@@ -46,6 +48,7 @@ import {
   recordActiveUser,
   sendCounted,
 } from "../services/metering.service.js";
+import { chargeExtraEmails } from "../services/extra-emails.service.js";
 import { setCustomDomain } from "../services/domain.service.js";
 import { updateTenantSettings } from "../services/tenant-settings.service.js";
 import { gdprDeleteUser } from "../services/user-management.service.js";
@@ -74,7 +77,7 @@ const limited = (values: Partial<typeof tenants.$inferInsert> = {}) =>
 
 async function setUsage(
   tenantId: string,
-  values: { emails?: number; activeUsers?: number }
+  values: Partial<typeof tenantUsage.$inferInsert>
 ) {
   await adminDb
     .insert(tenantUsage)
@@ -410,6 +413,282 @@ describe("emails to app owners", () => {
   });
 });
 
+describe("the Custom plan", () => {
+  it("uses the limits agreed with the app", async () => {
+    const id = await limited({
+      plan: "custom",
+      planSource: "manual",
+      customActiveUsers: 200_000,
+      customEmails: 300_000,
+    });
+    await setUsage(id, { emails: 299_999, activeUsers: 199_999 });
+    await expect(assertSignupsOpen(id)).resolves.toBeUndefined();
+    await setUsage(id, { emails: 300_000 });
+    await expect(assertSignupsOpen(id)).rejects.toMatchObject({
+      code: "SIGNUPS_PAUSED",
+    });
+    const domain = `auth.${randomUUID()}.com`;
+    expect((await setCustomDomain(id, domain)).domain).toBe(domain);
+  });
+});
+
+describe("extra emails", () => {
+  const LIMIT = PLANS.pro.emails;
+  const fetchMock = vi.fn();
+  const usageRow = async (id: string, month = usageMonth()) =>
+    (
+      await adminDb
+        .select()
+        .from(tenantUsage)
+        .where(and(eq(tenantUsage.tenantId, id), eq(tenantUsage.month, month)))
+    )[0];
+  /** A Pro app with a running subscription. $1 buys 2,000 emails. */
+  const subscriber = (values: Partial<typeof tenants.$inferInsert> = {}) =>
+    limited({
+      plan: "pro",
+      planSource: "paddle",
+      paddleStatus: "active",
+      paddleSubscriptionId: `sub_${randomUUID()}`,
+      planRenewsAt: inDays(0.5),
+      ...values,
+    });
+  const chargesFor = async (id: string) => {
+    const { paddleSubscriptionId } = await tenantRow(id);
+    return fetchMock.mock.calls
+      .filter(([url]) => String(url).includes(paddleSubscriptionId!))
+      .map(([, init]) => JSON.parse(init.body));
+  };
+  const answer = (status: number, body: unknown) =>
+    fetchMock.mockImplementation(
+      async () => new Response(JSON.stringify(body), { status })
+    );
+
+  beforeEach(() => {
+    env.PADDLE_API_KEY = "pdl_sdbx_apikey_test";
+    env.PADDLE_EXTRA_EMAILS_PRICE_ID = "pri_extra";
+    fetchMock.mockReset();
+    answer(201, { data: { id: "sub" } });
+    vi.stubGlobal("fetch", fetchMock);
+  });
+  afterEach(() => {
+    delete env.PADDLE_API_KEY;
+    delete env.PADDLE_EXTRA_EMAILS_PRICE_ID;
+    vi.unstubAllGlobals();
+  });
+
+  it("are off until the app turns them on", async () => {
+    const id = await subscriber();
+    await setUsage(id, { emails: LIMIT });
+    await expect(assertSignupsOpen(id)).rejects.toMatchObject({
+      code: "SIGNUPS_PAUSED",
+    });
+    await sendCounted(id, "existing", async () => {});
+    expect((await usageRow(id)).extraEmails).toBe(0);
+  });
+
+  it("keep sign-ups open and count only emails sent while on", async () => {
+    const id = await subscriber();
+    await setUsage(id, { emails: LIMIT + 300 });
+    await setExtraEmailsCap(id, 1);
+    await expect(assertSignupsOpen(id)).resolves.toBeUndefined();
+    await sendCounted(id, "signup", async () => {});
+    await sendCounted(id, "existing", async () => {});
+    expect(await usageRow(id)).toMatchObject({
+      emails: LIMIT + 302,
+      extraEmails: 2,
+    });
+  });
+
+  it("never pass the agreed amount, even in parallel", async () => {
+    const id = await subscriber({ extraEmailsCapUsd: 1 });
+    await setUsage(id, { emails: LIMIT + 1_998, extraEmails: 1_998 });
+    const results = await Promise.allSettled(
+      Array.from({ length: 6 }, () => sendCounted(id, "signup", async () => {}))
+    );
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(2);
+    expect((await usageRow(id)).extraEmails).toBe(2_000);
+
+    // Existing users keep the free allowance up to twice the limit.
+    await sendCounted(id, "existing", async () => {});
+    expect((await usageRow(id)).extraEmails).toBe(2_000);
+    expect((await getBillingOverview(id)).extraEmails).toMatchObject({
+      capUsd: 1,
+      costUsd: 1,
+    });
+  });
+
+  it("go past twice the limit for existing users while paid for", async () => {
+    const id = await subscriber({ extraEmailsCapUsd: 100 });
+    await setUsage(id, { emails: LIMIT * 2, extraEmails: LIMIT });
+    await sendCounted(id, "existing", async () => {});
+    expect((await usageRow(id)).extraEmails).toBe(LIMIT + 1);
+  });
+
+  it("aren't counted when sending fails", async () => {
+    const id = await subscriber({ extraEmailsCapUsd: 1 });
+    await setUsage(id, { emails: LIMIT });
+    await expect(
+      sendCounted(id, "signup", () => Promise.reject(new Error("smtp")))
+    ).rejects.toThrow("smtp");
+    expect(await usageRow(id)).toMatchObject({ emails: LIMIT, extraEmails: 0 });
+  });
+
+  it("don't raise the active-user limit", async () => {
+    const id = await subscriber({ extraEmailsCapUsd: 100 });
+    await setUsage(id, { activeUsers: PLANS.pro.activeUsers });
+    await expect(assertSignupsOpen(id)).rejects.toMatchObject({
+      code: "SIGNUPS_PAUSED",
+    });
+  });
+
+  it("need a paid-up subscription that isn't ending", async () => {
+    for (const values of [
+      { plan: "free" as const, paddleStatus: null },
+      { planSource: "manual" as const, paddleStatus: null },
+      { paddleStatus: "past_due" },
+      { planEndsAt: inDays(5) },
+    ]) {
+      const id = await subscriber(values);
+      await expect(setExtraEmailsCap(id, 10)).rejects.toMatchObject({
+        code: "EXTRA_EMAILS_UNAVAILABLE",
+      });
+      // Turning them off always works.
+      await expect(setExtraEmailsCap(id, null)).resolves.toBeUndefined();
+      await adminDb
+        .update(tenants)
+        .set({ extraEmailsCapUsd: 10 })
+        .where(eq(tenants.id, id));
+      expect((await tenantRow(id)).extraEmailsCapUsd).toBe(10);
+      await setUsage(id, { emails: LIMIT });
+      await expect(assertSignupsOpen(id)).rejects.toMatchObject({
+        code: "SIGNUPS_PAUSED",
+      });
+    }
+  });
+
+  it("leave an audit record of what was agreed", async () => {
+    const id = await subscriber();
+    await setExtraEmailsCap(id, 25);
+    await setExtraEmailsCap(id, 25);
+    const logs = await adminDb
+      .select()
+      .from(riskLogs)
+      .where(
+        and(
+          eq(riskLogs.tenantId, id),
+          eq(riskLogs.eventType, "extra_emails_changed")
+        )
+      );
+    expect(logs).toHaveLength(1);
+    expect(logs[0].features).toEqual({
+      fromUsdPerMonth: null,
+      toUsdPerMonth: 25,
+      usdPerThousand: 0.5,
+    });
+  });
+
+  const LAST_MONTH = usageMonth(
+    new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 0))
+  );
+  const owe = (id: string, extraEmails: number, month = LAST_MONTH) =>
+    adminDb.insert(tenantUsage).values({
+      tenantId: id,
+      month,
+      emails: LIMIT + extraEmails,
+      extraEmails,
+    });
+
+  it("wait until the last day before the renewal", async () => {
+    // Paddle would drop them if the subscription were cancelled before then.
+    const id = await subscriber({ planRenewsAt: inDays(5) });
+    await owe(id, 2_000);
+    await chargeExtraEmails();
+    expect(await chargesFor(id)).toEqual([]);
+    await chargeExtraEmails(inDays(4.5));
+    expect(await chargesFor(id)).toHaveLength(1);
+  });
+
+  it("go on the next bill once, in full thousands, after the month ends", async () => {
+    const id = await subscriber({ extraEmailsCapUsd: 10 });
+    await owe(id, 3_999);
+    await owe(id, 5_000, usageMonth());
+    await Promise.all([chargeExtraEmails(), chargeExtraEmails()]);
+    await chargeExtraEmails(inDays(0.2));
+    expect(await chargesFor(id)).toEqual([
+      {
+        effective_from: "next_billing_period",
+        items: [{ price_id: "pri_extra", quantity: 3 }],
+      },
+    ]);
+  });
+
+  it("are charged at once when the subscription is ending", async () => {
+    const id = await subscriber({ planEndsAt: inDays(5) });
+    await owe(id, 2_000, usageMonth());
+    await chargeExtraEmails();
+    expect(await chargesFor(id)).toEqual([
+      {
+        effective_from: "immediately",
+        items: [{ price_id: "pri_extra", quantity: 2 }],
+      },
+    ]);
+  });
+
+  it("let a single thousand go when the subscription is ending", async () => {
+    const id = await subscriber({ planEndsAt: inDays(5) });
+    await owe(id, 1_999);
+    await chargeExtraEmails();
+    expect(await chargesFor(id)).toEqual([]);
+  });
+
+  it("wait while a payment is overdue", async () => {
+    const id = await subscriber({ paddleStatus: "past_due" });
+    await owe(id, 2_000);
+    await chargeExtraEmails();
+    expect(await chargesFor(id)).toEqual([]);
+  });
+
+  it("are tried again an hour after a refusal, never after a lost answer", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const refused = await subscriber();
+    await owe(refused, 2_000);
+    answer(400, { error: { code: "subscription_locked_renewal" } });
+    await chargeExtraEmails();
+    await chargeExtraEmails();
+    expect(await chargesFor(refused)).toHaveLength(1);
+    answer(201, { data: { id: "sub" } });
+    await chargeExtraEmails(inDays(0.1));
+    expect(await chargesFor(refused)).toHaveLength(2);
+    expect((await usageRow(refused, LAST_MONTH)).extraEmailsCharged).toBe(
+      2_000
+    );
+
+    const lost = await subscriber();
+    await owe(lost, 2_000);
+    fetchMock.mockRejectedValue(new Error("timeout"));
+    await chargeExtraEmails();
+    await chargeExtraEmails(inDays(0.1));
+    expect(await chargesFor(lost)).toHaveLength(1);
+    error.mockRestore();
+  });
+
+  it("warn when they start and near the agreed amount", async () => {
+    const id = await subscriber({ extraEmailsCapUsd: 1 });
+    await setUsage(id, { emails: LIMIT + 1_600, extraEmails: 1_600 });
+    await sendLimitWarnings();
+    await sendLimitWarnings();
+    const { adminEmail } = await tenantRow(id);
+    expect(
+      mail.sendLimitWarningEmail.mock.calls
+        .filter(([to]) => to === adminEmail)
+        .map(([, i]) => [i.what, i.reached, i.limit, i.extraEmailsOn])
+    ).toEqual([
+      ["emails", true, LIMIT, true],
+      ["extra emails", false, 2_000, true],
+    ]);
+  });
+});
+
 it("enforces the numbers the pricing page publishes", () => {
   const source = fs.readFileSync(
     path.resolve(__dirname, "../../../dashboard/lib/pricing.ts"),
@@ -417,11 +696,14 @@ it("enforces the numbers the pricing page publishes", () => {
   );
   const published = (key: string) =>
     Number(
-      new RegExp(`${key}: ([\\d_]+)`).exec(source)?.[1].replaceAll("_", "")
+      new RegExp(`${key}: ([\\d_.]+)`).exec(source)?.[1].replaceAll("_", "")
     );
   expect(published("FREE_MONTHLY_USERS")).toBe(PLANS.free.activeUsers);
   expect(published("FREE_MONTHLY_EMAILS")).toBe(PLANS.free.emails);
   expect(published("PRO_MONTHLY_USERS")).toBe(PLANS.pro.activeUsers);
   expect(published("PRO_MONTHLY_EMAILS")).toBe(PLANS.pro.emails);
+  expect(published("EXTRA_EMAILS_USD_PER_THOUSAND")).toBe(
+    EXTRA_EMAILS.USD_PER_THOUSAND
+  );
   expect(published("FOUNDING_APPS")).toBe(FOUNDING_APPS);
 });

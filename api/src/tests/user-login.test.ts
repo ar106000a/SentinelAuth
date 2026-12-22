@@ -129,7 +129,10 @@ describe("POST /api/auth/login", () => {
     expect(body.data.mfaRequired).toBe(false);
     expect(body.data.userId).toBeTruthy();
     // Counted once as active this month; the sign-up code was one email.
-    expect(await getUsage(tenantId)).toEqual({ emails: 1, activeUsers: 1 });
+    expect(await getUsage(tenantId)).toMatchObject({
+      emails: 1,
+      activeUsers: 1,
+    });
 
     // JWT has 3 parts separated by dots
     expect(body.data.accessToken!.split(".")).toHaveLength(3);
