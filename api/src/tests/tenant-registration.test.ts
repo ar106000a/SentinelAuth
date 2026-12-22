@@ -60,7 +60,7 @@ describe("POST /tenants/register", () => {
     expect(body.data.message).toContain("verification code");
   });
 
-  it("rejects duplicate email with 409", async () => {
+  it("rejects a verified customer's email with 409", async () => {
     const payload = {
       name: "Duplicate Corp",
       adminEmail: TEST_EMAILS[1],
@@ -76,6 +76,10 @@ describe("POST /tenants/register", () => {
     );
 
     expect(firstResponse.status).toBe(201);
+    await adminDb
+      .update(tenants)
+      .set({ isVerified: true })
+      .where(eq(tenants.adminEmail, payload.adminEmail));
 
     const res = await app.fetch(
       new Request("http://localhost/tenants/register", {

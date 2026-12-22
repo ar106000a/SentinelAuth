@@ -6,6 +6,7 @@ import Link from "next/link";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
+import { VerifyEmailFlow } from "@/components/auth/VerifyEmailFlow";
 import { dashboardLogin, fetchDomainState, ApiError } from "@/lib/api";
 
 // Copy tailored per error code rather than always showing the raw API
@@ -28,9 +29,10 @@ export function LoginForm() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  /** Set when the email must be confirmed first: what the API said about the code. */
+  const [codeMessage, setCodeMessage] = useState<string | null>(null);
 
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault();
+  const signIn = async () => {
     setError(null);
     setSubmitting(true);
     try {
@@ -55,10 +57,59 @@ export function LoginForm() {
       router.push(destination);
       router.refresh();
     } catch (err) {
-      setError(errorMessage(err));
+      if (err instanceof ApiError && err.code === "EMAIL_NOT_VERIFIED") {
+        setCodeMessage(err.message);
+      } else {
+        setError(errorMessage(err));
+      }
       setSubmitting(false);
     }
   };
+
+  const handleSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    void signIn();
+  };
+
+  if (codeMessage) {
+    return (
+      <VerifyEmailFlow
+        email={adminEmail}
+        password={password}
+        message={codeMessage}
+        resend={async () => {
+          try {
+            await dashboardLogin(adminEmail, password);
+          } catch (err) {
+            if (err instanceof ApiError && err.code === "EMAIL_NOT_VERIFIED") {
+              return err.message;
+            }
+            throw err;
+          }
+          // Confirmed meanwhile, for example in another tab.
+          setCodeMessage(null);
+          void signIn();
+          return "";
+        }}
+        doneLabel="Continue to the dashboard"
+        onDone={() => {
+          setCodeMessage(null);
+          void signIn();
+        }}
+      >
+        <div className="text-body space-y-2 text-[var(--color-text-secondary)]">
+          <p>
+            Confirm{" "}
+            <span className="text-[var(--color-text-primary)] break-words">
+              {adminEmail}
+            </span>{" "}
+            to finish signing in.
+          </p>
+          <p>The password you just entered will be your password.</p>
+        </div>
+      </VerifyEmailFlow>
+    );
+  }
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4">

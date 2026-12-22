@@ -215,6 +215,7 @@ All component events set `bubbles: true` and `composed: true`, allowing events t
 - **Events Emitted**:
   - `sentinel-login-success` (`detail: LoginResponse`): Fired on successful login.
   - `sentinel-login-error` (`detail: { message: string }`): Fired on login failure.
+  - `sentinel-email-not-verified` (`detail: { email: string, message: string }`, cancelable): The email was never confirmed and a code was just sent. Call `preventDefault()` to handle it; otherwise the message shows as an error.
   - `sentinel-forgot-password-requested`: Fired when clicking "Forgot password?".
 
 ---
@@ -242,6 +243,7 @@ All component events set `bubbles: true` and `composed: true`, allowing events t
   1. Displays `<sentinel-auth-login>`.
   2. If `LoginResponse` returns `mfaRequired: false`, dispatches `sentinel-auth-complete`.
   3. If `mfaRequired: true`, captures `sessionChallenge`, switches view to MFA step (`<sentinel-auth-otp>`), and completes authentication via `sdk.verifyMfa(sessionChallenge, code)`.
+  4. If the email was never confirmed, shows `<sentinel-auth-verify-email>`, then signs in with the same email and password.
 - **Events Emitted**:
   - `sentinel-auth-complete` (`detail: LoginResponse | MfaVerifyResponse`)
 
@@ -264,10 +266,18 @@ All component events set `bubbles: true` and `composed: true`, allowing events t
 - **Description**: Two-step registration flow orchestrator.
 - **Workflow**:
   1. Displays `<sentinel-auth-register>`.
-  2. On registration success, switches to email verification step (`<sentinel-auth-otp>`).
-  3. Executes `sdk.verifyEmail(pendingEmail, code)`.
+  2. On registration success, shows `<sentinel-auth-verify-email>`.
 - **Events Emitted**:
   - `sentinel-register-complete` (`detail: { email: string, response: UserVerifyEmailResponse }`)
+
+---
+
+### `<sentinel-auth-verify-email>` (`src/components/verify-email.ts`)
+
+- **Tag**: `sentinel-auth-verify-email`
+- **Description**: The "enter the emailed code" step shared by the sign-in and sign-up flows. Internal, not exported.
+- **Workflow**: `start({ sdk, email, password, from, message })` -> `sdk.verifyEmail(email, code, password)`. "Send a new code" calls `sdk.register()` again.
+- **Events Emitted**: `sentinel-email-verified` (not bubbling).
 
 ---
 

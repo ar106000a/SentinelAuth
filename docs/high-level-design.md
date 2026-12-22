@@ -119,7 +119,10 @@ sequenceDiagram
   B->>API: POST /api/auth/login (API key, email, password, fingerprint)
   API->>R: rate limits + credential-stuffing block check
   API->>DB: load user, verify Argon2id hash
-  alt wrong password / unknown / unverified
+  alt email not verified yet
+    API->>DB: new sign-up code, risk_logs: login_failed (with reason)
+    API-->>B: 403 EMAIL_NOT_VERIFIED (code emailed)
+  else wrong password / unknown
     API->>R: record failed attempt (stuffing detector)
     API->>DB: risk_logs: login_failed (with reason)
     API-->>B: 401

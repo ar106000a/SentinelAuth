@@ -545,7 +545,8 @@ Requests flow through middleware in the following order:
 #### `POST /tenants/register`
 
 - **Body**: `{ name: string, adminEmail: string, password: string (min 12) }`
-- **Flow**: Validates body schema -> Checks HIBP database -> Checks if `adminEmail` exists -> Hashes password with Argon2id -> Inserts `tenants` record (`isVerified: false`) -> Generates 6-digit numeric OTP -> Inserts `otp_tokens` record -> Sends verification email via Gmail OAuth2 API.
+- **Existing email**: a verified account answers `409 CONFLICT`. An unverified one gets a new code instead (see [Unverified accounts](#unverified-accounts)).
+- **Flow**: Validates body schema -> Checks if `adminEmail` exists -> Checks HIBP database -> Hashes password with Argon2id -> Inserts `tenants` record (`isVerified: false`) -> Generates 6-digit numeric OTP -> Inserts `otp_tokens` record -> Sends verification email via Gmail OAuth2 API.
 - **Response** (`201 Created`):
   ```json
   {
@@ -559,7 +560,7 @@ Requests flow through middleware in the following order:
 
 #### `POST /tenants/verify-email`
 
-- **Body**: `{ adminEmail: string, otp: string (6 digits) }`
+- **Body**: `{ adminEmail: string, otp: string (6 digits), password?: string, name?: string }`. `password` and `name` become the account's; see [Unverified accounts](#unverified-accounts).
 - **Flow**: Fetches unverified tenant -> Matches SHA-256 hash of OTP against `otp_tokens` -> Marks token `usedAt = NOW()` -> Generates 2048-bit RSA keypair -> Encrypts RSA private key via AES-256-OCB -> Generates 32-byte hex raw API Secret Key and SHA-256 hash -> Updates tenant (`isVerified: true`, `publicKey`, `secretKeyHash`, `privateKeyEncrypted`).
 - **Response** (`200 OK`):
   ```json
@@ -593,6 +594,7 @@ Requests flow through middleware in the following order:
 #### `POST /dashboard/login`
 
 - **Body**: `{ adminEmail: string, password: string }`
+- **Unverified account**: `403 EMAIL_NOT_VERIFIED` with any password, and a new code is emailed; see [Unverified accounts](#unverified-accounts).
 - **Flow**: Authenticates tenant admin credentials -> Generates random 32-byte hex session token -> Inserts SHA-256 hash into `tenant_sessions` (24h TTL) -> Sets HttpOnly, SameSite=Strict cookie `dashboard_session`.
 
 #### `POST /dashboard/logout`
@@ -796,22 +798,32 @@ https:// {
 
 _All routes under `/api/auth` require `tenantContext` middleware (Bearer Secret Key)._
 
+#### Unverified accounts
+
+Anyone can sign up with someone else's email, so an account belongs to nobody until the emailed code is entered. The same rules hold for an app's users (`/api/auth/*`) and for tenants (`/tenants/*`, `/dashboard/login`); see `services/signup-code.service.ts`.
+
+- Signing in with **any** password (`403 EMAIL_NOT_VERIFIED`) or signing up again (`201`) emails a new code and cancels the old one. The message says what happened, for example that the next code is available in a minute.
+- The password sent **with the code** becomes the account's password. Send the one the person just typed. It must pass the sign-up rules (length, HIBP); a refused one doesn't use up the code.
+- An attempt with a different password erases the stored one. If the code then comes without a password (SDK 0.2), the account is verified but has none until "Forgot password".
+- New codes: 1 a minute, 5 an hour, 10 a day per email and tenant. They count as sign-up emails for the plan limits.
+
 #### `POST /api/auth/register`
 
 - **Body**: `{ email: string, password: string (min 8) }`
-- **Flow**: Evaluates password against HIBP -> Checks user duplicate within tenant RLS context -> Hashes password with Argon2id -> Inserts user (`isVerified: false`) -> Generates 6-digit OTP -> Sends verification email.
+- **Existing email**: `409 CONFLICT` if verified, else a new code (see above).
+- **Flow**: Checks user duplicate within tenant RLS context -> Evaluates password against HIBP -> Hashes password with Argon2id -> Inserts user (`isVerified: false`) -> Generates 6-digit OTP -> Sends verification email.
 
 #### `POST /api/auth/verify-email`
 
-- **Body**: `{ email: string, otp: string (6 digits) }`
-- **Flow**: Validates OTP token hash in `otp_tokens` -> Updates `users.isVerified = true` -> Marks token `usedAt = NOW()`.
+- **Body**: `{ email: string, otp: string (6 digits), password?: string }`. `password` becomes the account's (see above).
+- **Flow**: Validates OTP token hash in `otp_tokens` -> Updates `users.isVerified = true` and the password -> Marks token `usedAt = NOW()`.
 
 #### `POST /api/auth/login`
 
 - **Middleware**: `credentialStuffingGuard`
 - **Body**: `{ email: string, password: string, fingerprint?: string }`
 - **Flow**:
-  1. Validates user credentials and verification status.
+  1. An unverified account answers `403 EMAIL_NOT_VERIFIED` and gets a new code (see above). Otherwise validates the password.
   2. Resolves IP location via `geoip-lite`.
   3. Calculates Geo Velocity & checks Impossible Travel (> 900 km/h).
   4. Records/verifies device fingerprint in `device_fingerprints`.

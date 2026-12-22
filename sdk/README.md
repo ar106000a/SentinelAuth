@@ -97,6 +97,27 @@ issuer `sentinelauth`).
 Events on the `auth` instance: `auth-change`, `session-expired`, `signed-out`,
 `transport-changed`.
 
+### Emails that aren't confirmed yet
+
+The components handle this by themselves. With your own forms, `login()` throws
+a `SentinelAuthError` with the code `EMAIL_NOT_VERIFIED` and emails a new code:
+
+```js
+try {
+  await auth.login(email, password);
+} catch (err) {
+  if (err.code !== "EMAIL_NOT_VERIFIED") throw err;
+  const code = await askForEmailedCode(err.message); // your own UI
+  await auth.verifyEmail(email, code, password);
+  await auth.login(email, password);
+}
+```
+
+Always pass the password the person just typed to `verifyEmail()`, after
+`register()` too. It becomes the account's password, so one set earlier by
+someone else who signed up with their email never counts. Calling `register()`
+again also sends a new code.
+
 ## Sign in with Google
 
 Turn it on in Dashboard → Settings → Sign in with Google. `<sentinel-auth-flow>`

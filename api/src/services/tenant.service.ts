@@ -1,5 +1,5 @@
 import { adminDb } from "../db";
-import { otpTokens, tenants } from "../db/schema";
+import { otpTokens, tenants, type Tenant } from "../db/schema";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import {
   chargeAttempt,
@@ -14,8 +14,15 @@ import {
   generateSecretKey,
   generateOtp,
   encryptPrivateKey,
+  verifyPassword,
 } from "../utils/crypto";
-import { isPasswordPwned } from "./hibp.service";
+import {
+  assertPasswordAllowed,
+  NEW_CODE_SENT,
+  SIGNUP_CODE_MS,
+  takeSignupCode,
+  waitForCode,
+} from "./signup-code.service";
 import {
   AuthenticationError,
   ConflictError,
@@ -34,29 +41,33 @@ export interface RegisterTenantInput {
 export interface RegisterTenantOutput {
   message: string;
 }
+const MIN_PASSWORD_LENGTH = 12;
+/** /tenants/* has no tenant ID to scope code limits to. */
+const CODE_SCOPE = "tenant-admin";
+
 export async function registerTenant(
   input: RegisterTenantInput
 ): Promise<RegisterTenantOutput> {
   const { name, adminEmail, password } = input;
 
-  if (password.length < 12) {
-    throw new ValidationError("Password must be at least 12 characters");
-  }
-  const isPwned = await isPasswordPwned(password);
-  if (isPwned) {
-    throw new ValidationError(
-      "This password has appeared in a known data breach. Please choose a different password."
+  const [existing] = await adminDb
+    .select()
+    .from(tenants)
+    .where(eq(tenants.adminEmail, adminEmail))
+    .limit(1);
+
+  if (existing?.isVerified) {
+    throw new ConflictError(
+      "An account with this email address already exists"
     );
   }
-
-  const existing = await adminDb
-    .select({ id: tenants.id })
-    .from(tenants)
-    .where(eq(tenants.adminEmail, adminEmail));
-
-  if (existing.length > 0) {
-    throw new ConflictError("An account with this email adress already exists");
+  if (existing) {
+    return { message: await resendTenantCode(existing, password) };
   }
+
+  await assertPasswordAllowed(password, MIN_PASSWORD_LENGTH);
+  // Counts towards the limit on new codes, but never holds back the first.
+  await takeSignupCode(CODE_SCOPE, adminEmail);
 
   const passwordHash = await hashPassword(password);
   const { secretKeyHash } = generateSecretKey();
@@ -74,17 +85,7 @@ export async function registerTenant(
     })
     .returning({ id: tenants.id });
 
-  const { rawOtp, otpHash } = generateOtp();
-  const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
-
-  await adminDb.insert(otpTokens).values({
-    tenantId: tenant.id,
-    tokenHash: otpHash,
-    type: "email_verification",
-    expiresAt,
-  });
-
-  await sendOtpEmail(adminEmail, rawOtp, "email_verification");
+  await issueTenantCode(tenant.id, adminEmail);
 
   return {
     message:
@@ -92,9 +93,74 @@ export async function registerTenant(
   };
 }
 
+/**
+ * Replaces any unused sign-up code with a new one and emails it. If sending
+ * fails, the earlier code keeps working.
+ */
+async function issueTenantCode(
+  tenantId: string,
+  adminEmail: string
+): Promise<void> {
+  const { rawOtp, otpHash } = generateOtp();
+  await adminDb.transaction(async (tx) => {
+    await tx
+      .update(otpTokens)
+      .set({ usedAt: new Date() })
+      .where(
+        and(
+          eq(otpTokens.tenantId, tenantId),
+          isNull(otpTokens.userId),
+          eq(otpTokens.type, "email_verification"),
+          isNull(otpTokens.usedAt)
+        )
+      );
+    await tx.insert(otpTokens).values({
+      tenantId,
+      tokenHash: otpHash,
+      type: "email_verification",
+      expiresAt: new Date(Date.now() + SIGNUP_CODE_MS),
+    });
+    await sendOtpEmail(adminEmail, rawOtp, "email_verification");
+  });
+}
+
+/**
+ * Sends a new code for a customer whose email was never confirmed, and
+ * returns what to tell them. See signup-code.service.ts for the rules.
+ */
+export async function resendTenantCode(
+  tenant: Pick<Tenant, "id" | "adminEmail" | "passwordHash">,
+  password: string
+): Promise<string> {
+  await assertPasswordAllowed(password, MIN_PASSWORD_LENGTH);
+
+  if (!(await verifyPassword(tenant.passwordHash, password))) {
+    // Two people may be claiming this email, so the stored password can no
+    // longer be trusted, not even by a client that sends the code alone.
+    await adminDb
+      .update(tenants)
+      // The column can't be null; no password matches an empty hash.
+      .set({ passwordHash: "", updatedAt: new Date() })
+      // The owner may have confirmed it in the meantime.
+      .where(and(eq(tenants.id, tenant.id), eq(tenants.isVerified, false)));
+  }
+
+  const wait = await takeSignupCode(CODE_SCOPE, tenant.adminEmail);
+  if (wait > 0) return waitForCode(wait);
+
+  await issueTenantCode(tenant.id, tenant.adminEmail);
+  return NEW_CODE_SENT;
+}
+
 export interface VerifyEmailInput {
   adminEmail: string;
   otp: string;
+  /**
+   * The password and company name typed at this sign-up or sign-in. They
+   * become the account's, replacing those from an earlier attempt.
+   */
+  password?: string;
+  name?: string;
 }
 
 export interface VerifyEmailOutput {
@@ -106,7 +172,7 @@ export interface VerifyEmailOutput {
 export async function verifyTenantEmail(
   input: VerifyEmailInput
 ): Promise<VerifyEmailOutput> {
-  const { adminEmail, otp } = input;
+  const { adminEmail, otp, password, name } = input;
 
   //checking if tenant exists
   const [tenant] = await adminDb
@@ -121,6 +187,16 @@ export async function verifyTenantEmail(
 
   if (tenant.isVerified) {
     throw new ValidationError("Email already Verified");
+  }
+
+  // Before the code is used up, so a refused password doesn't cost one.
+  let passwordHash = tenant.passwordHash;
+  if (
+    password !== undefined &&
+    !(await verifyPassword(passwordHash, password))
+  ) {
+    await assertPasswordAllowed(password, MIN_PASSWORD_LENGTH);
+    passwordHash = await hashPassword(password);
   }
   // retrieving active otp token (scoped to tenant, userId IS NULL, type = email_verification, active, newest first)
   const [token] = await adminDb
@@ -172,6 +248,8 @@ export async function verifyTenantEmail(
     .update(tenants)
     .set({
       isVerified: true,
+      ...(password !== undefined && { passwordHash }),
+      ...(name !== undefined && { name }),
       publicKey,
       secretKeyHash,
       privateKeyEncrypted,
