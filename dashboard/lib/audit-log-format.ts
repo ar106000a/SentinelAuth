@@ -35,6 +35,7 @@ const EVENT_LABELS: Record<string, string> = {
   signing_key_rotated: "Signing key rotated",
   transport_changed: "Token transport changed",
   settings_updated: "Settings changed",
+  plan_changed: "Plan changed",
 };
 
 /** Groups for the event filter, in display order. */
@@ -92,6 +93,7 @@ export const EVENT_GROUPS: { label: string; all: string; types: string[] }[] = [
       "key_rotated",
       "settings_updated",
       "transport_changed",
+      "plan_changed",
       "tenant_password_reset",
     ],
   },

@@ -119,6 +119,46 @@ const envSchema = z.object({
   // The privacy policy states this period: change both together.
   RISK_LOG_RETENTION_DAYS: z.coerce.number().int().min(30).default(365),
 
+  // ── Plans and billing ─────────────────────────────────────────────────────
+  // The switch that ends the free beta, e.g. 2027-03-01 (UTC). Empty: beta,
+  // nothing is limited or sold. Once set, tenants are emailed, and limits
+  // start on this date or 30 days after that email, whichever is later.
+  BETA_ENDS_AT: z
+    .string()
+    .optional()
+    .transform((v, ctx) => {
+      if (v === undefined || v.trim() === "") return undefined;
+      const date = new Date(v.trim());
+      if (
+        !/^\d{4}-\d{2}-\d{2}(T.+)?$/.test(v.trim()) ||
+        Number.isNaN(date.getTime())
+      ) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "BETA_ENDS_AT must be a date like 2027-03-01",
+        });
+        return z.NEVER;
+      }
+      return date;
+    }),
+  // Where tenants open the dashboard; used in links in emails to them.
+  DASHBOARD_URL: z
+    .url()
+    .default("http://localhost:3001")
+    .transform((v) => v.replace(/\/+$/, "")),
+  // Paddle checkout. Set all five or none; without them the dashboard's
+  // upgrade button writes to the operator instead. Sandbox or live is read
+  // from the API key.
+  PADDLE_API_KEY: optionalText(
+    z.string().regex(/^pdl_(live|sdbx)_apikey_/, "not a Paddle API key")
+  ),
+  PADDLE_WEBHOOK_SECRET: optionalText(z.string()),
+  PADDLE_CLIENT_TOKEN: optionalText(
+    z.string().regex(/^(live|test)_/, "not a Paddle client-side token")
+  ),
+  PADDLE_PRO_PRICE_ID: optionalText(z.string().startsWith("pri_")),
+  PADDLE_FOUNDING_DISCOUNT_ID: optionalText(z.string().startsWith("dsc_")),
+
   // ── Per-tenant token transport ────────────────────────────────────────────
   EDGE_CNAME_TARGET: z.string().optional(),
   EDGE_SHARED_SECRET: z
@@ -242,6 +282,31 @@ if (data.NODE_ENV !== "test") {
   }
 }
 
+const PADDLE_KEYS = [
+  "PADDLE_API_KEY",
+  "PADDLE_WEBHOOK_SECRET",
+  "PADDLE_CLIENT_TOKEN",
+  "PADDLE_PRO_PRICE_ID",
+  "PADDLE_FOUNDING_DISCOUNT_ID",
+];
+const missingPaddle = PADDLE_KEYS.filter((k) => !data[k]);
+if (missingPaddle.length > 0 && missingPaddle.length < PADDLE_KEYS.length) {
+  console.error("Invalid environment variables:");
+  console.error(`  Paddle needs all its settings: ${missingPaddle.join(", ")}`);
+  process.exit(1);
+}
+if (
+  missingPaddle.length === 0 &&
+  String(data.PADDLE_API_KEY).startsWith("pdl_sdbx_") !==
+    String(data.PADDLE_CLIENT_TOKEN).startsWith("test_")
+) {
+  console.error("Invalid environment variables:");
+  console.error(
+    "  PADDLE_API_KEY and PADDLE_CLIENT_TOKEN must both be sandbox or both live"
+  );
+  process.exit(1);
+}
+
 /**
  * Validated environment variables parsed and normalized for the application.
  */
@@ -282,6 +347,13 @@ export const env = data as {
   REFRESH_ABSOLUTE_TTL: string;
   REFRESH_GRACE_SECONDS: number;
   RISK_LOG_RETENTION_DAYS: number;
+  BETA_ENDS_AT?: Date;
+  DASHBOARD_URL: string;
+  PADDLE_API_KEY?: string;
+  PADDLE_WEBHOOK_SECRET?: string;
+  PADDLE_CLIENT_TOKEN?: string;
+  PADDLE_PRO_PRICE_ID?: string;
+  PADDLE_FOUNDING_DISCOUNT_ID?: string;
   // Per-tenant token transport
   EDGE_CNAME_TARGET?: string;
   EDGE_SHARED_SECRET?: string;

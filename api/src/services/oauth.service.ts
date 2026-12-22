@@ -37,6 +37,11 @@ import {
 } from "../utils/error";
 import { completeLogin, type LoginOutput } from "./auth.service";
 import { sendGoogleLinkedEmail } from "./email.service";
+import {
+  assertSignupsOpen,
+  sendCounted,
+  SignupsPausedError,
+} from "./metering.service";
 
 export const GOOGLE_PROVIDER = "google";
 const STATE_TTL_SECONDS = 10 * 60;
@@ -51,7 +56,8 @@ export type OAuthErrorCode =
   | "google_not_enabled"
   | "google_failed"
   | "email_not_verified"
-  | "account_exists";
+  | "account_exists"
+  | "signups_paused";
 
 interface StoredState {
   tenantId: string;
@@ -312,13 +318,21 @@ export async function handleGoogleCallback(input: {
     return back("email_not_verified");
   }
 
-  const outcome = await resolveGoogleUser(state.tenantId, profile, input);
+  let outcome: ResolveOutcome;
+  try {
+    outcome = await resolveGoogleUser(state.tenantId, profile, input);
+  } catch (err) {
+    if (err instanceof SignupsPausedError) return back("signups_paused");
+    throw err;
+  }
   if (outcome.kind === "refused") {
     return back("account_exists");
   }
   if (outcome.linked) {
     try {
-      await sendGoogleLinkedEmail(profile.email, tenant.name);
+      await sendCounted(state.tenantId, "existing", () =>
+        sendGoogleLinkedEmail(profile.email, tenant.name)
+      );
     } catch (err) {
       // The link stands; a missed notice must not break the sign-in.
       console.error(
@@ -457,6 +471,7 @@ async function resolveGoogleUser(
       return { kind: "user", userId: existing.id, linked: true };
     }
 
+    await assertSignupsOpen(tenantId);
     const [created] = await db
       .insert(schema.users)
       .values({

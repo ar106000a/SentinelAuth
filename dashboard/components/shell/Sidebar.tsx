@@ -3,6 +3,7 @@ import {
   Users,
   ScrollText,
   KeyRound,
+  Gauge,
   Settings,
 } from "lucide-react";
 import { NavLink } from "./NavLink";
@@ -10,7 +11,7 @@ import { LogoMark } from "@/components/brand/LogoMark";
 
 /**
  * One nav item per real /dashboard/* endpoint in API_IMPLEMENTATION_DETAILS.md —
- * Overview, Users, Audit Logs, API Keys, Settings. No tenant switcher: a
+ * Overview, Users, Audit Logs, API Keys, Usage, Settings. No tenant switcher: a
  * dashboard session is scoped to exactly one tenant (`GET /dashboard/me`
  * returns a single tenantId/tenantName), so there's nothing to switch
  * between.
@@ -20,6 +21,7 @@ const NAV_ITEMS = [
   { href: "/app/users", label: "Users", icon: <Users /> },
   { href: "/app/audit-logs", label: "Audit logs", icon: <ScrollText /> },
   { href: "/app/api-keys", label: "API keys", icon: <KeyRound /> },
+  { href: "/app/usage", label: "Usage", icon: <Gauge /> },
   { href: "/app/settings", label: "Settings", icon: <Settings /> },
 ];
 

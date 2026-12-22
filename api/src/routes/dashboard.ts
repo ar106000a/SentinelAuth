@@ -45,6 +45,11 @@ import {
   riskDistributionQuerySchema,
   analyticsOverviewQuerySchema,
 } from "../validators/analytics.validator";
+import {
+  createPortalLink,
+  createProCheckout,
+} from "../services/paddle.service";
+import { getBillingOverview } from "../services/billing.service";
 import { loginSchema } from "../validators/dashboard.validator";
 import { clientIp } from "../lib/client-ip";
 import { tenantRateLimit } from "../middleware/rate-limit";
@@ -194,6 +199,19 @@ dashboard.put("/google-signin", dashboardAuth, async (c) => {
     await updateGoogleSignInSettings(c.get("tenantId"), parsed.data),
     200
   );
+});
+
+// Plan, limits and this month's usage.
+dashboard.get("/billing", dashboardAuth, async (c) => {
+  return successResponse(c, await getBillingOverview(c.get("tenantId")), 200);
+});
+
+dashboard.post("/billing/checkout", dashboardAuth, async (c) => {
+  return successResponse(c, await createProCheckout(c.get("tenantId")), 200);
+});
+
+dashboard.post("/billing/portal", dashboardAuth, async (c) => {
+  return successResponse(c, await createPortalLink(c.get("tenantId")), 200);
 });
 
 dashboard.get("/domain", dashboardAuth, async (c) => {

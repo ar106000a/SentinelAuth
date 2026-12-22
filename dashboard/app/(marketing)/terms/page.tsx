@@ -25,8 +25,8 @@ const summary = (
     </li>
     <li>Don&apos;t use it for phishing, spam, attacks or anything illegal.</li>
     <li>
-      If paid plans arrive, you get 30 days&apos; notice, and nothing is charged
-      unless you choose a paid plan.
+      Before paid plans start, you get 30 days&apos; notice, and nothing is
+      charged unless you choose a paid plan.
     </li>
   </ul>
 );
@@ -152,12 +152,29 @@ const sections: LegalSection[] = [
     id: "fees",
     title: "Fees",
     body: (
-      <p>
-        The Service is free during the beta. If we introduce paid plans, we will
-        announce the prices at least 30 days before they apply. Nothing will be
-        charged unless you choose a paid plan; otherwise you may keep a free
-        plan within its limits or close your account.
-      </p>
+      <>
+        <p>
+          The Service is free during the beta. The price and limits of each plan
+          are on our <Link href="/pricing">pricing page</Link>. We will email
+          you at least 30 days before the limits of paid plans start for your
+          account, and nothing is charged unless you choose a paid plan.
+        </p>
+        <p>
+          If an app passes a monthly limit of its plan, new sign-ups to it pause
+          until the next month or an upgrade. Its existing users can keep
+          signing in, but emailed codes and password resets stop at twice the
+          email limit.
+        </p>
+        <p>
+          Pro is billed monthly in advance and renews until you cancel, which
+          you can do at any time in the dashboard. Payments are handled by
+          Paddle, which sells Pro to you as our reseller, takes the payment and
+          adds any sales tax. Paddle&apos;s buyer terms, shown at checkout, also
+          apply. Refunds are covered by our{" "}
+          <Link href="/refunds">Refund Policy</Link>. If we raise the price of a
+          plan you pay for, we email you at least 30 days before.
+        </p>
+      </>
     ),
   },
   {
