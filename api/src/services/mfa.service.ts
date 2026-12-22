@@ -3,7 +3,7 @@ import { PoolClient } from "pg";
 import { withTenant } from "../db/with-tenant";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { otpTokens, riskLogs, sessions, tenants, users } from "../db/schema";
-import { and, desc, eq, gte, isNull, sql } from "drizzle-orm";
+import { and, eq, gte, isNull, sql } from "drizzle-orm";
 import {
   chargeAttempt,
   revokeToken,
@@ -382,11 +382,34 @@ export async function verifyMfaChallenge(
     const loginHour = new Date().getUTCHours();
     currentProfile[loginHour] = (currentProfile[loginHour] ?? 0) + 1;
 
+    // The sign-in this code was for. Matched by challenge, because someone
+    // else may have asked for a code on the same account since.
+    const [challengeLog] = await tenantDb
+      .select({ riskScore: riskLogs.riskScore, features: riskLogs.features })
+      .from(riskLogs)
+      .where(
+        and(
+          eq(riskLogs.userId, user.id),
+          eq(riskLogs.eventType, "mfa_triggered"),
+          gte(riskLogs.createdAt, new Date(Date.now() - 30 * 60 * 1000)),
+          sql`${riskLogs.features}->>'challenge_id' = ${token.id}`
+        )
+      )
+      .limit(1);
+    const signInFeatures = challengeLog?.features as
+      | Record<string, unknown>
+      | null
+      | undefined;
+
+    // The browser is known from now on. It comes from the sign-in: the SDK
+    // doesn't send the fingerprint again with the code.
     await checkAndRecordDeviceFingerprint(
       client,
       tenantId,
       user.id,
-      fingerprint ?? null
+      (signInFeatures?.fingerprint as string | null | undefined) ??
+        fingerprint ??
+        null
     );
     //Issuing tokens
     const sessionId = randomUUID();
@@ -440,19 +463,6 @@ export async function verifyMfaChallenge(
 
     // Carry the risk assessment that triggered this challenge onto the
     // completed sign-in, so MFA logins show their score like any other.
-    const [challengeLog] = await tenantDb
-      .select({ riskScore: riskLogs.riskScore, features: riskLogs.features })
-      .from(riskLogs)
-      .where(
-        and(
-          eq(riskLogs.userId, user.id),
-          eq(riskLogs.eventType, "mfa_triggered"),
-          gte(riskLogs.createdAt, new Date(Date.now() - 30 * 60 * 1000))
-        )
-      )
-      .orderBy(desc(riskLogs.createdAt))
-      .limit(1);
-
     const requestMeta = {
       tenantId,
       userId: user.id,
@@ -471,7 +481,7 @@ export async function verifyMfaChallenge(
       ...requestMeta,
       eventType: "login_success",
       features: {
-        ...((challengeLog?.features as Record<string, unknown> | null) ?? {}),
+        ...(signInFeatures ?? {}),
         completed_via: "mfa",
       } as unknown as Record<string, number>,
     });

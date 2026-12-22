@@ -1,4 +1,4 @@
-import { and, count, eq, gte } from "drizzle-orm";
+import { and, count, eq, gte, sql } from "drizzle-orm";
 import { adminDb } from "../db";
 import { tenants } from "../db/schema";
 import { AuthenticationError, NotFoundError } from "../utils/error";
@@ -32,7 +32,10 @@ import {
 import { lookupIp } from "../lib/geoip";
 import { computeHourFamiliarity } from "../lib/hour-familiarity";
 import { computeGeoVelocity, isImpossibleTravel } from "../lib/geo-velocity";
-import { checkAndRecordDeviceFingerprint } from "./device-fingerprint.service.js";
+import {
+  checkAndRecordDeviceFingerprint,
+  isUnseenDevice,
+} from "./device-fingerprint.service.js";
 import {
   issueInitialRefreshToken,
   rotateRefreshToken,
@@ -60,15 +63,35 @@ export interface LoginOutput {
   userId: string;
 }
 
-type MfaReason = "user_enrolled" | "risk_threshold" | "velocity_forced" | null;
+type MfaReason =
+  | "user_enrolled"
+  | "risk_threshold"
+  | "velocity_forced"
+  | "wrong_passwords_new_device"
+  | null;
+
+/** Wrong passwords in the last hour that make a new browser need a code. */
+const WRONG_PASSWORDS_BEFORE_CODE = 4;
 
 function decideMfa(args: {
   mfaEnabled: boolean;
   riskScore: number;
   riskThreshold: number;
   velocityForced: boolean;
+  /** Never used by this account before, or sent no fingerprint to tell. */
+  unrecognizedDevice: boolean;
+  /** On this account, in the last hour. */
+  wrongPasswords: number;
 }): { required: boolean; reason: MfaReason } {
   if (args.velocityForced) return { required: true, reason: "velocity_forced" };
+  // Looks like someone who guessed the password. The model scores this below
+  // the default limit when the hour and place are usual for the account, so it
+  // doesn't depend on the score, the tenant's limit or the engine being up.
+  if (
+    args.unrecognizedDevice &&
+    args.wrongPasswords >= WRONG_PASSWORDS_BEFORE_CODE
+  )
+    return { required: true, reason: "wrong_passwords_new_device" };
   if (args.riskScore >= args.riskThreshold)
     return { required: true, reason: "risk_threshold" };
   if (args.mfaEnabled) return { required: true, reason: "user_enrolled" };
@@ -249,8 +272,9 @@ export async function completeLogin(
     });
   }
 
-  // Device fingerprint check (today)
-  const isNewDevice = await checkAndRecordDeviceFingerprint(
+  // Saved as known only once the sign-in is complete: below when no code is
+  // needed, otherwise in verifyMfaChallenge.
+  const isNewDevice = await isUnseenDevice(
     client,
     tenantId,
     user.id,
@@ -289,8 +313,13 @@ export async function completeLogin(
 
   // Failed passwords on this account in the last hour (brute force /
   // spraying that just succeeded). Counted before this attempt is logged.
-  const [{ failedRecent }] = await tenantDb
-    .select({ failedRecent: count() })
+  // wrongPasswords leaves out sign-ins refused because the email wasn't
+  // confirmed yet; the model keeps getting the count it always got.
+  const [{ failedRecent, wrongPasswords }] = await tenantDb
+    .select({
+      failedRecent: count(),
+      wrongPasswords: sql<number>`count(*) filter (where ${schema.riskLogs.features}->>'reason' = 'wrong_password')::int`,
+    })
     .from(schema.riskLogs)
     .where(
       and(
@@ -358,6 +387,8 @@ export async function completeLogin(
     riskScore: riskScore,
     riskThreshold: riskThreshold,
     velocityForced: hasVelocityAnomaly,
+    unrecognizedDevice: isNewDevice || !fingerprint,
+    wrongPasswords,
   });
 
   if (mfaDecision.required) {
@@ -366,13 +397,16 @@ export async function completeLogin(
     const challengeHash = sha256(sessionChallenge);
     const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
 
-    await tenantDb.insert(schema.otpTokens).values({
-      tenantId,
-      userId: user.id,
-      tokenHash: challengeHash,
-      type: "mfa_challenge",
-      expiresAt,
-    });
+    const [challenge] = await tenantDb
+      .insert(schema.otpTokens)
+      .values({
+        tenantId,
+        userId: user.id,
+        tokenHash: challengeHash,
+        type: "mfa_challenge",
+        expiresAt,
+      })
+      .returning({ id: schema.otpTokens.id });
 
     if (!user.mfaEnabled || !user.mfaSecret) {
       const { rawOtp, otpHash } = generateOtp();
@@ -405,6 +439,8 @@ export async function completeLogin(
         ...featureVector,
         ...scoreMeta,
         mfa_reason: mfaDecision.reason,
+        // Lets verifyMfaChallenge find the sign-in its code was for.
+        challenge_id: challenge.id,
         risk_threshold: riskThreshold,
         ...methodFeature,
       } as unknown as Record<string, number>,
@@ -451,6 +487,8 @@ export async function completeLogin(
     userId: user.id,
     sessionId: session.id,
   });
+
+  await checkAndRecordDeviceFingerprint(client, tenantId, user.id, fingerprint);
 
   //Update Login Hour Profile
   const currentProfile =

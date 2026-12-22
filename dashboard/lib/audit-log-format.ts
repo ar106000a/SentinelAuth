@@ -131,6 +131,8 @@ const REASON_LABELS: Record<string, string> = {
   user_enrolled: "User has MFA on",
   risk_threshold: "Risk above threshold",
   velocity_forced: "Many IPs on the account",
+  wrong_passwords_new_device:
+    "New or unrecognized browser after several wrong passwords",
   "not recorded": "Not recorded (older rows)",
 };
 
