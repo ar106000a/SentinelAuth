@@ -156,6 +156,9 @@ deployment) are listed by release date.
   (`next/font/local`, SIL Open Font License), so builds no longer fail when
   Google Fonts doesn't respond.
 
+- The dashboard site shows its own fonts (Space Grotesk, Inter, JetBrains Mono)
+  instead of the visitor's system font.
+
 ## @sentinelauth/sdk and @sentinelauth/react 0.3.0
 
 ### Deprecated
