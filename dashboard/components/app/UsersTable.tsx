@@ -24,6 +24,7 @@ import {
   type PaginatedUsers,
 } from "@/lib/api";
 import { useToast } from "@/lib/toast";
+import { cn } from "@/lib/cn";
 
 const PAGE_SIZE = 20;
 const SEARCH_DEBOUNCE_MS = 350;
@@ -40,7 +41,7 @@ function formatDate(value: string | null): string {
 export function UsersTable() {
   const { toast } = useToast();
   const [search, setSearch] = useState("");
-  const [page, setPage] = useState(1);
+  const [query, setQuery] = useState({ search: "", page: 1 });
   const [data, setData] = useState<PaginatedUsers | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -68,20 +69,17 @@ export function UsersTable() {
     }
   }, []);
 
-  // Debounced search — resets to page 1 on every new query.
+  // Debounced search — goes back to page 1 on every new query.
   useEffect(() => {
     const timer = setTimeout(() => {
-      setPage(1);
-      load(search, 1);
+      setQuery((q) => (q.search === search ? q : { search, page: 1 }));
     }, SEARCH_DEBOUNCE_MS);
     return () => clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [search]);
 
   useEffect(() => {
-    load(search, page);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [page]);
+    load(query.search, query.page);
+  }, [query, load]);
 
   const handleDelete = async () => {
     if (!deleteTarget) return;
@@ -90,7 +88,12 @@ export function UsersTable() {
       await deleteTenantUser(deleteTarget.id);
       toast({ variant: "success", title: "User deleted" });
       setDeleteTarget(null);
-      load(search, page);
+      // Deleting the last user on a page would leave it empty.
+      if (users.length === 1 && query.page > 1) {
+        setQuery((q) => ({ ...q, page: q.page - 1 }));
+      } else {
+        load(query.search, query.page);
+      }
     } catch (err) {
       toast({
         variant: "danger",
@@ -114,9 +117,11 @@ export function UsersTable() {
         value={search}
         onChange={(e) => setSearch(e.target.value)}
         aria-label="Search users by email"
+        type="search"
+        className="max-w-md"
       />
 
-      {loading && (
+      {loading && !data && (
         <Card className="space-y-3 p-5">
           {Array.from({ length: 5 }).map((_, i) => (
             <Skeleton key={i} className="h-10 w-full" />
@@ -134,7 +139,7 @@ export function UsersTable() {
               <Button
                 variant="secondary"
                 size="sm"
-                onClick={() => load(search, page)}
+                onClick={() => load(query.search, query.page)}
               >
                 Try again
               </Button>
@@ -143,13 +148,13 @@ export function UsersTable() {
         </Card>
       )}
 
-      {!loading && !error && data && users.length === 0 && (
+      {!error && data && users.length === 0 && (
         <Card>
           <EmptyState
             icon={<Search />}
-            title={search ? "No matching users" : "No users yet"}
+            title={query.search ? "No matching users" : "No users yet"}
             description={
-              search
+              query.search
                 ? "Try a different search."
                 : "Users will appear here once they register through your app."
             }
@@ -157,8 +162,14 @@ export function UsersTable() {
         </Card>
       )}
 
-      {!loading && !error && data && users.length > 0 && (
-        <>
+      {!error && data && users.length > 0 && (
+        <div
+          aria-busy={loading}
+          className={cn(
+            "space-y-4 transition-opacity",
+            loading && "opacity-50"
+          )}
+        >
           <Table>
             <TableHeader>
               <TableRow>
@@ -176,10 +187,10 @@ export function UsersTable() {
                   <TableCell>{user.email}</TableCell>
                   <TableCell>{user.isVerified ? "Yes" : "No"}</TableCell>
                   <TableCell>{user.mfaEnabled ? "Yes" : "No"}</TableCell>
-                  <TableCell className="text-data text-xs">
+                  <TableCell className="text-data whitespace-nowrap text-xs">
                     {formatDate(user.lastLoginAt)}
                   </TableCell>
-                  <TableCell className="text-data text-xs">
+                  <TableCell className="text-data whitespace-nowrap text-xs">
                     {formatDate(user.createdAt)}
                   </TableCell>
                   <TableCell className="text-right">
@@ -187,7 +198,7 @@ export function UsersTable() {
                       type="button"
                       onClick={() => setDeleteTarget(user)}
                       aria-label={`Delete ${user.email}`}
-                      className="rounded-[var(--radius-sm)] p-1.5 text-[var(--color-text-secondary)] hover:bg-[var(--color-danger)]/10 hover:text-[var(--color-danger)]"
+                      className="rounded-[var(--radius-sm)] p-2 text-[var(--color-text-secondary)] hover:bg-[var(--color-danger)]/10 hover:text-[var(--color-danger)]"
                     >
                       <Trash2 className="h-4 w-4" />
                     </button>
@@ -197,32 +208,35 @@ export function UsersTable() {
             </TableBody>
           </Table>
 
-          {data.totalPages > 1 && (
-            <div className="flex items-center justify-between">
-              <p className="text-caption">
-                Page {data.page} of {data.totalPages} — {data.total} users
-              </p>
+          <div className="flex items-center justify-between">
+            <p className="text-caption">
+              {data.totalPages > 1
+                ? `Page ${data.page} of ${data.totalPages} · `
+                : ""}
+              {data.total} user{data.total === 1 ? "" : "s"}
+            </p>
+            {data.totalPages > 1 && (
               <div className="flex gap-2">
                 <Button
                   variant="ghost"
                   size="sm"
-                  disabled={page <= 1}
-                  onClick={() => setPage((p) => p - 1)}
+                  disabled={loading || query.page <= 1}
+                  onClick={() => setQuery((q) => ({ ...q, page: q.page - 1 }))}
                 >
                   Previous
                 </Button>
                 <Button
                   variant="ghost"
                   size="sm"
-                  disabled={page >= data.totalPages}
-                  onClick={() => setPage((p) => p + 1)}
+                  disabled={loading || query.page >= data.totalPages}
+                  onClick={() => setQuery((q) => ({ ...q, page: q.page + 1 }))}
                 >
                   Next
                 </Button>
               </div>
-            </div>
-          )}
-        </>
+            )}
+          </div>
+        </div>
       )}
 
       <Dialog

@@ -1,6 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import Link from "next/link";
 import {
   Activity,
@@ -51,18 +57,29 @@ const pct = (part: number, whole: number) =>
 export function OverviewAnalytics() {
   const [days, setDays] = useState<number>(30);
   const [state, setState] = useState<LoadState>({ status: "loading" });
+  const [refreshing, setRefreshing] = useState(false);
 
+  // Changing the range keeps the old figures on screen until the new ones
+  // arrive. An answer for a range that is no longer selected is dropped.
+  const latest = useRef(0);
   const load = useCallback((range: number) => {
-    setState({ status: "loading" });
+    const request = ++latest.current;
+    setRefreshing(true);
     fetchAnalyticsOverview(range)
-      .then((data) => setState({ status: "ready", data }))
-      .catch((err) =>
+      .then((data) => {
+        if (request !== latest.current) return;
+        setRefreshing(false);
+        setState({ status: "ready", data });
+      })
+      .catch((err) => {
+        if (request !== latest.current) return;
+        setRefreshing(false);
         setState({
           status: "error",
           message:
             err instanceof ApiError ? err.message : "Couldn't load analytics.",
-        })
-      );
+        });
+      });
   }, []);
 
   useEffect(() => load(days), [days, load]);
@@ -101,7 +118,17 @@ export function OverviewAnalytics() {
         </Card>
       )}
       {state.status === "loading" && <OverviewSkeleton />}
-      {state.status === "ready" && <OverviewBody data={state.data} />}
+      {state.status === "ready" && (
+        <div
+          aria-busy={refreshing}
+          className={cn(
+            "space-y-6 transition-opacity",
+            refreshing && "opacity-50"
+          )}
+        >
+          <OverviewBody data={state.data} />
+        </div>
+      )}
     </div>
   );
 }
@@ -109,12 +136,12 @@ export function OverviewAnalytics() {
 function OverviewSkeleton() {
   return (
     <>
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
         {Array.from({ length: 8 }).map((_, i) => (
           <Skeleton key={i} className="h-28 w-full" />
         ))}
       </div>
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid gap-4 sm:gap-6 xl:grid-cols-2">
         <Card className="p-6">
           <ChartSkeleton />
         </Card>
@@ -138,7 +165,7 @@ function Panel({
   children: ReactNode;
 }) {
   return (
-    <Card signal className={className}>
+    <Card signal className={cn("min-w-0", className)}>
       <CardHeader className="flex-col items-start gap-1">
         <CardTitle>{title}</CardTitle>
         {hint && <p className="text-caption">{hint}</p>}
@@ -167,7 +194,7 @@ function OverviewBody({ data }: { data: AnalyticsOverview }) {
 
   return (
     <>
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
         <MetricCard
           icon={<LogIn />}
           label="Sign-in attempts"
@@ -190,7 +217,11 @@ function OverviewBody({ data }: { data: AnalyticsOverview }) {
           icon={<Gauge />}
           label="Average risk"
           value={
-            t.averageRisk === null ? "—" : <RiskBadge score={t.averageRisk} />
+            t.averageRisk === null ? (
+              "—"
+            ) : (
+              <RiskBadge score={t.averageRisk} size="lg" />
+            )
           }
           hint={`${t.highRiskAttempts} at or above the ${data.riskThreshold.toFixed(2)} threshold`}
         />
@@ -224,7 +255,7 @@ function OverviewBody({ data }: { data: AnalyticsOverview }) {
         />
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid gap-4 sm:gap-6 xl:grid-cols-2">
         <Panel
           title="Daily activity"
           hint="Successful sign-ins, step-ups to MFA and failures per day."
@@ -292,7 +323,7 @@ function OverviewBody({ data }: { data: AnalyticsOverview }) {
         <Panel
           title="Most targeted accounts"
           hint="Accounts with the most failed sign-ins."
-          className="lg:col-span-2"
+          className="xl:col-span-2"
         >
           <RankedBars
             items={data.targetedAccounts.map((a) => ({
@@ -306,7 +337,7 @@ function OverviewBody({ data }: { data: AnalyticsOverview }) {
               href="/app/audit-logs"
               className="text-caption mt-4 inline-block underline underline-offset-4 hover:text-[var(--color-text-primary)]"
             >
-              Open the risk log
+              Open the audit log
             </Link>
           )}
         </Panel>

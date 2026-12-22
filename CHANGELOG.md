@@ -152,6 +152,13 @@ deployment) are listed by release date.
   store the login's coordinates in `risk_logs.geo_lat` and `geo_lng`; before,
   they were only inside the event's `features`.
 
+- **Dashboard layout and usability.** The sidebar stays in place while the page
+  scrolls, becomes a slide-in menu on phones and tablets, and highlights only
+  the current page. Every page fits a phone. Error and warning text shows in its
+  colour again. Settings load before they can be edited, so a failed load can no
+  longer lead to saving an empty origins list, and unsaved changes show a bar
+  with Save and Discard. Filtering and paging keep the table on screen.
+
 - The dashboard, reference app and sample app self-host their fonts
   (`next/font/local`, SIL Open Font License), so builds no longer fail when
   Google Fonts doesn't respond.
@@ -183,6 +190,11 @@ deployment) are listed by release date.
   account has no password (created through Google).
 - FingerprintJS's usage statistics are off, so visitors' browsers no longer
   send occasional requests to its servers.
+
+### Fixed
+
+- The sign-in component's "Forgot password?" link no longer fills with the
+  button colour on hover.
 
 ## @sentinelauth/sdk and @sentinelauth/react 0.2.0 — 2026-12-13
 

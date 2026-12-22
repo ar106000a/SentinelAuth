@@ -25,22 +25,44 @@ const NAV_ITEMS = [
   { href: "/app/settings", label: "Settings", icon: <Settings /> },
 ];
 
+export function Wordmark() {
+  return (
+    <span className="text-display-md flex items-center gap-2.5 text-[var(--color-text-primary)]">
+      <LogoMark className="h-6 w-6" />
+      SentinelAuth
+    </span>
+  );
+}
+
+/** The menu itself, shared by the sidebar and the small-screen drawer. */
+export function MainNav({ onNavigate }: { onNavigate?: () => void }) {
+  return (
+    <nav
+      aria-label="Main"
+      className="flex flex-1 flex-col gap-1 overflow-y-auto px-3 py-2"
+    >
+      {NAV_ITEMS.map((item) => (
+        <NavLink
+          key={item.href}
+          href={item.href}
+          icon={item.icon}
+          onNavigate={onNavigate}
+        >
+          {item.label}
+        </NavLink>
+      ))}
+    </nav>
+  );
+}
+
+/** Stays in place while the page scrolls. Small screens use MobileNav. */
 export function Sidebar() {
   return (
-    <aside className="flex w-60 shrink-0 flex-col border-r border-[var(--color-border)] bg-[var(--color-surface)]">
-      <div className="flex h-14 items-center px-4">
-        <span className="text-display-md flex items-center gap-2.5 text-[var(--color-text-primary)]">
-          <LogoMark className="h-6 w-6" />
-          SentinelAuth
-        </span>
+    <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col border-r border-[var(--color-border)] bg-[var(--color-surface)] lg:flex">
+      <div className="flex h-14 shrink-0 items-center px-4">
+        <Wordmark />
       </div>
-      <nav className="flex flex-1 flex-col gap-1 px-3 py-2">
-        {NAV_ITEMS.map((item) => (
-          <NavLink key={item.href} href={item.href} icon={item.icon}>
-            {item.label}
-          </NavLink>
-        ))}
-      </nav>
+      <MainNav />
     </aside>
   );
 }

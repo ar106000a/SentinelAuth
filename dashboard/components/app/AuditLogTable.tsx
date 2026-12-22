@@ -35,6 +35,7 @@ import {
   formatEventType,
   formatReason,
 } from "@/lib/audit-log-format";
+import { cn } from "@/lib/cn";
 
 const PAGE_SIZE = 20;
 
@@ -127,7 +128,7 @@ export function AuditLogTable() {
       setError(
         err instanceof ApiError
           ? err.message
-          : "Couldn't load the risk log. Check your connection and try again."
+          : "Couldn't load the audit log. Check your connection and try again."
       );
     } finally {
       setLoading(false);
@@ -149,7 +150,7 @@ export function AuditLogTable() {
   }, [key, page]);
 
   const filterInputClass =
-    "h-10 rounded-[var(--radius-sm)] border border-[var(--color-border-strong)] bg-[var(--color-surface-raised)] px-3 text-sm text-[var(--color-text-primary)] outline-none transition-colors focus-visible:border-[var(--color-focus)] focus-visible:ring-2 focus-visible:ring-[var(--color-focus)] focus-visible:ring-offset-0";
+    "h-10 w-full min-w-0 rounded-[var(--radius-sm)] border border-[var(--color-border-strong)] bg-[var(--color-surface-raised)] px-3 text-sm text-[var(--color-text-primary)] outline-none transition-colors focus-visible:border-[var(--color-focus)] focus-visible:ring-2 focus-visible:ring-[var(--color-focus)] focus-visible:ring-offset-0";
 
   const listedTypes = new Set(EVENT_GROUPS.flatMap((g) => g.types));
   const otherTypes = [...counts.keys()].filter((t) => !listedTypes.has(t));
@@ -161,12 +162,12 @@ export function AuditLogTable() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-end gap-3">
+      <div className="grid grid-cols-2 items-end gap-3 md:grid-cols-3 xl:grid-cols-4">
         <select
           value={filters.event}
           onChange={(e) => set("event", e.target.value)}
           aria-label="Event type"
-          className={filterInputClass}
+          className={cn(filterInputClass, "col-span-2 md:col-span-1")}
         >
           <option value="">All events</option>
           <option value="scored">Scored sign-ins only</option>
@@ -196,7 +197,7 @@ export function AuditLogTable() {
           onChange={(e) => set("user", e.target.value)}
           placeholder="User email"
           aria-label="Filter by user email"
-          className={`${filterInputClass} w-48`}
+          className={filterInputClass}
         />
         <input
           type="search"
@@ -204,7 +205,7 @@ export function AuditLogTable() {
           onChange={(e) => set("ip", e.target.value)}
           placeholder="IP starts with"
           aria-label="Filter by IP address prefix"
-          className={`${filterInputClass} w-36`}
+          className={filterInputClass}
         />
         <select
           value={filters.minRisk}
@@ -228,35 +229,41 @@ export function AuditLogTable() {
           <option value="true">MFA involved</option>
           <option value="false">No MFA</option>
         </select>
-        <input
-          type="date"
-          value={filters.fromDate}
-          onChange={(e) => set("fromDate", e.target.value)}
-          aria-label="From date"
-          className={filterInputClass}
-        />
-        <input
-          type="date"
-          value={filters.toDate}
-          onChange={(e) => set("toDate", e.target.value)}
-          aria-label="To date"
-          className={filterInputClass}
-        />
+        <label className="text-caption flex flex-col gap-1 md:flex-row md:items-center md:gap-2">
+          <span className="shrink-0">From</span>
+          <input
+            type="date"
+            value={filters.fromDate}
+            max={filters.toDate || undefined}
+            onChange={(e) => set("fromDate", e.target.value)}
+            className={filterInputClass}
+          />
+        </label>
+        <label className="text-caption flex flex-col gap-1 md:flex-row md:items-center md:gap-2">
+          <span className="shrink-0">To</span>
+          <input
+            type="date"
+            value={filters.toDate}
+            min={filters.fromDate || undefined}
+            onChange={(e) => set("toDate", e.target.value)}
+            className={filterInputClass}
+          />
+        </label>
         {active && (
           <Button
             variant="ghost"
-            size="sm"
+            className="h-10 justify-self-start"
             onClick={() => {
               setFilters(EMPTY_FILTERS);
               setPage(1);
             }}
           >
-            <X className="h-4 w-4" /> Clear
+            <X className="h-4 w-4" /> Clear filters
           </Button>
         )}
       </div>
 
-      {loading && (
+      {loading && !data && (
         <Card className="space-y-3 p-5">
           {Array.from({ length: 6 }).map((_, i) => (
             <Skeleton key={i} className="h-10 w-full" />
@@ -268,7 +275,7 @@ export function AuditLogTable() {
         <Card>
           <EmptyState
             icon={<AlertTriangle />}
-            title="Couldn't load the risk log"
+            title="Couldn't load the audit log"
             description={error}
             action={
               <Button
@@ -283,18 +290,28 @@ export function AuditLogTable() {
         </Card>
       )}
 
-      {!loading && !error && data && data.entries.length === 0 && (
+      {!error && data && data.entries.length === 0 && (
         <Card>
           <EmptyState
             icon={<ScrollText />}
-            title="No matching events"
-            description="Try widening your filters, or check back once there's been some sign-in activity."
+            title={active ? "No matching events" : "No events yet"}
+            description={
+              active
+                ? "Try widening your filters."
+                : "Events show up here once people sign in to your app."
+            }
           />
         </Card>
       )}
 
-      {!loading && !error && data && data.entries.length > 0 && (
-        <>
+      {!error && data && data.entries.length > 0 && (
+        <div
+          aria-busy={loading}
+          className={cn(
+            "space-y-4 transition-opacity",
+            loading && "opacity-50"
+          )}
+        >
           <Table>
             <TableHeader>
               <TableRow>
@@ -313,16 +330,23 @@ export function AuditLogTable() {
                 return (
                   <Fragment key={entry.id}>
                     <TableRow
-                      className="cursor-pointer"
+                      clickable
                       onClick={() => setExpanded(open ? null : entry.id)}
-                      aria-expanded={open}
                     >
                       <TableCell className="text-[var(--color-text-tertiary)]">
-                        {open ? (
-                          <ChevronDown className="h-4 w-4" />
-                        ) : (
-                          <ChevronRight className="h-4 w-4" />
-                        )}
+                        {/* The keyboard way in; the row's click handles both. */}
+                        <button
+                          type="button"
+                          aria-expanded={open}
+                          aria-label="Event details"
+                          className="flex p-1"
+                        >
+                          {open ? (
+                            <ChevronDown className="h-4 w-4" />
+                          ) : (
+                            <ChevronRight className="h-4 w-4" />
+                          )}
+                        </button>
                       </TableCell>
                       <TableCell className="whitespace-nowrap">
                         <span
@@ -373,8 +397,7 @@ export function AuditLogTable() {
                     </TableRow>
                     {open && (
                       <TableRow className="hover:bg-transparent">
-                        <TableCell />
-                        <TableCell colSpan={6}>
+                        <TableCell colSpan={7} className="sm:pl-14">
                           <EntryDetails entry={entry} />
                         </TableCell>
                       </TableRow>
@@ -413,7 +436,7 @@ export function AuditLogTable() {
               </div>
             )}
           </div>
-        </>
+        </div>
       )}
     </div>
   );
@@ -487,7 +510,7 @@ function EntryDetails({ entry }: { entry: AuditLogEntry }) {
     (typeof f.fingerprint === "string" ? f.fingerprint : null);
 
   return (
-    <div className="space-y-3 py-2">
+    <div className="sticky left-4 max-w-[calc(100vw-4rem)] space-y-3 py-2 sm:max-w-none">
       {rows.length > 0 ? (
         <dl className="grid grid-cols-1 gap-x-8 gap-y-1.5 sm:grid-cols-2 lg:grid-cols-3">
           {rows.map(([label, value]) => (
