@@ -33,10 +33,19 @@ deployment) are listed by release date.
 - **Refund Policy** at `/refunds`, and matching Terms and Privacy updates.
 - **SES bounce and complaint setup** in the deployment guide.
 - **Hosted quickstart** at `/quickstart` on the dashboard site: sign up,
-  allowed origins, the React provider, sign-in and sign-up pages, protected
-  pages, and verifying tokens on the backend with the JWKS URL, plus a
-  plain Web Components version and a go-live checklist. The header, footer
-  and homepage link to it.
+  allowed origins, the React provider, every page an app needs to copy
+  (sign-in, sign-up, forgot password, a protected dashboard and two-factor
+  settings), and verifying tokens on the backend with the JWKS URL, plus the
+  same pages as plain Web Components and a go-live checklist. The header,
+  footer and homepage link to it.
+- **Rename your app** in Dashboard → Settings (`PUT /dashboard/me`). The change
+  is recorded in the audit log. Settings also shows the tenant ID.
+- **Values for your app** on the API keys page: a ready `.env.local` with the
+  API address, publishable key and JWKS URL filled in.
+- **Your plan, across the dashboard.** The current plan is in the top bar, and
+  Free apps see what Pro adds in the menu, on the Usage page and next to
+  Pro-only settings. The founding price is on the pricing page while places are
+  open.
 - **JWKS endpoint.** Each tenant's signing key is published at
   `GET /tenants/<tenant-id>/.well-known/jwks.json`, so backends can verify
   access tokens with any JWT library (for example `jose`'s
@@ -149,6 +158,10 @@ deployment) are listed by release date.
 - The reference app shows the real two-factor status from the API instead of
   a per-browser hint, so it matches across devices and domains.
 
+- Two-factor codes are accepted for one step (30 seconds) either side of the
+  current one. Before, a code typed as it changed, or from a phone whose clock
+  was slightly off, was refused.
+- An app name of only spaces is no longer accepted at registration.
 - Sign-in audit events (`login_success`, `mfa_triggered`, `mfa_success`) now
   store the login's coordinates in `risk_logs.geo_lat` and `geo_lng`; before,
   they were only inside the event's `features`.

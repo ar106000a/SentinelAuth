@@ -1,17 +1,30 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { LogOut } from "lucide-react";
 import { SignalLine } from "@/components/ui/SignalLine";
 import { MobileNav } from "./MobileNav";
 import { useNavigation } from "@/lib/navigation";
-import { dashboardLogout } from "@/lib/api";
+import { PlanBadge } from "@/components/app/PlanBadge";
+import { dashboardLogout, type PlanSummary } from "@/lib/api";
 
 interface TopbarProps {
   tenantName: string;
+  plan: PlanSummary;
 }
 
-export function Topbar({ tenantName }: TopbarProps) {
+/** During the beta every app has everything, whatever its plan. */
+const planLabel = (plan: PlanSummary) =>
+  plan.id === "pro"
+    ? "Pro"
+    : plan.id === "custom"
+      ? "Custom"
+      : plan.phase === "live"
+        ? "Free"
+        : "Free beta";
+
+export function Topbar({ tenantName, plan }: TopbarProps) {
   const { isPending, navigate } = useNavigation();
   const [loggingOut, setLoggingOut] = useState(false);
 
@@ -37,13 +50,22 @@ export function Topbar({ tenantName }: TopbarProps) {
       />
       <div className="flex h-14 items-center justify-between gap-3 border-b border-[var(--color-border)] px-3 sm:px-5 lg:px-6">
         <div className="flex min-w-0 items-center gap-2">
-          <MobileNav />
+          <MobileNav plan={plan} />
           <span
             className="text-body truncate text-[var(--color-text-secondary)]"
             title={tenantName}
           >
             {tenantName}
           </span>
+          <Link
+            href="/app/usage"
+            title="Usage and plan"
+            className="flex h-10 shrink-0 items-center"
+          >
+            <PlanBadge className="transition-colors hover:border-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]">
+              {planLabel(plan)}
+            </PlanBadge>
+          </Link>
         </div>
         <button
           type="button"

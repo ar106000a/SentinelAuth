@@ -89,10 +89,26 @@ export async function apiFetch<T>(
   return body.data;
 }
 
+export interface PlanSummary {
+  id: "free" | "pro" | "custom";
+  /** beta: no end date yet. notice: date known. live: limits apply. */
+  phase: "beta" | "notice" | "live";
+  foundingOffer: boolean;
+}
+
 export interface DashboardMe {
   tenantId: string;
   tenantName: string;
   settings: { riskThreshold: number; failOpen: boolean };
+  plan: PlanSummary;
+}
+
+export function renameApp(name: string) {
+  return apiFetch<{ tenantId: string; tenantName: string }>(
+    "/dashboard/me",
+    { method: "PUT", body: JSON.stringify({ name }) },
+    { redirectOnAuthError: true }
+  );
 }
 
 /**
@@ -555,9 +571,8 @@ export interface CheckoutConfig {
 }
 
 export interface BillingOverview {
-  plan: "free" | "pro" | "custom";
-  /** beta: no end date yet. notice: date known. live: limits apply. */
-  phase: "beta" | "notice" | "live";
+  plan: PlanSummary["id"];
+  phase: PlanSummary["phase"];
   limitsStartAt: string | null;
   usage: {
     emails: number;

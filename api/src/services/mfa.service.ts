@@ -134,8 +134,7 @@ export async function enableMfa(
         "MFA has not been initiated. Call /mfa/setup first."
       );
     }
-    const secret = decryptMfaSecret(user.mfaSecret);
-    const isValid = (await verify({ token: code, secret })).valid;
+    const isValid = await verifyTotpCode(user.mfaSecret, code);
 
     if (!isValid) {
       throw new AuthenticationError("Invalid authentication code");
@@ -192,8 +191,7 @@ export async function disableMfa(input: DisableMfaInput): Promise<void> {
       }
     }
 
-    const secret = decryptMfaSecret(user.mfaSecret);
-    const isValid = (await verify({ token: code, secret })).valid;
+    const isValid = await verifyTotpCode(user.mfaSecret, code);
 
     if (!isValid) {
       throw new AuthenticationError("Invalid authentication code!");
@@ -216,13 +214,24 @@ export async function disableMfa(input: DisableMfaInput): Promise<void> {
   });
 }
 
+/** An authenticator code changes every 30 seconds. */
+const TOTP_STEP_SECONDS = 30;
+
+/**
+ * Accepts the current code and the ones just before and after it, so a code
+ * typed as it changes, or from a phone whose clock is a little off, still
+ * works. RFC 6238 (section 5.2) recommends allowing no more than one step.
+ */
 export async function verifyTotpCode(
   encryptedSecret: string,
   code: string
 ): Promise<boolean> {
-  const secret = decryptMfaSecret(encryptedSecret);
-  const isValid = (await verify({ token: code, secret })).valid;
-  return isValid;
+  const { valid } = await verify({
+    token: code,
+    secret: decryptMfaSecret(encryptedSecret),
+    epochTolerance: TOTP_STEP_SECONDS,
+  });
+  return valid;
 }
 
 export interface MfaVerifyInput {

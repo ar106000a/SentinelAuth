@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { Check } from "lucide-react";
 import { buttonVariants } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
+import { PlanBadge } from "@/components/app/PlanBadge";
 import { cn } from "@/lib/cn";
 import { getPricingStatus, type PricingStatus } from "@/lib/beta";
 import { LEGAL } from "@/lib/legal";
@@ -25,6 +26,9 @@ const n = (value: number) => value.toLocaleString("en-US");
 interface Plan {
   name: string;
   price: string;
+  /** The usual price, struck through next to a lower one. */
+  usualPrice?: string;
+  badge?: string;
   period: string;
   summary: string;
   features: string[];
@@ -32,7 +36,7 @@ interface Plan {
   highlighted?: boolean;
 }
 
-const plansFor = (phase: Phase): Plan[] => [
+const plansFor = (phase: Phase, foundingOpen: boolean): Plan[] => [
   {
     name: "Free",
     price: "$0",
@@ -51,8 +55,19 @@ const plansFor = (phase: Phase): Plan[] => [
   },
   {
     name: "Pro",
-    price: usd(PRICING.PRO_USD_PER_MONTH),
-    period: phase === "live" ? "per month" : "per month, once the beta ends",
+    ...(foundingOpen
+      ? {
+          price: usd(FOUNDING_USD_PER_MONTH),
+          usualPrice: usd(PRICING.PRO_USD_PER_MONTH),
+          badge: `${PRICING.FOUNDING_DISCOUNT_PERCENT}% off for a year`,
+          period: `per month for the first ${PRICING.FOUNDING_APPS} apps, once the beta ends`,
+        }
+      : {
+          price: usd(PRICING.PRO_USD_PER_MONTH),
+          badge: phase === "live" ? undefined : "Free in the beta",
+          period:
+            phase === "live" ? "per month" : "per month, once the beta ends",
+        }),
     summary: "For apps with real users.",
     features: [
       `${n(PRICING.PRO_MONTHLY_USERS)} monthly active users`,
@@ -67,7 +82,9 @@ const plansFor = (phase: Phase): Plan[] => [
       label:
         phase === "live"
           ? "Start free, then upgrade"
-          : "Start free in the beta",
+          : foundingOpen
+            ? "Claim a founding place"
+            : "Start free in the beta",
       href: "/register",
     },
     highlighted: true,
@@ -181,7 +198,7 @@ const questions: Question[] = [
 ];
 
 export default async function PricingPage() {
-  const { phase, betaEndsAt } = await getPricingStatus();
+  const { phase, betaEndsAt, foundingOpen } = await getPricingStatus();
   const endDate =
     betaEndsAt?.toLocaleDateString("en-GB", {
       day: "numeric",
@@ -208,18 +225,28 @@ export default async function PricingPage() {
       </header>
 
       <div className="mt-12 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {plansFor(phase).map((plan) => (
+        {plansFor(phase, foundingOpen).map((plan) => (
           <Card
             key={plan.name}
             className={cn(
               "flex flex-col p-6",
-              plan.highlighted && "border-[var(--color-text-secondary)]"
+              plan.highlighted &&
+                "border-[var(--color-text-secondary)] bg-[var(--color-surface-raised)]"
             )}
           >
-            <h2 className="text-display-md">{plan.name}</h2>
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-display-md">{plan.name}</h2>
+              {plan.badge && <PlanBadge solid>{plan.badge}</PlanBadge>}
+            </div>
             <p className="text-caption mt-1">{plan.summary}</p>
             <p className="mt-6">
               <span className="text-display-xl">{plan.price}</span>
+              {plan.usualPrice && (
+                <s className="text-display-md ml-2 text-[var(--color-text-secondary)]">
+                  <span className="sr-only">Usual price </span>
+                  {plan.usualPrice}
+                </s>
+              )}
               <span className="text-caption mt-1 block">{plan.period}</span>
             </p>
             <ul className="text-body mt-6 flex-1 space-y-2.5 text-[var(--color-text-secondary)]">
@@ -248,7 +275,7 @@ export default async function PricingPage() {
         ))}
       </div>
 
-      {phase !== "live" && (
+      {foundingOpen && (
         <section
           id="founding"
           aria-labelledby="founding-title"

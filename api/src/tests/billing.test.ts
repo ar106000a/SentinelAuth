@@ -32,7 +32,9 @@ import {
   users,
 } from "../db/schema/index.js";
 import {
+  foundingPlacesOpen,
   getBillingOverview,
+  getPlanSummary,
   getUsage,
   isEnforced,
   setExtraEmailsCap,
@@ -311,6 +313,42 @@ describe("founding apps", () => {
     await startTenantPlan(id);
     expect((await tenantRow(id)).founding).toBe(taken < FOUNDING_APPS);
     expect((await tenantRow(id)).limitsStartAt).toBeNull();
+  });
+});
+
+describe("getPlanSummary", () => {
+  it("follows the beta switch and the founding discount", async () => {
+    const id = await makeTenant({ founding: true, limitsStartAt: inDays(-1) });
+    expect(await getPlanSummary(id)).toEqual({
+      id: "free",
+      phase: "live",
+      foundingOffer: true,
+    });
+
+    env.BETA_ENDS_AT = inDays(5);
+    expect((await getPlanSummary(id)).phase).toBe("notice");
+    env.BETA_ENDS_AT = undefined;
+    expect((await getPlanSummary(id)).phase).toBe("beta");
+
+    await adminDb
+      .update(tenants)
+      .set({ plan: "pro", foundingDiscountUsedAt: new Date() })
+      .where(eq(tenants.id, id));
+    expect(await getPlanSummary(id)).toMatchObject({
+      id: "pro",
+      foundingOffer: false,
+    });
+  });
+});
+
+describe("foundingPlacesOpen", () => {
+  it("is open during the beta while places are left, never after", async () => {
+    expect(await foundingPlacesOpen()).toBe(false); // beforeEach ended the beta
+    env.BETA_ENDS_AT = undefined;
+    const taken = (
+      await adminDb.select().from(tenants).where(eq(tenants.founding, true))
+    ).length;
+    expect(await foundingPlacesOpen()).toBe(taken < FOUNDING_APPS);
   });
 });
 

@@ -1,12 +1,20 @@
 import { z } from "zod";
 
 export const MIN_PASSWORD_LENGTH = 12;
+
+/** The app's name. Trimmed first, so spaces don't count towards the length. */
+export const tenantNameSchema = z
+  .string("Name is required")
+  .trim()
+  .min(2, "Name must be at least 2 characters long")
+  .max(100, "Name must be at most 100 characters long")
+  // It ends up in authenticator apps and emails.
+  .regex(/^\P{Cc}*$/u, "Name must be a single line of text");
+
+export const updateTenantSchema = z.object({ name: tenantNameSchema });
+
 export const registerTenantSchema = z.object({
-  name: z
-    .string()
-    .min(2, " Name must be at least 2 characters long")
-    .max(100, "Name must be under 100 characters")
-    .trim(),
+  name: tenantNameSchema,
   adminEmail: z.email("Must be a valid Email Address").toLowerCase().trim(),
   password: z
     .string()

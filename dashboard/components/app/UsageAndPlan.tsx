@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { AlertTriangle, CalendarClock } from "lucide-react";
 import { Card } from "@/components/ui/Card";
 import { Button, buttonVariants } from "@/components/ui/Button";
@@ -15,7 +16,8 @@ import {
 } from "@/lib/api";
 import { LEGAL } from "@/lib/legal";
 import { loadPaddle } from "@/lib/paddle";
-import { FOUNDING_USD_PER_MONTH, PRICING, usd } from "@/lib/pricing";
+import { PRO_TIMES_FREE } from "@/lib/pricing";
+import { ProOffer } from "@/components/app/ProOffer";
 import { ExtraEmails } from "@/components/app/ExtraEmails";
 import { useToast } from "@/lib/toast";
 
@@ -77,7 +79,18 @@ function Meter({
   );
 }
 
+/** The closest an app is to one of its monthly limits, from 0 to 1 or more. */
+function nearestLimit({ usage, limits }: BillingOverview) {
+  const emails = { share: usage.emails / limits.emails, what: "emails" };
+  const people = {
+    share: usage.activeUsers / limits.activeUsers,
+    what: "active users",
+  };
+  return people.share > emails.share ? people : emails;
+}
+
 function StatusNote({ billing }: { billing: BillingOverview }) {
+  const nearest = nearestLimit(billing);
   if (billing.signupsPaused) {
     return (
       <Card
@@ -92,6 +105,8 @@ function StatusNote({ billing }: { billing: BillingOverview }) {
           New sign-ups are paused until {formatDate(billing.usage.resetsAt)}.
           Existing users can still sign in, and their codes keep going out up to{" "}
           {n(billing.limits.emailCeiling)} emails.
+          {billing.plan === "free" &&
+            " Upgrade to Pro below to reopen sign-ups now."}
           {billing.extraEmails.available &&
             billing.usage.activeUsers < billing.limits.activeUsers &&
             (billing.extraEmails.capUsd === null
@@ -101,7 +116,23 @@ function StatusNote({ billing }: { billing: BillingOverview }) {
       </Card>
     );
   }
-  if (billing.phase === "live") return null;
+  if (billing.phase === "live") {
+    if (billing.plan !== "free" || nearest.share < 0.8) return null;
+    return (
+      <Card className="flex gap-3 border-[var(--color-risk-mid)]/40 p-5">
+        <AlertTriangle
+          aria-hidden="true"
+          className="mt-0.5 h-4 w-4 shrink-0 text-[var(--color-risk-mid)]"
+        />
+        <p className="text-body">
+          You&apos;ve used {Math.floor(nearest.share * 100)}% of this
+          month&apos;s {nearest.what}. At 100%, new sign-ups pause until{" "}
+          {formatDate(billing.usage.resetsAt)}. Pro has {PRO_TIMES_FREE} times
+          the room.
+        </p>
+      </Card>
+    );
+  }
   return (
     <Card className="flex gap-3 p-5">
       <CalendarClock
@@ -111,20 +142,20 @@ function StatusNote({ billing }: { billing: BillingOverview }) {
       <p className="text-body">
         {billing.phase === "notice" && billing.limitsStartAt
           ? `The free beta ends for your app on ${formatDate(billing.limitsStartAt)}. Until then nothing is limited; from that day these limits apply.`
-          : "SentinelAuth is free during the beta. Nothing is limited or charged yet; these are the limits for afterwards."}
+          : "SentinelAuth is free during the beta. Nothing is limited or charged yet; the limits below are for afterwards."}
       </p>
     </Card>
   );
 }
 
-const PLAN_NAMES: Record<BillingOverview["plan"], string> = {
-  free: "Free plan",
+const PLAN_NAMES = {
   pro: "Pro plan",
   custom: "Custom plan",
-};
+} as const;
 
 /** This month's usage against the plan's limits, and upgrading to Pro. */
 export function UsageAndPlan() {
+  const router = useRouter();
   const { toast } = useToast();
   const [billing, setBilling] = useState<BillingOverview | null>(null);
   const [loadError, setLoadError] = useState(false);
@@ -153,6 +184,8 @@ export function UsageAndPlan() {
       const next = await load().catch(() => null);
       if (next?.plan === "pro") {
         toast({ variant: "success", title: "Your app is on Pro" });
+        // The menu and top bar show the plan too.
+        router.refresh();
         break;
       }
       await new Promise((resolve) => setTimeout(resolve, 3000));
@@ -206,9 +239,6 @@ export function UsageAndPlan() {
   }
 
   const { subscription } = billing;
-  const price = billing.foundingOffer
-    ? FOUNDING_USD_PER_MONTH
-    : PRICING.PRO_USD_PER_MONTH;
 
   return (
     <div className="space-y-4">
@@ -223,89 +253,82 @@ export function UsageAndPlan() {
             Resets on {formatDate(billing.usage.resetsAt)} (UTC).
           </p>
         </div>
-        <Meter
-          label="Emails to your users"
-          used={billing.usage.emails}
-          limit={billing.limits.emails}
-        />
-        <Meter
-          label="Active users"
-          used={billing.usage.activeUsers}
-          limit={billing.limits.activeUsers}
-        />
+        <div className="grid gap-6 sm:grid-cols-2 sm:gap-8">
+          <Meter
+            label="Emails to your users"
+            used={billing.usage.emails}
+            limit={billing.limits.emails}
+          />
+          <Meter
+            label="Active users"
+            used={billing.usage.activeUsers}
+            limit={billing.limits.activeUsers}
+          />
+        </div>
       </Card>
 
-      <Card className="space-y-4 p-6">
-        <div>
-          <h2 className="text-body font-medium text-[var(--color-text-primary)]">
-            {PLAN_NAMES[billing.plan]}
-          </h2>
-          <p className="text-caption mt-1">
-            {billing.plan === "custom" ? (
-              "These limits were agreed for your app. Write to us to change them."
-            ) : billing.plan === "pro" ? (
-              subscription?.endsAt ? (
-                `Cancelled: Pro stays on until ${formatDate(subscription.endsAt)}, then your app moves to Free.`
-              ) : subscription?.status === "past_due" ? (
-                "Your last payment failed. Update your card to keep Pro."
-              ) : subscription?.renewsAt ? (
-                `Renews on ${formatDate(subscription.renewsAt)}.`
-              ) : (
-                "Pro is on for your app."
-              )
+      {billing.plan === "free" ? (
+        <ProOffer
+          billing={billing}
+          freeUntil={
+            billing.limitsStartAt ? formatDate(billing.limitsStartAt) : null
+          }
+          upgrade={
+            billing.checkout ? (
+              <Button
+                size="lg"
+                disabled={busy || confirming}
+                onClick={() => void upgrade()}
+              >
+                {confirming ? "Confirming payment…" : "Upgrade to Pro"}
+              </Button>
             ) : (
-              <>
-                Pro raises the limits to {n(PRICING.PRO_MONTHLY_USERS)} active
-                users and {n(PRICING.PRO_MONTHLY_EMAILS)} emails, and adds a
-                custom auth domain and cookie sessions, for {usd(price)} a month
-                {billing.foundingOffer &&
-                  ` for your first ${PRICING.FOUNDING_MONTHS} months, then ${usd(PRICING.PRO_USD_PER_MONTH)}`}
-                .
-              </>
+              <a
+                className={buttonVariants({ size: "lg" })}
+                href={`mailto:${LEGAL.CONTACT_EMAIL}?subject=${encodeURIComponent("Upgrade to Pro")}`}
+              >
+                Email us to upgrade
+              </a>
+            )
+          }
+        />
+      ) : (
+        <Card className="space-y-4 p-6">
+          <div>
+            <h2 className="text-body font-medium text-[var(--color-text-primary)]">
+              {PLAN_NAMES[billing.plan]}
+            </h2>
+            <p className="text-caption mt-1">
+              {billing.plan === "custom"
+                ? "These limits were agreed for your app. Write to us to change them."
+                : subscription?.endsAt
+                  ? `Cancelled: Pro stays on until ${formatDate(subscription.endsAt)}, then your app moves to Free.`
+                  : subscription?.status === "past_due"
+                    ? "Your last payment failed. Update your card to keep Pro."
+                    : subscription?.renewsAt
+                      ? `Renews on ${formatDate(subscription.renewsAt)}.`
+                      : "Pro is on for your app."}
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {subscription && (
+              <Button
+                variant="secondary"
+                disabled={busy}
+                onClick={() => void manage()}
+              >
+                Manage subscription
+              </Button>
             )}
-          </p>
-        </div>
-        {billing.foundingOffer && billing.plan === "free" && (
-          <p className="text-caption text-[var(--color-text-primary)]">
-            Your app is one of the first {PRICING.FOUNDING_APPS}, so the
-            founding price applies automatically.
-          </p>
-        )}
-        <div className="flex flex-wrap gap-2">
-          {billing.plan !== "free"
-            ? subscription && (
-                <Button
-                  variant="secondary"
-                  disabled={busy}
-                  onClick={() => void manage()}
-                >
-                  Manage subscription
-                </Button>
-              )
-            : billing.phase === "live" &&
-              (billing.checkout ? (
-                <Button
-                  disabled={busy || confirming}
-                  onClick={() => void upgrade()}
-                >
-                  {confirming ? "Confirming payment…" : "Upgrade to Pro"}
-                </Button>
-              ) : (
-                <a
-                  className={buttonVariants()}
-                  href={`mailto:${LEGAL.CONTACT_EMAIL}?subject=${encodeURIComponent("Upgrade to Pro")}`}
-                >
-                  Email us to upgrade
-                </a>
-              ))}
-          <Link
-            href="/pricing"
-            className={buttonVariants({ variant: "ghost" })}
-          >
-            Compare plans
-          </Link>
-        </div>
-      </Card>
+            <Link
+              href="/pricing"
+              className={buttonVariants({ variant: "ghost" })}
+            >
+              Compare plans
+            </Link>
+          </div>
+        </Card>
+      )}
 
       {billing.phase === "live" && billing.plan === "pro" && subscription && (
         <ExtraEmails billing={billing} onChange={setBilling} />
