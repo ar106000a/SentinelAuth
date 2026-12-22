@@ -15,7 +15,7 @@ npm install @sentinelauth/sdk
 ```
 
 You need two values from the SentinelAuth dashboard: your **API URL** and your
-tenant **API key**.
+**publishable key** (`pk_…`, under API keys).
 
 ## Quick start (5 minutes)
 
@@ -121,7 +121,7 @@ if (result?.mfaRequired) {
 `handleOAuthCallback()` throws a `SentinelAuthError` with a readable message
 when the user cancelled or Google sign-in failed (`error.code`:
 `access_denied`, `account_exists`, `email_not_verified`, `google_failed`,
-`google_not_enabled`). Accounts created through Google have no password until
+`google_not_enabled`, `signups_paused`). Accounts created through Google have no password until
 the user sets one through "Forgot password?".
 
 ## Components

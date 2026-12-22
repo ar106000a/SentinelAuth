@@ -331,5 +331,5 @@ Ledgerline (`reference-app/`) is the full worked example.
 | Refresh-token transport design   | `P0-6-refresh-token-transport-plan.md`, `docs/history/tenant-transport-log.md` |
 | Production deployment            | `deploy/README.md`                                                             |
 | Contributing and security policy | `CONTRIBUTING.md`, `SECURITY.md`                                               |
-| Release notes                    | `CHANGELOG.md`, `docs/releases/v0.2.0.md`                                      |
+| Release notes                    | `CHANGELOG.md`, `docs/releases/`                                               |
 | Full project report              | `docs/final-documentation.docx`                                                |

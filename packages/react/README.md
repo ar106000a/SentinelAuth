@@ -11,7 +11,8 @@ which is installed with it.
 npm install @sentinelauth/react
 ```
 
-You need your **API URL** and tenant **API key** from the SentinelAuth dashboard.
+You need your **API URL** and **publishable key** (`pk_…`, under API keys) from
+the SentinelAuth dashboard.
 
 ## Quick start: Next.js App Router (5 minutes)
 
