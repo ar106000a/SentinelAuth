@@ -17,6 +17,7 @@ import {
   riskLogs,
   sessions,
   tenants,
+  tenantUsage,
   userIdentities,
   users,
 } from "../db/schema/index.js";
@@ -24,8 +25,10 @@ import { cleanupTenants, seedTenant } from "./utils/seed.js";
 import { encryptPrivateKey, hashPassword } from "../utils/crypto.js";
 import { exchangeGoogleCode } from "../lib/google-oauth.js";
 import { sendGoogleLinkedEmail } from "../services/email.service.js";
+import { usageMonth } from "../services/billing.service.js";
 import { getRiskScore } from "../services/risk.service.js";
 import { env } from "../config/env.js";
+import { PLANS } from "../config/plans.js";
 
 vi.mock("../lib/google-oauth.js", async (importOriginal) => {
   const actual =
@@ -330,6 +333,40 @@ describe("callback and exchange", () => {
     expect(
       new URL(cb.headers.get("location")!).searchParams.get("sentinel_error")
     ).toBe("google_failed");
+  });
+});
+
+describe("after the beta, over the plan's limit", () => {
+  it("refuses a new Google user but signs an existing one in", async () => {
+    const known = profile();
+    await signInWithGoogle(known);
+    env.BETA_ENDS_AT = new Date(Date.now() - 1000);
+    await adminDb
+      .update(tenants)
+      .set({ limitsStartAt: new Date(Date.now() - 1000) })
+      .where(eq(tenants.id, tenantId));
+    await adminDb
+      .insert(tenantUsage)
+      .values({
+        tenantId,
+        month: usageMonth(),
+        activeUsers: PLANS.free.activeUsers,
+      })
+      .onConflictDoUpdate({
+        target: [tenantUsage.tenantId, tenantUsage.month],
+        set: { activeUsers: PLANS.free.activeUsers },
+      });
+    try {
+      const { landing: refused } = await signInWithGoogle(profile());
+      expect(refused.searchParams.get("sentinel_error")).toBe("signups_paused");
+      const { landing: allowed } = await signInWithGoogle(known);
+      expect(allowed.searchParams.get("sentinel_code")).toBeTruthy();
+    } finally {
+      env.BETA_ENDS_AT = undefined;
+      await adminDb
+        .delete(tenantUsage)
+        .where(eq(tenantUsage.tenantId, tenantId));
+    }
   });
 });
 

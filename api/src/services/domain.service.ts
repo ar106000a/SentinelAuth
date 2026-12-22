@@ -14,6 +14,7 @@ import {
 import { env } from "../config/env";
 import { ConflictError, NotFoundError, ValidationError } from "../utils/error";
 import { effectiveMode, shouldBumpTransportVersion } from "../lib/transport";
+import { requirePro } from "./billing.service";
 
 export interface DomainCheckResult {
   name: "cname" | "txt" | "probe";
@@ -386,6 +387,8 @@ export async function setCustomDomain(tenantId: string, rawDomain: string) {
         domainVerificationToken: tenants.domainVerificationToken,
         transportVersion: tenants.transportVersion,
         settings: tenants.settings,
+        plan: tenants.plan,
+        limitsStartAt: tenants.limitsStartAt,
       })
       .from(tenants)
       .where(eq(tenants.id, tenantId))
@@ -408,6 +411,8 @@ export async function setCustomDomain(tenantId: string, rawDomain: string) {
         version: tenant.transportVersion,
       };
     }
+
+    requirePro(tenant, "A custom auth domain");
 
     // Changing to a different domain while choice is cookie would break active cookie users.
     if ((tenant.settings?.tokenTransport ?? "body") === "cookie") {

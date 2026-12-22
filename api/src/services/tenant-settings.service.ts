@@ -13,6 +13,7 @@ import {
   isSameSiteOrigin,
   shouldBumpTransportVersion,
 } from "../lib/transport";
+import { requirePro } from "./billing.service";
 
 export interface OriginWarning {
   origin: string;
@@ -103,6 +104,8 @@ export async function updateTenantSettings(
         settings: tenants.settings,
         customDomain: tenants.customDomain,
         domainStatus: tenants.domainStatus,
+        plan: tenants.plan,
+        limitsStartAt: tenants.limitsStartAt,
       })
       .from(tenants)
       .where(eq(tenants.id, tenantId))
@@ -117,6 +120,9 @@ export async function updateTenantSettings(
     const currentChoice: TokenTransportChoice =
       current.tokenTransport ?? "body";
 
+    if (updates.tokenTransport === "cookie" && currentChoice !== "cookie") {
+      requirePro(tenant, "Cookie sessions");
+    }
     if (
       updates.tokenTransport === "cookie" &&
       currentChoice !== "cookie" &&

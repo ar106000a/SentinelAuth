@@ -70,7 +70,7 @@ export function GoogleSignInCard() {
     return (
       <Card className="space-y-3 p-6">
         <Skeleton className="h-5 w-48" />
-        <Skeleton className="h-4 w-80" />
+        <Skeleton className="h-4 w-80 max-w-full" />
       </Card>
     );
   }

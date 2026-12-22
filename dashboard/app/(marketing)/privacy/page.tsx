@@ -281,6 +281,15 @@ const sections: LegalSection[] = [
               <td>Email delivery</td>
               <td>Recipient address and the email&apos;s content</td>
             </tr>
+            <tr>
+              <td>Paddle</td>
+              <td>Payments, only for tenants that buy Pro</td>
+              <td>
+                The buyer&apos;s name, email, address and payment details, which
+                go straight to Paddle, the tenant&apos;s ID, and how many extra
+                emails to charge for. No end-user data.
+              </td>
+            </tr>
           </tbody>
         </table>
         <p>
@@ -315,6 +324,10 @@ const sections: LegalSection[] = [
             <tr>
               <td>Remembered devices</td>
               <td>Deleted after {LEGAL.SECURITY_LOG_RETENTION} unused</td>
+            </tr>
+            <tr>
+              <td>Which users were active this month (for plan limits)</td>
+              <td>Deleted when the month ends; only the total is kept</td>
             </tr>
             <tr>
               <td>Sessions</td>

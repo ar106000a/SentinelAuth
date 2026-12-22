@@ -50,7 +50,7 @@ flowchart LR
   EU -- "Bearer access token" --> TB
 ```
 
-The tenant's own backend never calls SentinelAuth to check a user. It verifies the RS256 access token locally with the tenant's public key from the dashboard.
+The tenant's own backend never calls SentinelAuth to check a user. It verifies the RS256 access token locally with the tenant's public key, fetched from its JWKS URL or copied from the dashboard.
 
 ---
 
@@ -273,7 +273,7 @@ The full integration for a Next.js app is roughly ten small files:
 4. Add pages with `<SentinelAuthLoginFlow>`, `<SentinelAuthRegisterFlow>` and `<SentinelAuthPasswordResetFlow>`.
 5. Protect pages with `<RequireAuth>`; switch UI with `<SignedIn>` / `<SignedOut>`; use `useAuth()` for the user and `getToken()`.
 6. Optional: `<SentinelAuthMfaSetup>` on an account page.
-7. On the backend, verify `Authorization: Bearer <token>` with the tenant public key (RS256, issuer `sentinelauth`). Client-side guards are UX only.
+7. On the backend, verify `Authorization: Bearer <token>` against the tenant's JWKS URL (`/tenants/<id>/.well-known/jwks.json`) or its PEM public key (RS256, issuer `sentinelauth`). Client-side guards are UX only.
 
 Ledgerline (`reference-app/`) is the full worked example.
 
@@ -331,5 +331,5 @@ Ledgerline (`reference-app/`) is the full worked example.
 | Refresh-token transport design   | `P0-6-refresh-token-transport-plan.md`, `docs/history/tenant-transport-log.md` |
 | Production deployment            | `deploy/README.md`                                                             |
 | Contributing and security policy | `CONTRIBUTING.md`, `SECURITY.md`                                               |
-| Release notes                    | `CHANGELOG.md`, `docs/releases/v0.2.0.md`                                      |
+| Release notes                    | `CHANGELOG.md`, `docs/releases/`                                               |
 | Full project report              | `docs/final-documentation.docx`                                                |

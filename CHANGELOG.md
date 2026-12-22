@@ -8,6 +8,41 @@ deployment) are listed by release date.
 
 ### Added
 
+- **Pricing page** at `/pricing` on the dashboard site: free during the
+  beta, with the planned Free, Pro ($25 a month), Custom and Self-hosted plans and
+  the founding offer (first 50 apps, 50% off Pro for a year). The page
+  follows the beta switch below.
+- **Plans, usage limits and payments, off until `BETA_ENDS_AT` is set.**
+  - Emails and monthly active users are counted per tenant, and shown on a new
+    Usage page in the dashboard.
+  - Setting the date emails every tenant; limits start on it, or 30 days after
+    that tenant's email if later. At a limit new sign-ups pause
+    (`SIGNUPS_PAUSED`, and `signups_paused` from Google sign-in); existing users
+    still sign in, with emailed codes up to twice the email limit
+    (`EMAIL_LIMIT_REACHED`). Tenants are emailed at 80% and 100%.
+  - New custom domains and cookie sessions then need Pro
+    (`PLAN_UPGRADE_REQUIRED`); tenants already using them keep them.
+  - Free includes 5,000 active users and 5,000 emails a month, Pro 50,000 of
+    each. Custom limits are set per tenant with the `plan` script.
+  - Extra emails: a Pro tenant can pay $0.50 per 1,000 emails over its limit, up
+    to a monthly maximum it sets. Off by default, added to the next bill.
+    Migration `0015`.
+  - Pro through Paddle checkout (optional), or by hand with the `plan` script.
+  - Migration `0014` marks the 50 oldest verified tenants as founding apps.
+- **Refund Policy** at `/refunds`, and matching Terms and Privacy updates.
+- **SES bounce and complaint setup** in the deployment guide.
+- **Hosted quickstart** at `/quickstart` on the dashboard site: sign up,
+  allowed origins, the React provider, sign-in and sign-up pages, protected
+  pages, and verifying tokens on the backend with the JWKS URL, plus a
+  plain Web Components version and a go-live checklist. The header, footer
+  and homepage link to it.
+- **JWKS endpoint.** Each tenant's signing key is published at
+  `GET /tenants/<tenant-id>/.well-known/jwks.json`, so backends can verify
+  access tokens with any JWT library (for example `jose`'s
+  `createRemoteJWKSet`) instead of pasting the PEM key. Access tokens now
+  carry a `kid` header matching the key, and the dashboard's API keys page
+  shows the JWKS URL. After a signing-key rotation the set holds only the new
+  key, so libraries pick it up by themselves.
 - **Sign in with Google** for tenants' end users. Tenants turn it on in
   Dashboard → Settings, with their own Google OAuth client or SentinelAuth's
   shared one (when the deployment provides it). The sign-in component shows
@@ -24,8 +59,6 @@ deployment) are listed by release date.
     and turn MFA off with their authenticator code alone.
   - New audit events: "Google sign-in linked", "Google sign-in failed"; the
     sign-in method shows in each event's details.
-  - SDK: `signInWithGoogle()`, `handleOAuthCallback()`,
-    `getSignInProviders()`; `getMfaStatus()` now includes `hasPassword`.
   - API: migration 0013 (`user_identities`, optional password, tenant Google
     settings); new settings `API_PUBLIC_URL`, `GOOGLE_CLIENT_ID`,
     `GOOGLE_CLIENT_SECRET`.
@@ -43,17 +76,13 @@ deployment) are listed by release date.
   signing key is a separate action (it still signs everyone out). The
   dashboard's API keys page always shows the publishable key and the token
   verification public key, which were previously shown only once.
-- SDK and React: a `publishableKey` option; `apiKey` still works with a
-  deprecation warning, and the SDK warns if it is given a secret key. Stored
-  sessions move over when the key changes, so switching or rolling keys
-  doesn't sign users out. The demo app reads
-  `NEXT_PUBLIC_SENTINEL_PUBLISHABLE_KEY` (old variable still read).
+- The demo app reads `NEXT_PUBLIC_SENTINEL_PUBLISHABLE_KEY` (old variable
+  still read).
 
 ### Added
 
 - `GET /api/auth/mfa/status` reports whether the signed-in user has
-  two-factor authentication on, with `getMfaStatus()` in the SDK and in
-  `useSentinelAuth()`. The access token doesn't carry this flag.
+  two-factor authentication on. The access token doesn't carry this flag.
 
 - Custom auth domains in the production deployment: Caddy issues their
   certificates on demand, asking `/internal/domain-allowed` (with the edge
@@ -100,9 +129,6 @@ deployment) are listed by release date.
 
 ### Changed
 
-- The SDK turns off FingerprintJS's usage statistics (`monitoring: false`),
-  so visitors' browsers no longer send occasional requests to FingerprintJS's
-  servers.
 - The SentinelAuth logo (a keyhole inside a risk gauge) in `brand/`, as SVG
   and PNG, and in the dashboard: browser-tab and home-screen icons, and the
   mark beside the name in the site header, footer, sign-in page and app
@@ -126,9 +152,52 @@ deployment) are listed by release date.
   store the login's coordinates in `risk_logs.geo_lat` and `geo_lng`; before,
   they were only inside the event's `features`.
 
+- **Dashboard layout and usability.** The sidebar stays in place while the page
+  scrolls, becomes a slide-in menu on phones and tablets, and highlights only
+  the current page. Every page fits a phone. Error and warning text shows in its
+  colour again. Settings load before they can be edited, so a failed load can no
+  longer lead to saving an empty origins list, and unsaved changes show a bar
+  with Save and Discard. Filtering and paging keep the table on screen.
+
 - The dashboard, reference app and sample app self-host their fonts
   (`next/font/local`, SIL Open Font License), so builds no longer fail when
   Google Fonts doesn't respond.
+
+- The dashboard site shows its own fonts (Space Grotesk, Inter, JetBrains Mono)
+  instead of the visitor's system font.
+
+## @sentinelauth/sdk and @sentinelauth/react 0.3.0
+
+### Deprecated
+
+- The `apiKey` option and provider prop. Use `publishableKey` with your `pk_…`
+  key. `apiKey` still works, with a console warning.
+
+### Added
+
+- `publishableKey` in the SDK config and `<SentinelAuthProvider>`. The SDK
+  warns when it is given a secret key in a browser.
+- Sign in with Google: "Continue with Google" appears in the sign-in component
+  when the app has it turned on. For your own button: `getSignInProviders()`,
+  `signInWithGoogle()`, `hasOAuthCallback()` and `handleOAuthCallback()` in the
+  SDK; all but `hasOAuthCallback()` are also in `useSentinelAuth()`.
+- `getMfaStatus()` in the SDK and `useSentinelAuth()`: whether the signed-in
+  user has two-factor authentication on, and whether they have a password.
+- READMEs: verifying access tokens on a backend with the JWKS URL.
+
+### Changed
+
+- Stored sessions move over when the key changes, so switching to the
+  publishable key, or rolling it, doesn't sign users out.
+- `<sentinel-auth-mfa-disable>` asks only for the authenticator code when the
+  account has no password (created through Google).
+- FingerprintJS's usage statistics are off, so visitors' browsers no longer
+  send occasional requests to its servers.
+
+### Fixed
+
+- The sign-in component's "Forgot password?" link no longer fills with the
+  button colour on hover.
 
 ## @sentinelauth/sdk and @sentinelauth/react 0.2.0 — 2026-12-13
 

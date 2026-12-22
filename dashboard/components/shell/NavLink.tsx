@@ -9,12 +9,16 @@ interface NavLinkProps {
   href: string;
   icon: ReactNode;
   children: ReactNode;
+  /** Called on a plain click, e.g. to close the small-screen menu. */
+  onNavigate?: () => void;
 }
 
-export function NavLink({ href, icon, children }: NavLinkProps) {
+export function NavLink({ href, icon, children, onNavigate }: NavLinkProps) {
   const pathname = usePathname();
   const { navigate } = useNavigation();
-  const isActive = href === "/" ? pathname === "/" : pathname.startsWith(href);
+  // "/app" is the overview, and also the start of every other page's path.
+  const isActive =
+    pathname === href || (href !== "/app" && pathname.startsWith(`${href}/`));
 
   const handleClick = (e: MouseEvent<HTMLAnchorElement>) => {
     // Let the browser handle it natively for new-tab / new-window clicks —
@@ -23,6 +27,7 @@ export function NavLink({ href, icon, children }: NavLinkProps) {
       return;
     }
     e.preventDefault();
+    onNavigate?.();
     navigate(href);
   };
 
@@ -32,7 +37,7 @@ export function NavLink({ href, icon, children }: NavLinkProps) {
       onClick={handleClick}
       aria-current={isActive ? "page" : undefined}
       className={cn(
-        "flex items-center gap-3 rounded-[var(--radius-sm)] px-3 py-2 text-sm font-medium transition-colors",
+        "flex items-center gap-3 rounded-[var(--radius-sm)] px-3 py-2.5 text-sm lg:py-2 font-medium transition-colors",
         isActive
           ? "bg-[var(--color-surface-raised)] text-[var(--color-text-primary)]"
           : "text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text-primary)]"

@@ -18,6 +18,34 @@ import {
   generateSecretKey,
 } from "../utils/crypto";
 import { generatePublishableKey } from "../lib/api-keys";
+import { rsaPublicJwk, type RsaSigningJwk } from "../lib/jwk";
+import { env } from "../config/env";
+
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Where a tenant's public signing keys are published (JWKS, RFC 7517). */
+export function jwksUrl(tenantId: string): string {
+  return `${env.API_PUBLIC_URL}/tenants/${tenantId}/.well-known/jwks.json`;
+}
+
+/**
+ * The tenant's JSON Web Key Set: the public half of its current signing key.
+ * Only verified tenants have one; unknown or unverified tenants get a 404, so
+ * the endpoint can't be used to tell the two apart.
+ */
+export async function getTenantJwks(
+  tenantId: string
+): Promise<{ keys: RsaSigningJwk[] }> {
+  if (!UUID_PATTERN.test(tenantId)) throw new NotFoundError("Tenant");
+  const [t] = await adminDb
+    .select({ publicKey: tenants.publicKey, isVerified: tenants.isVerified })
+    .from(tenants)
+    .where(eq(tenants.id, tenantId))
+    .limit(1);
+  if (!t || !t.isVerified) throw new NotFoundError("Tenant");
+  return { keys: [rsaPublicJwk(t.publicKey)] };
+}
 
 /** How long a rolled key keeps working, so apps can switch without downtime. */
 export const KEY_ROLL_GRACE_MS = 24 * 60 * 60 * 1000;
@@ -26,6 +54,8 @@ export interface TenantKeysOutput {
   publishableKey: string;
   /** RSA public key (PEM) for verifying access tokens. Public by design. */
   publicKey: string;
+  /** The same key as a JWKS URL, for JWT libraries that fetch keys. */
+  jwksUrl: string;
   previousPublishableKeyExpiresAt: string | null;
   previousSecretKeyExpiresAt: string | null;
   /** Until when a secret key is still accepted from browsers; null if never. */
@@ -57,6 +87,7 @@ export async function getTenantKeys(
   return {
     publishableKey: t.publishableKey,
     publicKey: t.publicKey,
+    jwksUrl: jwksUrl(tenantId),
     previousPublishableKeyExpiresAt: iso(
       active(t.previousPublishableKeyExpiresAt)
     ),

@@ -1,4 +1,7 @@
+import type { Metadata } from "next";
 import { AuditLogTable } from "@/components/app/AuditLogTable";
+
+export const metadata: Metadata = { title: "Audit logs · SentinelAuth" };
 
 export default function AuditLogsPage() {
   return (

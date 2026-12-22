@@ -30,6 +30,7 @@ import { env } from "../config/env";
 import { lookupIp } from "../lib/geoip";
 import { checkAndRecordDeviceFingerprint } from "./device-fingerprint.service";
 import { issueInitialRefreshToken } from "./refresh-issuance.service";
+import { recordActiveUser } from "./metering.service";
 export interface MfaSetupOutput {
   secret: string;
   qrCodeDataUri: string;
@@ -468,6 +469,8 @@ export async function verifyMfaChallenge(
 
     userId = user.id;
   });
+
+  await recordActiveUser(tenantId, userId);
 
   return { accessToken, refreshToken, cookieMaxAgeSeconds, userId };
 }

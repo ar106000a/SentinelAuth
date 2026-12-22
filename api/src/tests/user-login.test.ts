@@ -15,6 +15,7 @@ import type {
   LoginMfaResponse,
 } from "@sentinelauth/types";
 import type { ApiSuccessResponse } from "@sentinelauth/types";
+import { getUsage } from "../services/billing.service.js";
 import { getRiskScore } from "../services/risk.service.js";
 
 vi.mock("../services/email.service.js", () => ({
@@ -127,6 +128,11 @@ describe("POST /api/auth/login", () => {
     expect(body.data.accessToken).toBeTruthy();
     expect(body.data.mfaRequired).toBe(false);
     expect(body.data.userId).toBeTruthy();
+    // Counted once as active this month; the sign-up code was one email.
+    expect(await getUsage(tenantId)).toMatchObject({
+      emails: 1,
+      activeUsers: 1,
+    });
 
     // JWT has 3 parts separated by dots
     expect(body.data.accessToken!.split(".")).toHaveLength(3);

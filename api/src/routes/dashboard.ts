@@ -4,6 +4,7 @@ import { loginTenant, logoutTenant } from "../services/tenant-auth.service";
 import { deleteCookie, setCookie } from "hono/cookie";
 import type { Context } from "hono";
 import { getCookieValues, parentCookieDomain } from "../lib/cookies";
+import { z } from "zod";
 import { env } from "../config/env";
 import { successResponse } from "../utils/response";
 import { dashboardAuth } from "../middleware/dashboard-auth";
@@ -45,6 +46,15 @@ import {
   riskDistributionQuerySchema,
   analyticsOverviewQuerySchema,
 } from "../validators/analytics.validator";
+import {
+  createPortalLink,
+  createProCheckout,
+} from "../services/paddle.service";
+import {
+  getBillingOverview,
+  setExtraEmailsCap,
+} from "../services/billing.service";
+import { EXTRA_EMAILS } from "../config/plans";
 import { loginSchema } from "../validators/dashboard.validator";
 import { clientIp } from "../lib/client-ip";
 import { tenantRateLimit } from "../middleware/rate-limit";
@@ -194,6 +204,37 @@ dashboard.put("/google-signin", dashboardAuth, async (c) => {
     await updateGoogleSignInSettings(c.get("tenantId"), parsed.data),
     200
   );
+});
+
+// Plan, limits and this month's usage.
+dashboard.get("/billing", dashboardAuth, async (c) => {
+  return successResponse(c, await getBillingOverview(c.get("tenantId")), 200);
+});
+
+dashboard.post("/billing/checkout", dashboardAuth, async (c) => {
+  return successResponse(c, await createProCheckout(c.get("tenantId")), 200);
+});
+
+const extraEmailsSchema = z.object({
+  /** Whole dollars a month, or null to turn extra emails off. */
+  capUsd: z.number().int().min(1).max(EXTRA_EMAILS.MAX_CAP_USD).nullable(),
+});
+
+dashboard.put("/billing/extra-emails", dashboardAuth, async (c) => {
+  const body = extraEmailsSchema.safeParse(
+    await c.req.json().catch(() => null)
+  );
+  if (!body.success) {
+    throw new ValidationError(
+      `Enter a whole amount from $1 to $${EXTRA_EMAILS.MAX_CAP_USD}`
+    );
+  }
+  await setExtraEmailsCap(c.get("tenantId"), body.data.capUsd);
+  return successResponse(c, await getBillingOverview(c.get("tenantId")), 200);
+});
+
+dashboard.post("/billing/portal", dashboardAuth, async (c) => {
+  return successResponse(c, await createPortalLink(c.get("tenantId")), 200);
 });
 
 dashboard.get("/domain", dashboardAuth, async (c) => {

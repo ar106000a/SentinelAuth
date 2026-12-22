@@ -45,7 +45,7 @@ export function DomainStatusBadge({ status }: { status: DomainStatus }) {
 
   return (
     <span
-      className={`inline-flex items-center rounded-[var(--radius-full)] border px-2.5 py-0.5 text-xs font-medium ${tone}`}
+      className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-[var(--radius-full)] border px-2.5 py-0.5 text-xs font-medium ${tone}`}
     >
       {STATUS_LABELS[status]}
     </span>
@@ -153,8 +153,11 @@ export function DomainOnboarding({ tenantId }: { tenantId: string }) {
           skip this now and stay in body/storage mode.
         </p>
 
-        <form onSubmit={handleSaveDomain} className="flex items-end gap-3">
-          <div className="flex-1">
+        <form
+          onSubmit={handleSaveDomain}
+          className="flex flex-wrap items-end gap-3"
+        >
+          <div className="min-w-0 basis-full sm:flex-1 sm:basis-0">
             <Input
               label="Custom domain"
               placeholder="auth.acme.com"

@@ -3,6 +3,8 @@
 import { useRef, type ReactNode } from "react";
 import { useGSAP } from "@gsap/react";
 import { gsap, prefersReducedMotion } from "@/lib/gsap";
+import Link from "next/link";
+import { ArrowRight } from "lucide-react";
 import { CodeWindow } from "@/components/marketing/CodeWindow";
 
 type Seg = {
@@ -184,6 +186,13 @@ export function SetupSection() {
             flow — MFA, device fingerprinting, and adaptive challenges included,
             no extra wiring required.
           </p>
+          <Link
+            href="/quickstart"
+            className="text-body mt-6 inline-flex items-center gap-1.5 font-medium text-[var(--color-text-primary)] underline-offset-4 hover:underline"
+          >
+            Read the quickstart
+            <ArrowRight className="h-4 w-4" />
+          </Link>
         </div>
       </div>
     </section>

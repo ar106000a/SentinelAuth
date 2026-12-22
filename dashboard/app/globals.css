@@ -14,10 +14,12 @@
   --color-surface: #14171b;
   --color-surface-hover: #1a1e24;
   --color-surface-raised: #1c2127;
+  --color-surface-elevated: var(--color-surface-raised);
 
   /* --- Borders ----------------------------------------------------------*/
   --color-border: #22262c;
   --color-border-strong: #2c3138;
+  --color-border-subtle: var(--color-border);
 
   /* --- Text -------------------------------------------------------------*/
   --color-text-primary: #e7e9ea;
@@ -33,6 +35,10 @@
      deleting a user IS a high-risk action in this product's vocabulary. */
   --color-danger: #ff3b5c;
   --color-danger-hover: #ff5470;
+
+  /* Status colours reuse the ends of the risk gradient. */
+  --color-success: var(--color-risk-low);
+  --color-warning: var(--color-risk-mid);
 
   /* --- Focus ring — visible, never a new hue ---------------------------*/
   --color-focus: #e7e9ea;
@@ -161,7 +167,14 @@ body {
   font-family: var(--font-body);
   font-size: 0.8125rem;
   line-height: 1.4;
-  color: var(--color-text-secondary);
+}
+
+/* Layered, so a colour utility on the same element wins (error and warning
+   text is a caption with a colour). */
+@layer components {
+  .text-caption {
+    color: var(--color-text-secondary);
+  }
 }
 
 .text-data {
@@ -310,6 +323,10 @@ body {
 }
 .legal-prose ul {
   list-style: disc;
+  padding-left: 1.25rem;
+}
+.legal-prose ol {
+  list-style: decimal;
   padding-left: 1.25rem;
 }
 .legal-prose li + li {

@@ -6,6 +6,8 @@ export interface RiskBadgeProps {
   score: number;
   /** Show the numeric score next to the dot. Off by default for dense table cells. */
   showValue?: boolean;
+  /** "lg" matches the other figures on a metric card. */
+  size?: "sm" | "lg";
   className?: string;
 }
 
@@ -19,6 +21,7 @@ export interface RiskBadgeProps {
 export function RiskBadge({
   score,
   showValue = true,
+  size = "sm",
   className,
 }: RiskBadgeProps) {
   const color = riskColor(score);
@@ -36,7 +39,13 @@ export function RiskBadge({
         aria-hidden="true"
       />
       {showValue && (
-        <span className="text-data text-xs text-[var(--color-text-secondary)]">
+        <span
+          className={
+            size === "lg"
+              ? undefined
+              : "text-data text-xs text-[var(--color-text-secondary)]"
+          }
+        >
           {score.toFixed(2)}
         </span>
       )}

@@ -521,6 +521,27 @@ Requests flow through middleware in the following order:
 
 ### Tenant Management Routes (`/tenants`)
 
+#### `GET /tenants/:tenantId/.well-known/jwks.json`
+
+- **Middleware**: IP rate limit only (`DEFAULT_RATE_LIMIT`); public, no key.
+- **Flow**: Looks up the tenant -> returns its current signing key as a JSON Web Key Set. Unknown, malformed and unverified tenant ids all return `404 NOT_FOUND`.
+- **Response** (plain JWKS, no `success` envelope; `Cache-Control: public, max-age=300`):
+  ```json
+  {
+    "keys": [
+      {
+        "kty": "RSA",
+        "n": "…",
+        "e": "AQAB",
+        "alg": "RS256",
+        "use": "sig",
+        "kid": "…"
+      }
+    ]
+  }
+  ```
+- `kid` is the key's RFC 7638 thumbprint. Access tokens carry the same `kid` in their header, so JWKS clients pick the key by it. After `POST /dashboard/keys/signing/rotate` the set holds only the new key.
+
 #### `POST /tenants/register`
 
 - **Body**: `{ name: string, adminEmail: string, password: string (min 12) }`
@@ -714,7 +735,7 @@ https:// {
 #### `GET /dashboard/keys`
 
 - **Middleware**: `dashboardAuth`
-- **Response**: `publishableKey`, `publicKey` (PEM), `previousPublishableKeyExpiresAt`, `previousSecretKeyExpiresAt`, `legacyKeysUntil`, `legacyBrowserUseAt` (expired times are returned as `null`). Never returns a secret.
+- **Response**: `publishableKey`, `publicKey` (PEM), `jwksUrl`, `previousPublishableKeyExpiresAt`, `previousSecretKeyExpiresAt`, `legacyKeysUntil`, `legacyBrowserUseAt` (expired times are returned as `null`). Never returns a secret.
 
 #### `POST /dashboard/keys/secret/roll`
 

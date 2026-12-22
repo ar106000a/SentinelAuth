@@ -127,16 +127,24 @@ const TEMPLATE = /* html */ `
     flex: 1;
     border-top: 1px solid var(--_border);
   }
-    .forgot-password-link {
-  background: none;
-  border: none;
-  color: var(--_primary);
-  font-size: 0.8125rem;
-  cursor: pointer;
-  padding: 0;
-  text-align: left;
-  text-decoration: underline;
-}
+
+  .forgot-password-link {
+    align-self: flex-start;
+    background: none;
+    border: none;
+    color: var(--_primary);
+    font-size: 0.8125rem;
+    cursor: pointer;
+    padding: 0;
+    text-align: left;
+    text-decoration: underline;
+  }
+
+  /* A text link: only the text changes, not the button-style fill above. */
+  .forgot-password-link:hover:not(:disabled) {
+    background: none;
+    color: var(--_primary-hover);
+  }
 </style>
 
 <form>

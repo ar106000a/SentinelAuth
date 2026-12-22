@@ -1,6 +1,12 @@
 "use client";
 
-import { useEffect, useRef, type ReactNode, type MouseEvent } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  type ReactNode,
+  type MouseEvent,
+} from "react";
 import { X } from "lucide-react";
 import { cn } from "@/lib/cn";
 
@@ -30,6 +36,8 @@ export function Dialog({
   className,
 }: DialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
+  // Unique per dialog: a page can hold several.
+  const id = useId();
 
   useEffect(() => {
     const dialog = ref.current;
@@ -60,21 +68,21 @@ export function Dialog({
       ref={ref}
       onClose={handleClose}
       onClick={handleBackdropClick}
-      aria-labelledby="dialog-title"
-      aria-describedby={description ? "dialog-description" : undefined}
+      aria-labelledby={`${id}-title`}
+      aria-describedby={description ? `${id}-description` : undefined}
       className={cn(
-        "m-auto w-full max-w-md rounded-[var(--radius-lg)] border border-[var(--color-border-strong)] bg-[var(--color-surface)] p-6 text-[var(--color-text-primary)] backdrop:bg-black/60",
+        "m-auto w-[calc(100%-2rem)] max-w-md break-words rounded-[var(--radius-lg)] border border-[var(--color-border-strong)] bg-[var(--color-surface)] p-6 text-[var(--color-text-primary)] backdrop:bg-black/60",
         className
       )}
     >
       <div className="mb-4 flex items-start justify-between gap-4">
-        <div className="space-y-1">
-          <h2 id="dialog-title" className="text-display-md">
+        <div className="min-w-0 space-y-1">
+          <h2 id={`${id}-title`} className="text-display-md">
             {title}
           </h2>
           {description && (
             <p
-              id="dialog-description"
+              id={`${id}-description`}
               className="text-body text-[var(--color-text-secondary)]"
             >
               {description}
@@ -85,7 +93,7 @@ export function Dialog({
           type="button"
           onClick={() => onOpenChange(false)}
           aria-label="Close dialog"
-          className="rounded-[var(--radius-sm)] p-1 text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text-primary)]"
+          className="shrink-0 rounded-[var(--radius-sm)] p-2 text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text-primary)]"
         >
           <X className="h-4 w-4" aria-hidden="true" />
         </button>

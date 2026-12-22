@@ -20,6 +20,7 @@ import healthRoutes from "./routes/health";
 import tenantRoutes from "./routes/tenants";
 import dashboardRoutes from "./routes/dashboard";
 import internalRoutes from "./routes/internal";
+import webhookRoutes from "./routes/webhooks";
 import { tenantContext } from "./middleware/tenant-context";
 import { transportContext } from "./middleware/transport-context";
 import {
@@ -32,6 +33,8 @@ import { assertRlsEnabled } from "./db/assert-rls";
 import { startCleanupJob } from "./services/refresh-cleanup.service";
 import { startRetentionJob } from "./services/data-retention.service";
 import { startDomainRecheckJob } from "./services/domain-recheck.service";
+import { checkoutConfig } from "./services/billing.service";
+import { startBillingNoticesJob } from "./services/billing-notices.service";
 import { setFlowTraceLogging } from "@sentinelauth/types";
 
 const app = new Hono();
@@ -160,6 +163,16 @@ app.route("/dashboard", dashboardRoutes);
 // Edge-only routes (Section 7.10): outside /api, so no tenantContext and no
 // tenant CORS. Authenticated with X-Edge-Secret inside the route.
 app.route("/internal", internalRoutes);
+app.route("/webhooks", webhookRoutes);
+
+// Public: when the free beta ends, so the pricing page follows the switch,
+// and what the /pay page needs to open a Paddle checkout.
+app.get("/pricing/status", (c) =>
+  successResponse(c, {
+    betaEndsAt: env.BETA_ENDS_AT?.toISOString() ?? null,
+    checkout: checkoutConfig(),
+  })
+);
 
 //Test Protected Route. ll be replaced later by real routes in upcoming days
 app.get("/ping", (c) => {
@@ -182,6 +195,7 @@ if (process.env.NODE_ENV !== "test") {
       startCleanupJob();
       startRetentionJob();
       startDomainRecheckJob();
+      startBillingNoticesJob();
       serve({
         fetch: app.fetch,
         port: env.PORT,

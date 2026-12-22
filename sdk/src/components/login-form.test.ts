@@ -188,6 +188,15 @@ describe("sentinel-auth-login", () => {
     expect(handler).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps the forgot-password link unfilled on hover", () => {
+    const el = document.createElement("sentinel-auth-login") as any;
+    document.body.appendChild(el);
+
+    const css = el.shadowRoot.querySelector("style").textContent as string;
+    const rule = css.match(/\.forgot-password-link:hover[^{]*\{([^}]*)\}/);
+    expect(rule?.[1]).toContain("background: none");
+  });
+
   describe("Continue with Google", () => {
     const flush = () => new Promise((r) => setTimeout(r, 0));
 
