@@ -135,6 +135,8 @@ services:
     environment:
       API_DOMAIN: ${API_DOMAIN}
       DASHBOARD_DOMAIN: ${DASHBOARD_DOMAIN}
+      # http:// so Caddy doesn't ask for a certificate when it is unused.
+      SITE_DOMAINS: ${SITE_DOMAINS:-http://site.invalid}
       DEMO_DOMAIN: ${DEMO_DOMAIN:-demo.invalid}
       DEMO_EXTRA_DOMAIN: ${DEMO_EXTRA_DOMAIN:-}
       ACME_EMAIL: ${ACME_EMAIL}

@@ -54,6 +54,14 @@
 	}
 }
 
+# Optional bare domain (example.com www.example.com): sends visitors to the
+# dashboard site. Temporary (302), because browsers remember permanent redirects
+# and the site may move to this address one day.
+{$SITE_DOMAINS} {
+	import security
+	redir https://{$DASHBOARD_DOMAIN}{uri}
+}
+
 # Optional Ledgerline demo (start with: --profile demo). DEMO_EXTRA_DOMAIN,
 # if set, serves the same app on a second hostname, e.g. one under a
 # tenant's own domain to show cookie transport.

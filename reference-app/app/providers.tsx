@@ -4,9 +4,10 @@ import { SentinelAuthProvider } from "@sentinelauth/react";
 
 const apiUrl = process.env.NEXT_PUBLIC_SENTINEL_API_URL;
 // The publishable key (pk_…). NEXT_PUBLIC_SENTINEL_API_KEY is the pre-split
-// name, still read so existing setups keep working while they switch.
+// name, still read so existing setups keep working while they switch. `||`, not
+// `??`: Docker passes an unset key as an empty string.
 const publishableKey =
-  process.env.NEXT_PUBLIC_SENTINEL_PUBLISHABLE_KEY ??
+  process.env.NEXT_PUBLIC_SENTINEL_PUBLISHABLE_KEY ||
   process.env.NEXT_PUBLIC_SENTINEL_API_KEY;
 
 // One provider for the whole app. `appearance` themes every SentinelAuth
