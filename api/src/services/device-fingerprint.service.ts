@@ -5,6 +5,35 @@ import * as schema from "../db/schema/index.js";
 import { deviceFingerprints } from "../db/schema/index.js";
 
 /**
+ * Whether this user has never completed a sign-in from this browser. Only
+ * looks: it is saved by checkAndRecordDeviceFingerprint once the sign-in is
+ * complete. Saving it before the MFA code is entered would make a second try
+ * look like a known browser.
+ *
+ * Without a fingerprint the answer is false, because nothing can be compared.
+ */
+export async function isUnseenDevice(
+  client: PoolClient,
+  tenantId: string,
+  userId: string,
+  fingerprint: string | null
+): Promise<boolean> {
+  if (!fingerprint) return false;
+  const [seen] = await drizzle(client, { schema })
+    .select({ id: deviceFingerprints.id })
+    .from(deviceFingerprints)
+    .where(
+      and(
+        eq(deviceFingerprints.userId, userId),
+        eq(deviceFingerprints.tenantId, tenantId),
+        eq(deviceFingerprints.fingerprintHash, fingerprint)
+      )
+    )
+    .limit(1);
+  return !seen;
+}
+
+/**
  * Checks whether a fingerprint has been seen before for this user,
  * and records it if not (or updates lastSeenAt if it has).
  *

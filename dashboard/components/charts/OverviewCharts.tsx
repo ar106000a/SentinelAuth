@@ -204,10 +204,10 @@ export function RankedBars({
       {visible.map((item) => (
         <li key={item.label}>
           <div className="flex justify-between gap-4 text-sm">
-            <span className="truncate text-[var(--color-text-primary)]">
+            <span className="min-w-0 text-[var(--color-text-primary)] [overflow-wrap:anywhere]">
               {item.label}
             </span>
-            <span className="text-data text-xs text-[var(--color-text-secondary)]">
+            <span className="text-data shrink-0 text-xs text-[var(--color-text-secondary)]">
               {item.count}
               {total ? ` · ${Math.round((item.count / total) * 100)}%` : ""}
             </span>

@@ -302,6 +302,36 @@ describe("callback and exchange", () => {
     expect(body.data.accessToken).toBeUndefined();
   });
 
+  it("asks for a code after several wrong passwords, from a browser it can't recognize", async () => {
+    const p = profile();
+    const first = await signInWithGoogle(p);
+    const signedIn = await exchange(
+      first.landing.searchParams.get("sentinel_code")!,
+      first.verifier
+    );
+    const { data } = (await signedIn.json()) as {
+      data: { mfaRequired: boolean; userId: string };
+    };
+    expect(data.mfaRequired).toBe(false);
+
+    await adminDb.insert(riskLogs).values(
+      Array.from({ length: 4 }, () => ({
+        tenantId,
+        userId: data.userId,
+        eventType: "login_failed",
+        features: { reason: "wrong_password" } as Record<string, unknown>,
+      }))
+    );
+    const again = await signInWithGoogle(p);
+    const res = await exchange(
+      again.landing.searchParams.get("sentinel_code")!,
+      again.verifier
+    );
+    const body = (await res.json()) as { data: Record<string, unknown> };
+    expect(body.data.mfaRequired).toBe(true);
+    expect(body.data.accessToken).toBeUndefined();
+  });
+
   it("returns the user to the app when they cancel at Google", async () => {
     const { res } = await start();
     const state = new URL(res.headers.get("location")!).searchParams.get(

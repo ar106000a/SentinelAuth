@@ -132,7 +132,7 @@ sequenceDiagram
     API->>R: velocity (distinct IPs), recent failures
     API->>AI: POST /infer (12 fields)
     AI-->>API: risk_score, model_version (or fallback score)
-    API->>API: decideMfa(score, threshold, velocity flag, user enrolled)
+    API->>API: decideMfa(velocity flag, new device + wrong passwords, score, threshold, user enrolled)
     alt MFA required
       API->>DB: mfa_challenge (+ email code if no authenticator app)
       API->>DB: risk_logs: mfa_triggered (score, source, model, threshold)
@@ -150,9 +150,20 @@ sequenceDiagram
 **MFA decision** (`decideMfa` in `api/src/services/auth.service.ts`), in order:
 
 1. Velocity flag set (more than 3 distinct IPs in 5 minutes; flag lasts 24 h) → MFA.
-2. Risk score ≥ tenant threshold (default 0.7) → MFA.
-3. User has enrolled an authenticator app → MFA.
-4. Otherwise → signed in.
+2. New or unrecognized device, and 4 or more wrong passwords on the account in the last hour → MFA.
+3. Risk score ≥ tenant threshold (default 0.7) → MFA.
+4. User has enrolled an authenticator app → MFA.
+5. Otherwise → signed in.
+
+**Why rule 2 is fixed, not left to the model.** An attacker who guesses the password of an account in regular use, at its usual hour and from a usual place, scores about 0.54, under the default threshold. Retraining on more generated attacks of this kind raised it to 0.99, but also raised an owner mistyping on their own device from 0.14 to 0.87. The rule leaves every score alone, and still works with a threshold of 1.0 or while the engine is down.
+
+- A missing fingerprint counts as an unrecognized device, for this rule only: leaving it out must not be a way around the rule.
+- Only wrong passwords count, not sign-ins refused because the email is not confirmed yet.
+- It applies to Google sign-ins too, like the rest of `decideMfa`.
+- A device is told apart by its browser fingerprint. A private window keeps the same one, and two identical phones can share one, so those can pass as known.
+- It looks back one hour. Someone who guesses the password and then waits longer than that is judged by the score alone.
+
+**When a device becomes known.** Only when the sign-in is complete: at once if no code is needed, otherwise after the code is accepted. The device saved is the one from the sign-in the code was for (`challenge_id` in the `mfa_triggered` row), so asking for a code and trying again never makes a device known.
 
 Users without an authenticator app get a 6-digit code by email instead, so a high score never locks anyone out.
 
@@ -257,6 +268,7 @@ Some paths use a second connection pool (`adminDb`) as the database owner, which
 | Credential stuffing              | 20 failures per IP in 10 minutes → IP blocked for 30 minutes (an app's own server is exempt)        |
 | Brute force / abuse              | Atomic multi-layer rate limits (per IP before auth, per tenant after); 5 attempts per one-time code |
 | Account takeover from elsewhere  | Impossible-travel detection (> 900 km/h), new-device check, AI risk score, adaptive MFA             |
+| Password guessed on one account  | New device after 4 or more wrong passwords in an hour always needs a code                           |
 | Distributed attempts             | Velocity anomaly (> 3 distinct IPs in 5 min) forces MFA for 24 h                                    |
 | Stolen refresh token             | Rotation with reuse detection and family revocation                                                 |
 | Cross-tenant data access         | Per-tenant RSA keys, tenant-scoped queries, forced RLS                                              |

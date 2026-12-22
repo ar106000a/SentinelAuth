@@ -87,12 +87,12 @@ To switch for a demo, edit the line in `.env` and restart the API terminal.
 
 1. **Sign in to Ledgerline** (http://localhost:3002/login) as the demo user.
    Ordinary sign-ins from the same browser go straight through.
-2. **Show adaptive MFA.** Open a private window (a new device for the risk
-   engine), type a wrong password **four or five times**, then the right one.
-   New device plus a burst of failures scores about 0.72, above the default
-   0.7 threshold, so the form asks for the emailed code: copy it from the API
-   terminal (console mode) or the inbox (Gmail mode). For a guaranteed step-up
-   every time, lower the risk threshold on the dashboard's Settings page.
+2. **Show adaptive MFA.** Open a **different browser** (a private window of the
+   same one keeps the same fingerprint, so it is not a new device), type a
+   wrong password **four or five times**, then the right one.
+   A new device after four or more wrong passwords always needs a code,
+   whatever the score, so the form asks for the emailed code: copy it from the
+   API terminal (console mode) or the inbox (Gmail mode).
 3. **Authenticator app.** Ledgerline → Settings → _Set up authenticator app_,
    scan the QR code, confirm a code. The next sign-in asks for the app code.
 4. **Dashboard** (http://localhost:3001) as the tenant admin: risk logs with the

@@ -372,9 +372,20 @@ The assembled feature vector is transmitted via POST to `${env.AI_ENGINE_URL}/in
 
 ### Device Fingerprinting (`src/services/device-fingerprint.service.ts`)
 
-- Evaluates `(tenantId, userId, fingerprintHash)` against `device_fingerprints` table.
-- If existing: Updates `lastSeenAt` to current timestamp, returns `isNewDevice = false`.
-- If non-existing: Inserts new record, returns `isNewDevice = true`.
+- `isUnseenDevice()` looks up `(tenantId, userId, fingerprintHash)` in `device_fingerprints` during the sign-in and saves nothing. No fingerprint: `false`.
+- `checkAndRecordDeviceFingerprint()` saves the device (or updates `lastSeenAt`), only once the sign-in is complete: in `completeLogin()` when no code is needed, otherwise in `verifyMfaChallenge()`. Saving it earlier would let a second try without the code pass as a known device.
+- `verifyMfaChallenge()` takes the fingerprint from the `mfa_triggered` row whose `features.challenge_id` is the challenge's `otp_tokens.id`, because the SDK doesn't send it again with the code.
+
+### MFA decision (`decideMfa()` in `src/services/auth.service.ts`)
+
+First match wins; the reason is stored as `features.mfa_reason`.
+
+| Order | Condition                                                                              | `mfa_reason`                 |
+| ----- | -------------------------------------------------------------------------------------- | ---------------------------- |
+| 1     | `mfa_forced` flag set (many IPs)                                                       | `velocity_forced`            |
+| 2     | Unseen device or no fingerprint, and 4 or more `wrong_password` failures in 60 minutes | `wrong_passwords_new_device` |
+| 3     | `riskScore >= riskThreshold`                                                           | `risk_threshold`             |
+| 4     | The user has an authenticator app                                                      | `user_enrolled`              |
 
 ### Credential Stuffing Guard (`src/lib/credential-stuffing.ts`)
 
@@ -850,11 +861,11 @@ Anyone can sign up with someone else's email, so an account belongs to nobody un
   1. An unverified account answers `403 EMAIL_NOT_VERIFIED` and gets a new code (see above). Otherwise validates the password.
   2. Resolves IP location via `geoip-lite`.
   3. Calculates Geo Velocity & checks Impossible Travel (> 900 km/h).
-  4. Records/verifies device fingerprint in `device_fingerprints`.
+  4. Checks whether the device is new to the user. It is saved only when the sign-in completes.
   5. Records login attempt in Redis sliding window for velocity anomaly (> 3 IPs in 5m).
   6. Compiles 10-dimensional `LoginFeatureVector`.
   7. Queries AI Risk Engine -> Obtains `riskScore`.
-  8. Evaluates MFA Condition: `user.mfaEnabled || (user.mfaEnabled && riskScore >= tenant.settings.riskThreshold)`.
+  8. Evaluates the MFA decision (`decideMfa()`, section 5).
   9. **Branch A: Step-up MFA Required**:
      - Generates 32-byte hex `sessionChallenge`.
      - Stores SHA-256 hash in `otp_tokens` (`type: "mfa_challenge"`, 5m TTL).
