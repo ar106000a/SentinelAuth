@@ -54,8 +54,6 @@ deployment) are listed by release date.
     and turn MFA off with their authenticator code alone.
   - New audit events: "Google sign-in linked", "Google sign-in failed"; the
     sign-in method shows in each event's details.
-  - SDK: `signInWithGoogle()`, `handleOAuthCallback()`,
-    `getSignInProviders()`; `getMfaStatus()` now includes `hasPassword`.
   - API: migration 0013 (`user_identities`, optional password, tenant Google
     settings); new settings `API_PUBLIC_URL`, `GOOGLE_CLIENT_ID`,
     `GOOGLE_CLIENT_SECRET`.
@@ -73,17 +71,13 @@ deployment) are listed by release date.
   signing key is a separate action (it still signs everyone out). The
   dashboard's API keys page always shows the publishable key and the token
   verification public key, which were previously shown only once.
-- SDK and React: a `publishableKey` option; `apiKey` still works with a
-  deprecation warning, and the SDK warns if it is given a secret key. Stored
-  sessions move over when the key changes, so switching or rolling keys
-  doesn't sign users out. The demo app reads
-  `NEXT_PUBLIC_SENTINEL_PUBLISHABLE_KEY` (old variable still read).
+- The demo app reads `NEXT_PUBLIC_SENTINEL_PUBLISHABLE_KEY` (old variable
+  still read).
 
 ### Added
 
 - `GET /api/auth/mfa/status` reports whether the signed-in user has
-  two-factor authentication on, with `getMfaStatus()` in the SDK and in
-  `useSentinelAuth()`. The access token doesn't carry this flag.
+  two-factor authentication on. The access token doesn't carry this flag.
 
 - Custom auth domains in the production deployment: Caddy issues their
   certificates on demand, asking `/internal/domain-allowed` (with the edge
@@ -130,9 +124,6 @@ deployment) are listed by release date.
 
 ### Changed
 
-- The SDK turns off FingerprintJS's usage statistics (`monitoring: false`),
-  so visitors' browsers no longer send occasional requests to FingerprintJS's
-  servers.
 - The SentinelAuth logo (a keyhole inside a risk gauge) in `brand/`, as SVG
   and PNG, and in the dashboard: browser-tab and home-screen icons, and the
   mark beside the name in the site header, footer, sign-in page and app
@@ -159,6 +150,34 @@ deployment) are listed by release date.
 - The dashboard, reference app and sample app self-host their fonts
   (`next/font/local`, SIL Open Font License), so builds no longer fail when
   Google Fonts doesn't respond.
+
+## @sentinelauth/sdk and @sentinelauth/react 0.3.0
+
+### Deprecated
+
+- The `apiKey` option and provider prop. Use `publishableKey` with your `pk_…`
+  key. `apiKey` still works, with a console warning.
+
+### Added
+
+- `publishableKey` in the SDK config and `<SentinelAuthProvider>`. The SDK
+  warns when it is given a secret key in a browser.
+- Sign in with Google: "Continue with Google" appears in the sign-in component
+  when the app has it turned on. For your own button: `getSignInProviders()`,
+  `signInWithGoogle()`, `hasOAuthCallback()` and `handleOAuthCallback()` in the
+  SDK; all but `hasOAuthCallback()` are also in `useSentinelAuth()`.
+- `getMfaStatus()` in the SDK and `useSentinelAuth()`: whether the signed-in
+  user has two-factor authentication on, and whether they have a password.
+- READMEs: verifying access tokens on a backend with the JWKS URL.
+
+### Changed
+
+- Stored sessions move over when the key changes, so switching to the
+  publishable key, or rolling it, doesn't sign users out.
+- `<sentinel-auth-mfa-disable>` asks only for the authenticator code when the
+  account has no password (created through Google).
+- FingerprintJS's usage statistics are off, so visitors' browsers no longer
+  send occasional requests to its servers.
 
 ## @sentinelauth/sdk and @sentinelauth/react 0.2.0 — 2026-12-13
 
