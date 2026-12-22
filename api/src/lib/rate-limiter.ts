@@ -32,6 +32,33 @@ export const AUTH_RATE_LIMIT: RateLimitConfig = {
   refillRate: 2, // refills fully in 20 s
 };
 
+/** What one address may use, and what a whole app (tenant) may use. */
+export interface ApiRateLimits {
+  ip: RateLimitConfig;
+  tenant: RateLimitConfig;
+}
+
+/**
+ * Sign-in, sign-up, codes and password resets. An app gets ten times what one
+ * address gets, so no single computer can use it up. 20 a second lets all
+ * 50,000 monthly users of a Pro app sign in within two hours (two or three
+ * requests each), and is about as many password checks as a small server can
+ * do, so one app under attack can't slow the others down much.
+ */
+export const SIGN_IN_RATE_LIMITS: ApiRateLimits = {
+  ip: AUTH_RATE_LIMIT,
+  tenant: { name: "auth", maxTokens: 400, refillRate: 20 },
+};
+
+/**
+ * Keeping a session going. Separate from sign-ins because every page load
+ * refreshes once. Cheap, and a refresh token can't be guessed, so looser.
+ */
+export const SESSION_RATE_LIMITS: ApiRateLimits = {
+  ip: { name: "session", maxTokens: 100, refillRate: 10 },
+  tenant: { name: "session", maxTokens: 1000, refillRate: 100 },
+};
+
 export const MAINT_RATE_LIMIT: RateLimitConfig = {
   name: "maint",
   maxTokens: 200,
@@ -199,6 +226,19 @@ export async function limit(layers: Layer[]): Promise<LimitResult> {
 export function ipLayer(config: RateLimitConfig, ip: string): Layer {
   return {
     key: `ratelimit:ip:${config.name}:${ip}`,
+    cap: config.maxTokens,
+    refill: config.refillRate,
+  };
+}
+
+/**
+ * Layer 3 for a request with a secret key: one server speaks for a whole app,
+ * so it may use as much as the app. Its own bucket, because the key is not
+ * verified yet at this point.
+ */
+export function serverLayer(config: RateLimitConfig, ip: string): Layer {
+  return {
+    key: `ratelimit:server:${config.name}:${ip}`,
     cap: config.maxTokens,
     refill: config.refillRate,
   };

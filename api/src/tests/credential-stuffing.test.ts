@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { redis } from "../lib/redis.js";
 import {
-  isIpBlocked,
+  isSourceBlocked,
   recordFailedAttempt,
   recordSuccessfulLogin,
   getBlockTimeRemaining,
@@ -22,7 +22,7 @@ afterEach(async () => {
 
 describe("Credential stuffing detection", () => {
   it("IP is not blocked initially", async () => {
-    const blocked = await isIpBlocked(TEST_IP);
+    const blocked = await isSourceBlocked(TEST_IP);
     expect(blocked).toBe(false);
   });
 
@@ -31,7 +31,7 @@ describe("Credential stuffing detection", () => {
       await recordFailedAttempt(TEST_IP, `user${i}@example.com`);
     }
 
-    const blocked = await isIpBlocked(TEST_IP);
+    const blocked = await isSourceBlocked(TEST_IP);
     expect(blocked).toBe(false);
   });
 
@@ -41,7 +41,7 @@ describe("Credential stuffing detection", () => {
       await recordFailedAttempt(TEST_IP, `victim${i}@example.com`);
     }
 
-    const blocked = await isIpBlocked(TEST_IP);
+    const blocked = await isSourceBlocked(TEST_IP);
     expect(blocked).toBe(true);
   });
 
@@ -55,20 +55,25 @@ describe("Credential stuffing detection", () => {
     expect(remaining).toBeLessThanOrEqual(1800);
   });
 
-  it("clears failed attempts on successful login", async () => {
+  it("a successful login clears only that account's failed attempts", async () => {
     for (let i = 0; i < 10; i++) {
       await recordFailedAttempt(TEST_IP, `victim${i}@example.com`);
     }
-
-    await recordSuccessfulLogin(TEST_IP);
-
-    // Record more attempts — counter was reset so shouldn't block yet
-    for (let i = 0; i < 10; i++) {
-      await recordFailedAttempt(TEST_IP, `victim${i}@example.com`);
+    for (let i = 0; i < 9; i++) {
+      await recordFailedAttempt(TEST_IP, "typist@example.com");
+      await new Promise((r) => setTimeout(r, 2)); // members are per millisecond
     }
 
-    const blocked = await isIpBlocked(TEST_IP);
-    expect(blocked).toBe(false);
+    await recordSuccessfulLogin(TEST_IP, "typist@example.com");
+
+    // 10 left: 9 more stay below the threshold, the 20th blocks.
+    for (let i = 10; i < 19; i++) {
+      await recordFailedAttempt(TEST_IP, `victim${i}@example.com`);
+    }
+    expect(await isSourceBlocked(TEST_IP)).toBe(false);
+
+    await recordFailedAttempt(TEST_IP, "victim19@example.com");
+    expect(await isSourceBlocked(TEST_IP)).toBe(true);
   });
 
   it("does not block on repeated attempts against same email", async () => {
@@ -82,7 +87,7 @@ describe("Credential stuffing detection", () => {
     }
 
     // 15 attempts against same account — below threshold of 20
-    const blocked = await isIpBlocked(TEST_IP);
+    const blocked = await isSourceBlocked(TEST_IP);
     expect(blocked).toBe(false);
   });
 
@@ -90,13 +95,13 @@ describe("Credential stuffing detection", () => {
     // Manually set a short-lived block key to simulate expiry
     await redis.set(`block:${TEST_IP}`, "1", "EX", 1);
 
-    const blockedBefore = await isIpBlocked(TEST_IP);
+    const blockedBefore = await isSourceBlocked(TEST_IP);
     expect(blockedBefore).toBe(true);
 
     // Wait for TTL to expire
     await new Promise((r) => setTimeout(r, 1100));
 
-    const blockedAfter = await isIpBlocked(TEST_IP);
+    const blockedAfter = await isSourceBlocked(TEST_IP);
     expect(blockedAfter).toBe(false);
   });
 });

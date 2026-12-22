@@ -406,6 +406,14 @@ export default function QuickstartPage() {
               request.
             </li>
             <li>
+              If your own server signs people in with the secret key (
+              <code>sk_…</code>), send each visitor&apos;s address in the{" "}
+              <code>X-SentinelAuth-Client-IP</code> header. Send the
+              visitor&apos;s, not your proxy&apos;s. Without it, SentinelAuth
+              can&apos;t tell your visitors apart, so it can&apos;t block
+              password guessing or notice sign-ins from unusual places.
+            </li>
+            <li>
               Link your privacy policy: SentinelAuth processes your users&apos;
               sign-in data on your behalf (see our{" "}
               <Link href="/privacy">Privacy Policy</Link>).

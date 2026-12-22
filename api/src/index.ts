@@ -3,17 +3,23 @@ import { Hono } from "hono";
 import { serve } from "@hono/node-server";
 import { cors } from "hono/cors";
 import { logger } from "hono/logger";
-import { Context, Next } from "hono";
+import { Context } from "hono";
 import { errorHandler } from "./middleware/error-handler";
 import { errorResponse, successResponse } from "./utils/response";
 import { AppError } from "./utils/error";
-import { preAuthRateLimit, tenantRateLimit } from "./middleware/rate-limit";
+import {
+  apiPreAuthRateLimit,
+  apiTenantRateLimit,
+  preAuthRateLimit,
+} from "./middleware/rate-limit";
 import { requestId } from "./middleware/request-id";
 import {
   DEFAULT_RATE_LIMIT,
   AUTH_RATE_LIMIT,
   MAINT_RATE_LIMIT,
-  RateLimitConfig,
+  SESSION_RATE_LIMITS,
+  SIGN_IN_RATE_LIMITS,
+  ApiRateLimits,
 } from "./lib/rate-limiter";
 import { env } from "./config/env";
 import healthRoutes from "./routes/health";
@@ -112,33 +118,27 @@ app.use("*", requestId);
 // ─── Layer 3: IP rate-limiting (pre-auth) ─────────────────────────────────────
 //
 // One registration per route family with NO overlapping patterns.
-// For /api/*, we pick AUTH_RATE_LIMIT for auth sub-paths and DEFAULT otherwise
-// inside a single middleware so that a request is only charged once.
+// /api/* picks its limits by path inside a single middleware, so that a request
+// is only charged once: session upkeep, sign-in (the rest of /api/auth/*), or
+// the default.
+const SESSION_PATHS = new Set([
+  "/api/auth/refresh",
+  "/api/auth/transport-confirm",
+  "/api/auth/cookie-clear",
+  "/api/auth/logout",
+]);
 
-// Helper: returns the right config for the current request path.
-function apiRateLimitConfig(c: Context): RateLimitConfig {
-  return c.req.path.startsWith("/api/auth/")
-    ? AUTH_RATE_LIMIT
-    : DEFAULT_RATE_LIMIT;
+function apiRateLimits(c: Context): ApiRateLimits {
+  if (SESSION_PATHS.has(c.req.path)) return SESSION_RATE_LIMITS;
+  if (c.req.path.startsWith("/api/auth/")) return SIGN_IN_RATE_LIMITS;
+  return { ip: DEFAULT_RATE_LIMIT, tenant: DEFAULT_RATE_LIMIT };
 }
-
-// Single /api/* IP limiter — path-aware, never double-charges
-const apiPreAuthRateLimit = async (c: Context, next: Next) => {
-  const config = apiRateLimitConfig(c);
-  return preAuthRateLimit(config)(c, next);
-};
-
-// Single /api/* tenant limiter — same config selection
-const apiTenantRateLimit = async (c: Context, next: Next) => {
-  const config = apiRateLimitConfig(c);
-  return tenantRateLimit(config)(c, next);
-};
 
 // Keep this IP limit before tenantContext: authenticating the tenant hits the
 // database, so requests with invalid credentials must be throttled before they
 // can exhaust database resources. It is intentionally charged separately from
 // the post-auth tenant limit; the two buckets are not atomic together.
-app.use("/api/*", apiPreAuthRateLimit);
+app.use("/api/*", apiPreAuthRateLimit(apiRateLimits));
 app.use("/tenants/*", preAuthRateLimit(DEFAULT_RATE_LIMIT));
 app.use("/dashboard/*", preAuthRateLimit(DEFAULT_RATE_LIMIT));
 app.use("/health/*", preAuthRateLimit(MAINT_RATE_LIMIT));
@@ -152,7 +152,7 @@ app.use("/api/*", transportContext);
 app.use("/api/*", tenantOriginGuard);
 
 // ─── Layer 2: Tenant rate-limiting (post-auth) ────────────────────────────────
-app.use("/api/*", apiTenantRateLimit);
+app.use("/api/*", apiTenantRateLimit(apiRateLimits));
 
 // ─── Routes ───────────────────────────────────────────────────────────────────
 app.route("/health", healthRoutes);
