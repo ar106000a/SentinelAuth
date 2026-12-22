@@ -25,6 +25,7 @@ import {
   type RiskScoreOutcome,
 } from "./risk.service";
 import { sendOtpEmail } from "./email.service";
+import { recordActiveUser, sendCounted } from "./metering.service";
 import {
   clearVelocityFlag,
   isVelocityAnomalyFlagged,
@@ -385,7 +386,9 @@ export async function completeLogin(
         expiresAt: otpExpiresAt,
       });
 
-      await sendOtpEmail(user.email, rawOtp, "mfa_challenge");
+      await sendCounted(tenantId, "existing", () =>
+        sendOtpEmail(user.email, rawOtp, "mfa_challenge")
+      );
     }
 
     await tenantDb.insert(schema.riskLogs).values({
@@ -487,6 +490,7 @@ export async function completeLogin(
     .where(eq(schema.users.id, user.id));
 
   await clearVelocityFlag(tenantId, user.id);
+  await recordActiveUser(tenantId, user.id);
 
   return {
     accessToken,

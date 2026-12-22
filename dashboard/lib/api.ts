@@ -16,7 +16,9 @@ export type ApiErrorCode =
   | "DOMAIN_INVALID"
   | "DOMAIN_IN_USE"
   | "DOMAIN_NOT_ACTIVE"
-  | "DOMAIN_CHANGED";
+  | "DOMAIN_CHANGED"
+  | "PLAN_UPGRADE_REQUIRED"
+  | "PAYMENT_PROVIDER_ERROR";
 
 export class ApiError extends Error {
   code: ApiErrorCode;
@@ -544,5 +546,48 @@ export function updateGoogleSignIn(update: GoogleSignInUpdate) {
   return apiFetch<GoogleSignInSettings>("/dashboard/google-signin", {
     method: "PUT",
     body: JSON.stringify(update),
+  });
+}
+
+export interface CheckoutConfig {
+  clientToken: string;
+  environment: "sandbox" | "live";
+}
+
+export interface BillingOverview {
+  plan: "free" | "pro";
+  /** beta: no end date yet. notice: date known. live: limits apply. */
+  phase: "beta" | "notice" | "live";
+  limitsStartAt: string | null;
+  usage: { emails: number; activeUsers: number; resetsAt: string };
+  limits: { emails: number; activeUsers: number; emailCeiling: number };
+  signupsPaused: boolean;
+  foundingOffer: boolean;
+  subscription: {
+    status: string;
+    renewsAt: string | null;
+    endsAt: string | null;
+  } | null;
+  /** Null when this deployment takes no online payments. */
+  checkout: CheckoutConfig | null;
+}
+
+export function fetchBilling() {
+  return apiFetch<BillingOverview>(
+    "/dashboard/billing",
+    {},
+    { redirectOnAuthError: true }
+  );
+}
+
+export function createCheckout() {
+  return apiFetch<{ transactionId: string }>("/dashboard/billing/checkout", {
+    method: "POST",
+  });
+}
+
+export function createPortalLink() {
+  return apiFetch<{ url: string }>("/dashboard/billing/portal", {
+    method: "POST",
   });
 }

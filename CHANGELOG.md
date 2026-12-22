@@ -8,6 +8,24 @@ deployment) are listed by release date.
 
 ### Added
 
+- **Pricing page** at `/pricing` on the dashboard site: free during the
+  beta, with the planned Free, Pro ($20 a month) and Self-hosted plans and
+  the founding offer (first 50 apps, 50% off Pro for a year). The page
+  follows the beta switch below.
+- **Plans, usage limits and payments, off until `BETA_ENDS_AT` is set.**
+  - Emails and monthly active users are counted per tenant, and shown on a new
+    Usage page in the dashboard.
+  - Setting the date emails every tenant; limits start on it, or 30 days after
+    that tenant's email if later. At a limit new sign-ups pause
+    (`SIGNUPS_PAUSED`, and `signups_paused` from Google sign-in); existing users
+    still sign in, with emailed codes up to twice the email limit
+    (`EMAIL_LIMIT_REACHED`). Tenants are emailed at 80% and 100%.
+  - New custom domains and cookie sessions then need Pro
+    (`PLAN_UPGRADE_REQUIRED`); tenants already using them keep them.
+  - Pro through Paddle checkout (optional), or by hand with the `plan` script.
+  - Migration `0014` marks the 50 oldest verified tenants as founding apps.
+- **Refund Policy** at `/refunds`, and matching Terms and Privacy updates.
+- **SES bounce and complaint setup** in the deployment guide.
 - **Hosted quickstart** at `/quickstart` on the dashboard site: sign up,
   allowed origins, the React provider, sign-in and sign-up pages, protected
   pages, and verifying tokens on the backend with the JWKS URL, plus a

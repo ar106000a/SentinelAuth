@@ -8,7 +8,10 @@ export function CtaSection() {
         Start scoring logins, not just gating them
       </h2>
       <p className="text-body mx-auto mt-3 max-w-md text-[var(--color-text-secondary)]">
-        Free to start. No credit card required.
+        Free to start. No credit card required.{" "}
+        <Link href="/pricing" className="underline underline-offset-4">
+          See pricing
+        </Link>
       </p>
       <div className="mt-8">
         <Link

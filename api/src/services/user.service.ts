@@ -12,6 +12,11 @@ import { withTenant } from "../db/with-tenant";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { generateOtp, hashPassword, sha256 } from "../utils/crypto";
 import { sendOtpEmail } from "./email.service";
+import {
+  assertSignupsOpen,
+  EmailLimitError,
+  sendCounted,
+} from "./metering.service";
 import { adminDb } from "../db";
 import { limit, otpLayer, isRateLimitDisabled } from "../lib/rate-limiter";
 import {
@@ -43,6 +48,8 @@ export async function registerUser(
       "This password has appeared in a known data breach. Please choose a different password."
     );
   }
+
+  await assertSignupsOpen(tenantId);
 
   await withTenant(tenantId, async (client: PoolClient) => {
     const tenantDb = drizzle(client, { schema });
@@ -82,7 +89,9 @@ export async function registerUser(
       expiresAt,
     });
 
-    await sendOtpEmail(email, rawOtp, "email_verification");
+    await sendCounted(tenantId, "signup", () =>
+      sendOtpEmail(email, rawOtp, "email_verification")
+    );
   });
   return {
     message:
@@ -279,7 +288,16 @@ export async function userForgotPassword(
     });
 
     //send the email
-    await sendOtpEmail(normalizedEmail, rawOtp, "password_reset");
+    await sendCounted(tenantId, "existing", () =>
+      sendOtpEmail(normalizedEmail, rawOtp, "password_reset")
+    );
+  }).catch((err) => {
+    // Over the email ceiling: answer as for an unknown address, so the
+    // response never reveals who has an account.
+    if (!(err instanceof EmailLimitError)) throw err;
+    console.warn(
+      JSON.stringify({ signal: "password_reset_over_email_limit", tenantId })
+    );
   });
 }
 

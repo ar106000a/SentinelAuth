@@ -1,6 +1,7 @@
 import { SESv2Client, SendEmailCommand } from "@aws-sdk/client-sesv2";
 import { google } from "googleapis";
 import { env } from "../config/env.js";
+import { EMAIL_CEILING_FACTOR, PLANS } from "../config/plans.js";
 
 let sesClient: SESv2Client | null = null;
 
@@ -96,6 +97,74 @@ export async function sendGoogleLinkedEmail(
       <p>If this wasn't you, reset your password and contact the app's support.</p>
     `;
   await deliver(to, subject, body, `google linked notice for ${to}`);
+}
+
+/** Tells a tenant when the beta ends for them and what changes. */
+export async function sendBetaEndEmail(
+  to: string,
+  appName: string,
+  limitsStartAt: Date
+): Promise<void> {
+  const date = limitsStartAt.toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+  const n = (v: number) => v.toLocaleString("en-US");
+  const body = `
+      <h2>Paid plans start on ${date}</h2>
+      <p>SentinelAuth's free beta is ending. From ${date}, ${escapeHtml(appName)} is on the Free plan: ${n(PLANS.free.activeUsers)} active users and ${n(PLANS.free.emails)} emails a month.</p>
+      <p>You don't have to do anything, and nothing is charged unless you choose Pro. If you go over a limit, new sign-ups pause until the next month or an upgrade; your existing users can still sign in, and their codes keep going out up to ${n(PLANS.free.emails * EMAIL_CEILING_FACTOR)} emails. A custom auth domain you already use keeps working.</p>
+      <p><a href="${env.DASHBOARD_URL}/pricing">Plans and prices</a> · <a href="${env.DASHBOARD_URL}/app/usage">Your usage</a></p>
+    `;
+  await deliver(
+    to,
+    `SentinelAuth paid plans start on ${date}`,
+    body,
+    `beta end notice for ${to}`
+  );
+}
+
+/** Warns a tenant at 80% and 100% of a monthly limit. */
+export async function sendLimitWarningEmail(
+  to: string,
+  input: {
+    appName: string;
+    what: string;
+    used: number;
+    limit: number;
+    reached: boolean;
+    canUpgrade: boolean;
+  }
+): Promise<void> {
+  const n = (v: number) => v.toLocaleString("en-US");
+  const app = escapeHtml(input.appName);
+  const next = input.canUpgrade
+    ? `<a href="${env.DASHBOARD_URL}/app/usage">Upgrade to Pro</a> to raise the limit.`
+    : `<a href="${env.DASHBOARD_URL}/contact">Contact us</a> to raise the limit.`;
+  const body = `
+      <h2>${input.reached ? "Limit reached" : "Close to your limit"}</h2>
+      <p>${app} has used ${n(input.used)} of its ${n(input.limit)} ${input.what} this month.</p>
+      <p>${
+        input.reached
+          ? "New sign-ups are paused until next month."
+          : "At the limit, new sign-ups pause until next month."
+      } Existing users can still sign in.${
+        input.what === "emails"
+          ? ` Their sign-in codes and password resets stop at ${n(input.limit * EMAIL_CEILING_FACTOR)} emails.`
+          : ""
+      }</p>
+      <p>${next}</p>
+    `;
+  await deliver(
+    to,
+    input.reached
+      ? `New sign-ups are paused: ${input.what} limit reached`
+      : `You've used 80% of this month's ${input.what}`,
+    body,
+    `limit warning for ${to}: ${input.used}/${input.limit} ${input.what}`
+  );
 }
 
 function escapeHtml(value: string): string {

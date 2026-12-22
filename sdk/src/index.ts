@@ -69,6 +69,8 @@ const OAUTH_ERROR_MESSAGES: Record<string, string> = {
     "Your Google account's email address isn't verified with Google.",
   account_exists:
     "An account with this email already exists. Sign in with your password.",
+  signups_paused:
+    "This app isn't accepting new sign-ups right now. Please try again later.",
 };
 
 function randomBase64Url(bytes: number): string {

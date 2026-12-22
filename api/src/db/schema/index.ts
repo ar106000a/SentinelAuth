@@ -7,3 +7,4 @@ export * from "./risk-logs";
 export * from "./device-fingerprints";
 export * from "./refresh-token-history";
 export * from "./user-identities";
+export * from "./usage";

@@ -8,6 +8,8 @@ const REQUIRED_TABLES = [
   "risk_logs",
   "device_fingerprints",
   "refresh_token_history",
+  "tenant_usage",
+  "usage_active_users",
 ] as const;
 
 export async function assertRlsEnabled(): Promise<void> {

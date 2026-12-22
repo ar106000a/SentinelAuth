@@ -10,6 +10,7 @@ const FOOTER_COLUMNS = [
       { href: "/#features", label: "Features" },
       { href: "/#how-it-works", label: "How it works" },
       { href: "/quickstart", label: "Quickstart" },
+      { href: "/pricing", label: "Pricing" },
       { href: "/#security", label: "Security" },
     ],
   },
@@ -26,6 +27,7 @@ const FOOTER_COLUMNS = [
     links: [
       { href: "/privacy", label: "Privacy Policy" },
       { href: "/terms", label: "Terms of Service" },
+      { href: "/refunds", label: "Refund Policy" },
     ],
   },
 ];

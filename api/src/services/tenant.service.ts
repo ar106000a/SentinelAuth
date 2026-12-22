@@ -23,6 +23,7 @@ import {
   ValidationError,
 } from "../utils/error";
 import { sendOtpEmail } from "./email.service";
+import { startTenantPlan } from "./billing.service";
 import { sha256 } from "../utils/crypto";
 
 export interface RegisterTenantInput {
@@ -178,6 +179,7 @@ export async function verifyTenantEmail(
     })
     .where(eq(tenants.id, tenant.id))
     .returning({ publishableKey: tenants.publishableKey });
+  await startTenantPlan(tenant.id);
 
   //public key is meant to be public here because it is used only to confirm that one specific JWT is signed by you.
   return {
