@@ -3,6 +3,7 @@ import localFont from "next/font/local";
 import "./globals.css";
 import { ToastProvider } from "@/lib/toast";
 import { Toaster } from "@/components/ui/Toast";
+import { SITE_URL } from "@/lib/env";
 
 // Fonts are self-hosted (app/fonts, SIL Open Font License) so builds never
 // depend on Google Fonts being reachable. Each file is a variable font
@@ -28,9 +29,15 @@ export const jetbrainsMono = localFont({
   display: "swap",
 });
 
+// Pages set their own title and description; link previews reuse them. The
+// preview image is app/opengraph-image.png.
 export const metadata: Metadata = {
+  metadataBase: new URL(SITE_URL),
   title: "SentinelAuth",
-  description: "Tenant admin dashboard for SentinelAuth.",
+  description:
+    "Add sign-in to your app that scores every login for risk and asks for a second step only when it matters. Open source, with a free plan.",
+  openGraph: { siteName: "SentinelAuth", type: "website" },
+  twitter: { card: "summary_large_image" },
 };
 
 export default function RootLayout({

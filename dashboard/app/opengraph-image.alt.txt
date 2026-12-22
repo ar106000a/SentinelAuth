@@ -1,0 +1,1 @@
+SentinelAuth: authentication that scores every login, not just gates it.

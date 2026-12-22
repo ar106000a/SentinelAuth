@@ -48,7 +48,9 @@ CMD ["sh", "-c", "node dist/scripts/db-setup.js && exec node dist/index.js"]
 FROM packages AS dashboard
 # Inlined into the browser bundle at build time.
 ARG NEXT_PUBLIC_API_URL=http://localhost:3000
-ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
+ARG NEXT_PUBLIC_SITE_URL=http://localhost:3001
+ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL \
+    NEXT_PUBLIC_SITE_URL=$NEXT_PUBLIC_SITE_URL
 RUN pnpm --filter @sentinelauth/dashboard build
 ENV NODE_ENV=production
 EXPOSE 3001
