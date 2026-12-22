@@ -105,6 +105,7 @@ services:
       args:
         # Browser calls go through the dashboard's own origin (see Caddyfile).
         NEXT_PUBLIC_API_URL: https://${DASHBOARD_DOMAIN}/_api
+        NEXT_PUBLIC_SITE_URL: https://${DASHBOARD_DOMAIN}
     restart: unless-stopped
     environment:
       API_INTERNAL_URL: http://api:3000
@@ -135,6 +136,8 @@ services:
     environment:
       API_DOMAIN: ${API_DOMAIN}
       DASHBOARD_DOMAIN: ${DASHBOARD_DOMAIN}
+      # http:// so Caddy doesn't ask for a certificate when it is unused.
+      SITE_DOMAINS: ${SITE_DOMAINS:-http://site.invalid}
       DEMO_DOMAIN: ${DEMO_DOMAIN:-demo.invalid}
       DEMO_EXTRA_DOMAIN: ${DEMO_EXTRA_DOMAIN:-}
       ACME_EMAIL: ${ACME_EMAIL}

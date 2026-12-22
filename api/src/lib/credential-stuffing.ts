@@ -2,35 +2,39 @@
 // import { riskLogs } from "../db/schema/risk-logs.js";
 import { redis } from "./redis.js";
 
+// Failed logins are counted per source: who signInSource() (client-ip.ts) says
+// the attempt came from. That is an IP address, or tenant + visitor's address
+// when a tenant's own server passed one on.
+
 // Configuration
 const WINDOW_SECONDS = 600; // 10 minute sliding window
-const MAX_ATTEMPTS = 20; // max failed attempts per IP per window
+const MAX_ATTEMPTS = 20; // max failed attempts per source per window
 const BLOCK_DURATION_SECONDS = 1800; // 30 minute block
 
-function stuffingKey(ip: string): string {
-  return `stuffing:${ip}`;
+function stuffingKey(source: string): string {
+  return `stuffing:${source}`;
 }
 
-function blockKey(ip: string): string {
-  return `block:${ip}`;
+function blockKey(source: string): string {
+  return `block:${source}`;
 }
 
-export async function isIpBlocked(ip: string): Promise<boolean> {
-  const blocked = await redis.get(blockKey(ip));
+export async function isSourceBlocked(source: string): Promise<boolean> {
+  const blocked = await redis.get(blockKey(source));
   return blocked !== null;
 }
 
 export async function recordFailedAttempt(
-  ip: string,
+  source: string,
   email: string
 ): Promise<void> {
-  const key = stuffingKey(ip);
+  const key = stuffingKey(source);
   const now = Date.now();
   const windowStart = now - WINDOW_SECONDS * 1000;
 
   // Sorted set: member = `${timestamp}:${email}`, score = timestamp
-  // This lets us count DISTINCT emails targeted from this IP
-  // within the window — the core signal for credential stuffing
+  // Every failed login counts, whichever account it was for. The email is kept
+  // so that a person who then signs in can have their own typos forgiven.
   const member = `${now}:${email}`;
 
   const pipeline = redis.pipeline();
@@ -46,12 +50,12 @@ export async function recordFailedAttempt(
 
   await pipeline.exec();
 
-  // Count distinct emails in window
+  // Count failed logins in window
   const attempts = await redis.zcard(key);
 
   if (attempts >= MAX_ATTEMPTS) {
-    // Block this IP
-    await redis.set(blockKey(ip), "1", "EX", BLOCK_DURATION_SECONDS);
+    // Block this source
+    await redis.set(blockKey(source), "1", "EX", BLOCK_DURATION_SECONDS);
 
     // Clean up the counter — no point keeping it while blocked
     await redis.del(key);
@@ -67,13 +71,25 @@ export async function recordFailedAttempt(
   }
 }
 
-export async function recordSuccessfulLogin(ip: string): Promise<void> {
-  // Successful login clears the failed attempt counter for this IP
-  // Prevents legitimate users from being blocked due to earlier typos
-  await redis.del(stuffingKey(ip));
+/**
+ * Forgives this person's own earlier typos. Failures for other accounts stay:
+ * clearing them all would let an attacker start over by signing in to an
+ * account of their own.
+ */
+export async function recordSuccessfulLogin(
+  source: string,
+  email: string
+): Promise<void> {
+  const key = stuffingKey(source);
+  // At most MAX_ATTEMPTS members: the set is deleted once the block starts.
+  const attempts = await redis.zrange(key, 0, -1);
+  const own = attempts.filter(
+    (member) => member.slice(member.indexOf(":") + 1) === email
+  );
+  if (own.length > 0) await redis.zrem(key, ...own);
 }
 
-export async function getBlockTimeRemaining(ip: string): Promise<number> {
-  const ttl = await redis.ttl(blockKey(ip));
+export async function getBlockTimeRemaining(source: string): Promise<number> {
+  const ttl = await redis.ttl(blockKey(source));
   return Math.max(0, ttl);
 }

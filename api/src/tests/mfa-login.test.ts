@@ -4,7 +4,7 @@ import app from "../index.js";
 import { adminDb } from "../db/index.js";
 import { tenants, users, otpTokens, riskLogs } from "../db/schema/index.js";
 import { eq, and, desc } from "drizzle-orm";
-import { cleanupTenants } from "./utils/seed.js";
+import { browserHeaders, cleanupTenants } from "./utils/seed.js";
 import {
   generateRSAKeyPair,
   generateSecretKey,
@@ -220,7 +220,7 @@ describe("POST /api/auth/mfa/verify", () => {
         method: "POST",
         headers: {
           ...authHeaders(),
-          "x-forwarded-for": "203.0.113.42", // add this
+          ...(await browserHeaders(TENANT_EMAIL, "203.0.113.42")),
         },
         body: JSON.stringify({ sessionChallenge, code }),
       })

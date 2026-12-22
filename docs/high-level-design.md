@@ -254,7 +254,7 @@ Some paths use a second connection pool (`adminDb`) as the database owner, which
 | -------------------------------- | --------------------------------------------------------------------------------------------------- |
 | Password theft from the database | Argon2id hashing; tokens, codes and API keys stored as SHA-256 hashes only                          |
 | Breached passwords               | HIBP k-anonymity range check at registration and password reset                                     |
-| Credential stuffing              | More than 20 failures per IP in 10 minutes → IP blocked for 30 minutes                              |
+| Credential stuffing              | 20 failures per IP in 10 minutes → IP blocked for 30 minutes (an app's own server is exempt)        |
 | Brute force / abuse              | Atomic multi-layer rate limits (per IP before auth, per tenant after); 5 attempts per one-time code |
 | Account takeover from elsewhere  | Impossible-travel detection (> 900 km/h), new-device check, AI risk score, adaptive MFA             |
 | Distributed attempts             | Velocity anomaly (> 3 distinct IPs in 5 min) forces MFA for 24 h                                    |

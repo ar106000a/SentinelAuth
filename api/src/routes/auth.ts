@@ -54,7 +54,7 @@ import {
 } from "../lib/credential-stuffing";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { env } from "../config/env";
-import { clientIp } from "../lib/client-ip";
+import { signInSource, visitorIp } from "../lib/client-ip";
 import { verifyRefreshToken } from "../utils/jwt";
 
 import {
@@ -120,7 +120,7 @@ async function readOptionalRefreshBodyToken(
 }
 
 const logoutMeta = (c: Context) => ({
-  ipAddress: clientIp(c),
+  ipAddress: visitorIp(c),
   userAgent: c.req.header("user-agent") ?? null,
 });
 
@@ -211,7 +211,8 @@ auth.post("/verify-email", async (c) => {
 //Not to confuse credential stuffing guard with rate limiting although they look quite similar. Rate limit will limit for an instant and ll allow as soon as tokens start to refill. But this guard tracks wrong attempts and hard lock that ip for 30 minutes even if rate limit allows it.
 auth.post("/login", credentialStuffingGuard, async (c) => {
   const tenantId = c.get("tenantId");
-  const ip = clientIp(c);
+  const ip = visitorIp(c);
+  const source = signInSource(c);
   const userAgent = c.req.header("user-agent") ?? "unknown";
   const body = await c.req.json().catch(() => {
     throw new ValidationError("Request body must be a valid json.");
@@ -233,8 +234,8 @@ auth.post("/login", credentialStuffingGuard, async (c) => {
       fingerprint: parsed.data.fingerprint ?? null,
       traceId: c.get("requestId"),
     });
-    if (ip !== null) {
-      await recordSuccessfulLogin(ip);
+    if (source !== null) {
+      await recordSuccessfulLogin(source, parsed.data.email);
     }
     return loginResponse(c, { refreshToken, cookieMaxAgeSeconds, ...result });
   } catch (error) {
@@ -244,8 +245,8 @@ auth.post("/login", credentialStuffingGuard, async (c) => {
       error instanceof ForbiddenError
     ) {
       // The audit row (with user, IP and reason) is written by loginUser.
-      if (ip !== null) {
-        await recordFailedAttempt(ip, parsed.data.email);
+      if (source !== null) {
+        await recordFailedAttempt(source, parsed.data.email);
       }
     }
     throw error;
@@ -273,7 +274,7 @@ auth.post("/oauth/exchange", async (c) => {
     tenantId: c.get("tenantId"),
     code: parsed.data.code,
     codeVerifier: parsed.data.codeVerifier,
-    ipAddress: clientIp(c),
+    ipAddress: visitorIp(c),
     userAgent: c.req.header("user-agent") ?? "unknown",
     fingerprint: parsed.data.fingerprint ?? null,
     traceId: c.get("requestId"),
@@ -482,7 +483,7 @@ auth.post("/cookie-clear", async (c) => {
 
 auth.post("/forgot-password", async (c) => {
   const tenantId = c.get("tenantId");
-  const ip = clientIp(c);
+  const ip = visitorIp(c);
 
   const body = await c.req.json().catch(() => {
     throw new ValidationError("Request body must be valid JSON");
@@ -508,7 +509,7 @@ auth.post("/forgot-password", async (c) => {
 
 auth.post("/reset-password", async (c) => {
   const tenantId = c.get("tenantId");
-  const ip = clientIp(c);
+  const ip = visitorIp(c);
 
   const body = await c.req.json().catch(() => {
     throw new ValidationError("Request body must be valid JSON");
@@ -620,7 +621,7 @@ auth.post("/mfa/disable", userAuth, async (c) => {
 // Note: NOT behind userAuth — user isn't authenticated yet at this point
 auth.post("/mfa/verify", async (c) => {
   const tenantId = c.get("tenantId");
-  const ip = clientIp(c);
+  const ip = visitorIp(c);
   const body = await c.req.json().catch(() => {
     throw new ValidationError("Request body must be valid JSON");
   });

@@ -1,23 +1,41 @@
 import { Context, Next } from "hono";
-import { clientIp } from "../lib/client-ip";
+import { apiKeyType } from "../lib/api-keys";
+import { clientIp, signInSource } from "../lib/client-ip";
 import {
   limit,
   ipLayer,
+  serverLayer,
   tenantLayer,
+  ApiRateLimits,
+  Layer,
   RateLimitConfig,
   isRateLimitDisabled,
 } from "../lib/rate-limiter";
 
-/** Write the standard rate-limit response headers. */
-function setHeaders(
-  c: Context,
-  config: RateLimitConfig,
-  remaining: number,
-  resetInSeconds: number
-): void {
-  c.header("X-RateLimit-Limit", config.maxTokens.toString());
-  c.header("X-RateLimit-Remaining", Math.max(0, remaining).toString());
-  c.header("X-RateLimit-Reset", resetInSeconds.toString());
+/**
+ * Takes one token from a bucket. Returns the 429 response when it is empty,
+ * or null when the request may go on.
+ *
+ * The X-RateLimit-* headers describe the bucket with the fewest tokens left of
+ * those charged so far: the one the caller will hit first.
+ */
+async function charge(c: Context, layer: Layer): Promise<Response | null> {
+  const result = await limit([layer]);
+
+  const shown = c.get("rateLimitRemaining");
+  if (!result.allowed || shown === undefined || result.remaining < shown) {
+    c.set("rateLimitRemaining", result.remaining);
+    c.header("X-RateLimit-Limit", layer.cap.toString());
+    c.header("X-RateLimit-Remaining", result.remaining.toString());
+    c.header("X-RateLimit-Reset", result.resetInSeconds.toString());
+  }
+  if (result.allowed) return null;
+
+  c.header("Retry-After", result.resetInSeconds.toString());
+  return c.json(
+    { error: "Too many requests", retryAfter: result.resetInSeconds },
+    429
+  );
 }
 
 // ─── Layer 3: IP (pre-auth) ───────────────────────────────────────────────────
@@ -31,6 +49,10 @@ function setHeaders(
  * - On denial: returns 429 with Retry-After header.
  */
 export function preAuthRateLimit(config: RateLimitConfig) {
+  return preAuthLimiter((_c, ip) => ipLayer(config, ip));
+}
+
+function preAuthLimiter(layerFor: (c: Context, ip: string) => Layer) {
   return async (c: Context, next: Next): Promise<Response | void> => {
     if (isRateLimitDisabled()) {
       c.header("X-RateLimit-Limit", "Not implied");
@@ -60,21 +82,37 @@ export function preAuthRateLimit(config: RateLimitConfig) {
       return;
     }
 
-    const layer = ipLayer(config, ip);
-    const result = await limit([layer]);
-
-    setHeaders(c, config, result.remaining, result.resetInSeconds);
-
-    if (!result.allowed) {
-      c.header("Retry-After", result.resetInSeconds.toString());
-      return c.json(
-        { error: "Too many requests", retryAfter: result.resetInSeconds },
-        429
-      );
-    }
+    const denied = await charge(c, layerFor(c, ip));
+    if (denied) return denied;
 
     await next();
   };
+}
+
+/**
+ * Whether the request says it comes from a tenant's server: a secret key and
+ * no Origin. Only a claim, because the key is not verified yet.
+ */
+function claimsTenantServer(c: Context): boolean {
+  const auth = c.req.header("Authorization");
+  return (
+    !c.req.header("Origin") &&
+    auth !== undefined &&
+    auth.startsWith("Bearer ") &&
+    apiKeyType(auth.slice(7)) === "secret"
+  );
+}
+
+/**
+ * The IP limiter for /api/*. Requests that claim to come from a tenant's
+ * server get the looser server bucket; apiTenantRateLimit settles the claim.
+ */
+export function apiPreAuthRateLimit(limitsFor: (c: Context) => ApiRateLimits) {
+  return preAuthLimiter((c, ip) =>
+    claimsTenantServer(c)
+      ? serverLayer(limitsFor(c).tenant, ip)
+      : ipLayer(limitsFor(c).ip, ip)
+  );
 }
 
 // ─── Layer 2: Tenant (post-auth) ─────────────────────────────────────────────
@@ -87,6 +125,24 @@ export function preAuthRateLimit(config: RateLimitConfig) {
  * prevents silent mis-ordering of middleware.
  */
 export function tenantRateLimit(config: RateLimitConfig) {
+  return tenantLimiter((_c, tenantId) => [tenantLayer(config, tenantId)]);
+}
+
+/**
+ * The tenant limiter for /api/*. Requests that skipped the strict IP limit by
+ * claiming to be a server are first held to it here, by the address
+ * signInSource() gives.
+ */
+export function apiTenantRateLimit(limitsFor: (c: Context) => ApiRateLimits) {
+  return tenantLimiter((c, tenantId) => {
+    const limits = limitsFor(c);
+    const source = claimsTenantServer(c) ? signInSource(c) : null;
+    const tenant = tenantLayer(limits.tenant, tenantId);
+    return source === null ? [tenant] : [ipLayer(limits.ip, source), tenant];
+  });
+}
+
+function tenantLimiter(layersFor: (c: Context, tenantId: string) => Layer[]) {
   return async (c: Context, next: Next): Promise<Response | void> => {
     if (isRateLimitDisabled()) {
       await next();
@@ -101,17 +157,10 @@ export function tenantRateLimit(config: RateLimitConfig) {
       );
     }
 
-    const layer = tenantLayer(config, tenantId);
-    const result = await limit([layer]);
-
-    setHeaders(c, config, result.remaining, result.resetInSeconds);
-
-    if (!result.allowed) {
-      c.header("Retry-After", result.resetInSeconds.toString());
-      return c.json(
-        { error: "Too many requests", retryAfter: result.resetInSeconds },
-        429
-      );
+    // In order: a caller over their own limit doesn't use up the tenant's.
+    for (const layer of layersFor(c, tenantId)) {
+      const denied = await charge(c, layer);
+      if (denied) return denied;
     }
 
     await next();

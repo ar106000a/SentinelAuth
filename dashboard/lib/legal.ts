@@ -12,7 +12,7 @@ export const LEGAL = {
   JURISDICTION: "Pakistan",
   HOSTING_REGION: "Mumbai, India (AWS ap-south-1)",
   /** Same date on both pages: bump it whenever either changes. */
-  LAST_UPDATED: "22 December 2026",
+  LAST_UPDATED: "23 December 2026",
   /** Refund window for Pro payments (Refund Policy). */
   REFUND_DAYS: 14,
   /** Must match RISK_LOG_RETENTION_DAYS in the API (default 365). */

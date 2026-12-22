@@ -3,7 +3,7 @@ import app from "../index.js";
 import { adminDb } from "../db/index.js";
 import { tenants, users, riskLogs, otpTokens } from "../db/schema/index.js";
 import { eq, and } from "drizzle-orm";
-import { cleanupTenants, seedTenant } from "./utils/seed.js";
+import { browserHeaders, cleanupTenants, seedTenant } from "./utils/seed.js";
 import {
   generateRSAKeyPair,
   generateSecretKey,
@@ -113,7 +113,7 @@ describe("Impossible travel detection", () => {
         method: "POST",
         headers: {
           ...authHeaders(),
-          "x-forwarded-for": "8.8.8.8", // resolves to US
+          ...(await browserHeaders(TENANT_EMAIL, "8.8.8.8")), // resolves to US
         },
         body: JSON.stringify({ email: USER_EMAIL, password: USER_PASSWORD }),
       })
@@ -140,7 +140,7 @@ describe("Impossible travel detection", () => {
         method: "POST",
         headers: {
           ...authHeaders(),
-          "x-forwarded-for": "8.8.4.4", // Google DNS secondary — also US
+          ...(await browserHeaders(TENANT_EMAIL, "8.8.4.4")), // Google DNS secondary — also US
         },
         body: JSON.stringify({ email: USER_EMAIL, password: USER_PASSWORD }),
       })
@@ -178,7 +178,7 @@ describe("Impossible travel detection", () => {
         method: "POST",
         headers: {
           ...authHeaders(),
-          "x-forwarded-for": "8.8.8.8",
+          ...(await browserHeaders(TENANT_EMAIL, "8.8.8.8")),
         },
         body: JSON.stringify({ email: USER_EMAIL, password: USER_PASSWORD }),
       })

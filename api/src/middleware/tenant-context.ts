@@ -75,6 +75,8 @@ export async function tenantContext(c: Context, next: Next) {
   }
 
   const fromBrowser = Boolean(c.req.header("Origin"));
+  const legacyUntil = tenant.legacyKeysUntil;
+  const inLegacyWindow = legacyUntil !== null && legacyUntil > now;
   if (keyType === "publishable" && !fromBrowser) {
     throw new ForbiddenError(
       "Publishable keys only work from your website. On a server, use your secret key.",
@@ -82,8 +84,7 @@ export async function tenantContext(c: Context, next: Next) {
     );
   }
   if (keyType === "secret" && fromBrowser) {
-    const legacyUntil = tenant.legacyKeysUntil;
-    if (!legacyUntil || legacyUntil <= now) {
+    if (!inLegacyWindow) {
       throw new ForbiddenError(
         "Secret keys must not be used in browser code. Use your publishable key (pk_…) instead.",
         "SECRET_KEY_IN_BROWSER"
@@ -100,6 +101,12 @@ export async function tenantContext(c: Context, next: Next) {
   c.set("tenantName", tenant.name);
   c.set("tenantSettings", tenant.settings);
   c.set("apiKeyType", keyType);
+  // In the legacy window the secret key may still be in the app's public
+  // JavaScript, so it doesn't prove that the caller is the tenant's server.
+  c.set(
+    "isTenantServer",
+    keyType === "secret" && !fromBrowser && !inLegacyWindow
+  );
   c.set("tenantTransportMeta", {
     customDomain: tenant.customDomain,
     domainStatus: tenant.domainStatus,

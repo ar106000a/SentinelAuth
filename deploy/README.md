@@ -23,7 +23,9 @@ role, row-level security; all idempotent), then serves.
 1. **DNS.** Point A/AAAA records for `API_DOMAIN`, `DASHBOARD_DOMAIN` (and
    `DEMO_DOMAIN` if used) at the server. The dashboard calls the API through
    its own origin (`/_api`), so its session cookie stays on the dashboard host;
-   leave `COOKIE_DOMAIN` empty.
+   leave `COOKIE_DOMAIN` empty. To make the bare domain open the dashboard site,
+   point `example.com` and `www.example.com` at the server too and list them in
+   `SITE_DOMAINS`.
 2. **Configure.**
 
    ```bash

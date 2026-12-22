@@ -15,3 +15,10 @@ export const API_URL: string =
   typeof window === "undefined"
     ? process.env.API_INTERNAL_URL || PUBLIC_API_URL
     : PUBLIC_API_URL;
+
+/**
+ * This site's own public address (inlined at build time). Link previews need
+ * it, because they must give the full address of their image.
+ */
+export const SITE_URL: string =
+  process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3001";

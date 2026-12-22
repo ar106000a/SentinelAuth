@@ -85,3 +85,20 @@ export function withTenantKey(
     Authorization: `Bearer ${fromBrowser ? keys.publishable : keys.secret}`,
   };
 }
+
+/**
+ * Headers that make a request come from a visitor's browser: the publishable
+ * key, an Origin and the address it connects from (none: address unknown).
+ * With the secret key the API doesn't take the connecting address for the
+ * visitor's; see visitorIp() in lib/client-ip.ts.
+ */
+export async function browserHeaders(
+  adminEmail: string,
+  ip?: string
+): Promise<Record<string, string>> {
+  return {
+    Authorization: `Bearer ${await publishableKeyOf(adminEmail)}`,
+    Origin: "https://app.example.com",
+    ...(ip === undefined ? {} : { "x-forwarded-for": ip }),
+  };
+}
