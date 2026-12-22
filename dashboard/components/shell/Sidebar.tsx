@@ -7,6 +7,8 @@ import {
   Settings,
 } from "lucide-react";
 import { NavLink } from "./NavLink";
+import { PlanCard } from "./PlanCard";
+import type { PlanSummary } from "@/lib/api";
 import { LogoMark } from "@/components/brand/LogoMark";
 
 /**
@@ -56,13 +58,14 @@ export function MainNav({ onNavigate }: { onNavigate?: () => void }) {
 }
 
 /** Stays in place while the page scrolls. Small screens use MobileNav. */
-export function Sidebar() {
+export function Sidebar({ plan }: { plan: PlanSummary }) {
   return (
     <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col border-r border-[var(--color-border)] bg-[var(--color-surface)] lg:flex">
       <div className="flex h-14 shrink-0 items-center px-4">
         <Wordmark />
       </div>
       <MainNav />
+      <PlanCard plan={plan} />
     </aside>
   );
 }

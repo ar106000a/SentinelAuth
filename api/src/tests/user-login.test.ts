@@ -239,22 +239,7 @@ describe("POST /api/auth/login", () => {
 
     expect(res.status).toBe(403);
     const body = (await res.json()) as { error: { code: string } };
-    expect(body.error.code).toBe("FORBIDDEN");
-  });
-
-  it("answers an unverified user's wrong password with the generic 401", async () => {
-    const res = await app.fetch(
-      new Request("http://localhost/api/auth/login", {
-        method: "POST",
-        headers: authHeaders(),
-        body: JSON.stringify({
-          email: "unverified-login@example.com",
-          password: "Wrong!Password123",
-        }),
-      })
-    );
-
-    expect(res.status).toBe(401);
+    expect(body.error.code).toBe("EMAIL_NOT_VERIFIED");
   });
 
   it("rejects missing password with 400", async () => {

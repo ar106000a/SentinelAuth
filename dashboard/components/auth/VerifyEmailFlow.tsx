@@ -1,7 +1,7 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
-import { useRouter } from "next/navigation";
+import { useState, type FormEvent, type ReactNode } from "react";
+import Link from "next/link";
 import { Button } from "@/components/ui/Button";
 import { SecretReveal } from "@/components/ui/SecretReveal";
 import { OtpInput } from "@/components/auth/OtpInput";
@@ -11,28 +11,65 @@ import {
   type TenantVerifyResult,
 } from "@/lib/api";
 
-export function VerifyEmailFlow({ email }: { email: string }) {
-  const router = useRouter();
+const messageOf = (err: unknown) =>
+  err instanceof ApiError ? err.message : "Something went wrong. Try again.";
+
+interface VerifyEmailFlowProps {
+  email: string;
+  /** What was typed on the way here. It becomes the account's. */
+  password?: string;
+  name?: string;
+  /** What the API said about the code on the way here. */
+  message?: string;
+  /** Asks for a new code and returns what to tell the person. */
+  resend?: () => Promise<string>;
+  onDone: () => void;
+  doneLabel: string;
+  children: ReactNode;
+}
+
+export function VerifyEmailFlow({
+  email,
+  password,
+  name,
+  message,
+  resend,
+  onDone,
+  doneLabel,
+  children,
+}: VerifyEmailFlowProps) {
   const [otp, setOtp] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
+  const [status, setStatus] = useState<string | null>(message ?? null);
+  const [busy, setBusy] = useState<"verify" | "resend" | null>(null);
   const [result, setResult] = useState<TenantVerifyResult | null>(null);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
-    setSubmitting(true);
+    setStatus(null);
+    setBusy("verify");
     try {
-      const data = await verifyTenantEmail(email, otp);
-      setResult(data);
+      setResult(await verifyTenantEmail(email, otp, { password, name }));
     } catch (err) {
-      setError(
-        err instanceof ApiError
-          ? err.message
-          : "Something went wrong. Try again."
-      );
+      setError(messageOf(err));
     } finally {
-      setSubmitting(false);
+      setBusy(null);
+    }
+  };
+
+  const handleResend = async () => {
+    if (!resend) return;
+    setError(null);
+    setStatus(null);
+    setBusy("resend");
+    try {
+      setStatus(await resend());
+      setOtp("");
+    } catch (err) {
+      setError(messageOf(err));
+    } finally {
+      setBusy(null);
     }
   };
 
@@ -40,7 +77,7 @@ export function VerifyEmailFlow({ email }: { email: string }) {
     return (
       <SecretReveal
         warning="The secret key will not be shown again. Store it in your server's environment now, never in browser code or source control. The publishable key and public key stay visible under API keys."
-        acknowledgeLabel="Continue to sign in"
+        acknowledgeLabel={doneLabel}
         fields={[
           {
             label: "Publishable key (browser code)",
@@ -52,23 +89,28 @@ export function VerifyEmailFlow({ email }: { email: string }) {
             value: result.publicKey,
           },
         ]}
-        onAcknowledge={() => router.push("/login")}
+        onAcknowledge={onDone}
       />
     );
   }
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
-      <p className="text-body text-[var(--color-text-secondary)]">
-        We sent a 6-digit code to{" "}
-        <span className="text-[var(--color-text-primary)]">{email}</span>.
-      </p>
+      {children}
 
-      <OtpInput value={otp} onChange={setOtp} disabled={submitting} />
+      <OtpInput value={otp} onChange={setOtp} disabled={busy !== null} />
 
       {error && (
         <p role="alert" className="text-caption text-[var(--color-danger)]">
           {error}
+        </p>
+      )}
+      {status && (
+        <p
+          role="status"
+          className="text-caption text-[var(--color-text-primary)]"
+        >
+          {status}
         </p>
       )}
 
@@ -76,13 +118,31 @@ export function VerifyEmailFlow({ email }: { email: string }) {
         type="submit"
         variant="primary"
         className="w-full"
-        disabled={submitting || otp.length !== 6}
+        disabled={busy !== null || otp.length !== 6}
       >
-        {submitting ? "Verifying…" : "Verify email"}
+        {busy === "verify" ? "Verifying…" : "Verify email"}
       </Button>
 
       <p className="text-caption text-center">
-        Didn&apos;t get a code? Check spam — resend isn&apos;t available yet.
+        No code? Check your spam folder, or{" "}
+        {resend ? (
+          <button
+            type="button"
+            onClick={handleResend}
+            disabled={busy !== null}
+            className="text-[var(--color-text-primary)] underline underline-offset-2 disabled:opacity-60"
+          >
+            {busy === "resend" ? "sending…" : "send a new one"}
+          </button>
+        ) : (
+          <Link
+            href="/login"
+            className="text-[var(--color-text-primary)] underline underline-offset-2"
+          >
+            sign in to get a new one
+          </Link>
+        )}
+        .
       </p>
     </form>
   );

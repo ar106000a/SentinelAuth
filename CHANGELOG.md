@@ -29,13 +29,23 @@ deployment) are listed by release date.
     Migration `0015`.
   - Pro through Paddle checkout (optional), or by hand with the `plan` script.
   - Migration `0014` marks the 50 oldest verified tenants as founding apps.
+- **About page** at `/about`, replacing the placeholder.
 - **Refund Policy** at `/refunds`, and matching Terms and Privacy updates.
 - **SES bounce and complaint setup** in the deployment guide.
 - **Hosted quickstart** at `/quickstart` on the dashboard site: sign up,
-  allowed origins, the React provider, sign-in and sign-up pages, protected
-  pages, and verifying tokens on the backend with the JWKS URL, plus a
-  plain Web Components version and a go-live checklist. The header, footer
-  and homepage link to it.
+  allowed origins, the React provider, every page an app needs to copy
+  (sign-in, sign-up, forgot password, a protected dashboard and two-factor
+  settings), and verifying tokens on the backend with the JWKS URL, plus the
+  same pages as plain Web Components and a go-live checklist. The header,
+  footer and homepage link to it.
+- **Rename your app** in Dashboard → Settings (`PUT /dashboard/me`). The change
+  is recorded in the audit log. Settings also shows the tenant ID.
+- **Values for your app** on the API keys page: a ready `.env.local` with the
+  API address, publishable key and JWKS URL filled in.
+- **Your plan, across the dashboard.** The current plan is in the top bar, and
+  Free apps see what Pro adds in the menu, on the Usage page and next to
+  Pro-only settings. The founding price is on the pricing page while places are
+  open.
 - **JWKS endpoint.** Each tenant's signing key is published at
   `GET /tenants/<tenant-id>/.well-known/jwks.json`, so backends can verify
   access tokens with any JWT library (for example `jose`'s
@@ -65,6 +75,14 @@ deployment) are listed by release date.
 
 ### Security
 
+- **Nobody can hold an email that isn't theirs.** Signing up with someone else's
+  email used to lock the real owner out: signing up again said the account
+  existed, and there was no way to get another code. Now signing in or signing
+  up again emails a new code, and the password sent with the correct code
+  replaces any set before. This covers apps' users and dashboard customers.
+  New codes are limited to 1 a minute, 5 an hour and 10 a day per email.
+  `/api/auth/login` and `/dashboard/login` answer `EMAIL_NOT_VERIFIED` (403)
+  for such accounts, whatever the password.
 - **Publishable and secret keys.** Each tenant now has a publishable key
   (`pk_…`) for browser code and a secret key (`sk_…`) for servers. The API
   refuses publishable keys from servers and secret keys from browsers, so the
@@ -148,6 +166,10 @@ deployment) are listed by release date.
 - The reference app shows the real two-factor status from the API instead of
   a per-browser hint, so it matches across devices and domains.
 
+- Two-factor codes are accepted for one step (30 seconds) either side of the
+  current one. Before, a code typed as it changed, or from a phone whose clock
+  was slightly off, was refused.
+- An app name of only spaces is no longer accepted at registration.
 - Sign-in audit events (`login_success`, `mfa_triggered`, `mfa_success`) now
   store the login's coordinates in `risk_logs.geo_lat` and `geo_lng`; before,
   they were only inside the event's `features`.
@@ -183,6 +205,10 @@ deployment) are listed by release date.
   SDK; all but `hasOAuthCallback()` are also in `useSentinelAuth()`.
 - `getMfaStatus()` in the SDK and `useSentinelAuth()`: whether the signed-in
   user has two-factor authentication on, and whether they have a password.
+- "Send a new code" in the sign-up component. Signing in before the email is
+  confirmed now asks for the emailed code and then finishes signing in.
+- `verifyEmail()` takes the password the person just typed, which becomes the
+  account's password. `login()` throws `EMAIL_NOT_VERIFIED` when a code was sent.
 - READMEs: verifying access tokens on a backend with the JWKS URL.
 
 ### Changed

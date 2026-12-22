@@ -9,11 +9,7 @@ import {
 } from "../lib/otp-attempts";
 import { adminDb } from "../db";
 import { otpTokens, riskLogs, tenants, tenantSessions } from "../db/schema";
-import {
-  AuthenticationError,
-  ForbiddenError,
-  ValidationError,
-} from "../utils/error";
+import { AuthenticationError, ValidationError } from "../utils/error";
 import {
   burnPasswordCheck,
   generateOtp,
@@ -24,6 +20,8 @@ import {
 import { randomBytes } from "crypto";
 import { sendOtpEmail } from "./email.service";
 import { isPasswordPwned } from "./hibp.service";
+import { emailNotVerified } from "./signup-code.service";
+import { resendTenantCode } from "./tenant.service";
 import { limit, otpLayer, isRateLimitDisabled } from "../lib/rate-limiter";
 
 export interface TenantLoginInput {
@@ -49,6 +47,7 @@ export async function loginTenant(
       name: tenants.name,
       passwordHash: tenants.passwordHash,
       isVerified: tenants.isVerified,
+      adminEmail: tenants.adminEmail,
     })
     .from(tenants)
     .where(eq(tenants.adminEmail, adminEmail))
@@ -61,16 +60,15 @@ export async function loginTenant(
     throw new AuthenticationError("Invalid email or password.");
   }
 
+  // Nobody owns the account until its email is confirmed, so any password
+  // leads to the code; the one entered with the code is kept.
+  if (!tenant.isVerified) {
+    throw emailNotVerified(await resendTenantCode(tenant, password));
+  }
+
   const valid = await verifyPassword(tenant.passwordHash, password);
   if (!valid) {
     throw new AuthenticationError("Invalid email or password.");
-  }
-
-  // Only after the password, so this can't reveal unverified accounts.
-  if (!tenant.isVerified) {
-    throw new ForbiddenError(
-      "Email not verified. Complete verification before logging in."
-    );
   }
 
   const rawToken = randomBytes(32).toString("hex");

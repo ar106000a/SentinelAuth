@@ -203,6 +203,7 @@ auth.post("/verify-email", async (c) => {
     tenantId,
     email: parsed.data.email,
     otp: parsed.data.otp,
+    password: parsed.data.password,
   });
   return successResponse(c, result, 200);
 });

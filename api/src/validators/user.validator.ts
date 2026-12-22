@@ -11,6 +11,9 @@ export const verifyUserEmailSchema = z.object({
     .string()
     .length(6, "OTP must be exactly 6 digits")
     .regex(/^\d+$/, "OTP must be numeric"),
+  // Its rules are checked by the service, which skips them for a password
+  // the account already has.
+  password: z.string().max(128).optional(),
 });
 export const loginUserSchema = z.object({
   email: z.email().toLowerCase().trim(),

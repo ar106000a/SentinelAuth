@@ -447,6 +447,7 @@ const FEATURE_LABELS: [string, string][] = [
   ["auth_method", "Signed in with"],
   ["provider", "Provider"],
   ["removed_unverified_password", "Removed unverified password"],
+  ["password_replaced", "Replaced an unconfirmed password"],
   ["mfa_reason", "MFA reason"],
   ["risk_threshold", "Threshold at the time"],
   ["is_new_device", "New device"],
@@ -481,7 +482,15 @@ function formatValue(key: string, value: unknown): string {
   if (typeof value === "number") {
     return Number.isInteger(value) ? String(value) : value.toFixed(2);
   }
-  if (typeof value === "object") return JSON.stringify(value);
+  if (typeof value === "object" && value !== null) {
+    // Settings changes are logged as { from, to }.
+    if ("from" in value && "to" in value) {
+      const text = (v: unknown) =>
+        typeof v === "string" ? v : JSON.stringify(v);
+      return `${text(value.from)} \u2192 ${text(value.to)}`;
+    }
+    return JSON.stringify(value);
+  }
   return String(value);
 }
 
@@ -500,7 +509,12 @@ function EntryDetails({ entry }: { entry: AuditLogEntry }) {
   const rows: [string, string][] = [
     ...known.map(([k, l]) => [l, formatValue(k, f[k])] as [string, string]),
     ...extra.map(
-      (k) => [formatEventType(k), formatValue(k, f[k])] as [string, string]
+      // Keys come as snake_case or camelCase.
+      (k) =>
+        [
+          formatEventType(k.replace(/([a-z])([A-Z])/g, "$1_$2").toLowerCase()),
+          formatValue(k, f[k]),
+        ] as [string, string]
     ),
   ];
   const userAgent =

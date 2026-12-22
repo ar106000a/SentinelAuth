@@ -259,4 +259,38 @@ describe("sentinel-auth-login", () => {
       ).toBe(false);
     });
   });
+
+  it("on its own, shows an unconfirmed email as an error and tells the page", async () => {
+    const el = document.createElement("sentinel-auth-login") as any;
+    document.body.appendChild(el);
+    el.setSdk(
+      createMockSdk({
+        login: vi.fn().mockRejectedValue(
+          Object.assign(new Error("We sent a new code."), {
+            code: "EMAIL_NOT_VERIFIED",
+          })
+        ),
+      })
+    );
+    const told = vi.fn();
+    document.body.addEventListener("sentinel-email-not-verified", told, {
+      once: true,
+    });
+    const root: ShadowRoot = el.shadowRoot;
+    root.querySelector<HTMLInputElement>('[name="email"]')!.value = "me@x.com";
+    root.querySelector<HTMLInputElement>('[name="password"]')!.value = "pw";
+    root
+      .querySelector("form")!
+      .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await new Promise((r) => setTimeout(r, 0));
+
+    expect(root.querySelector(".error")!.textContent).toBe(
+      "We sent a new code."
+    );
+    // The password stays out of an event the whole page can hear.
+    expect(told.mock.calls[0][0].detail).toEqual({
+      email: "me@x.com",
+      message: "We sent a new code.",
+    });
+  });
 });

@@ -18,6 +18,7 @@ export type ApiErrorCode =
   | "DOMAIN_NOT_ACTIVE"
   | "DOMAIN_CHANGED"
   | "PLAN_UPGRADE_REQUIRED"
+  | "EMAIL_NOT_VERIFIED"
   | "PAYMENT_PROVIDER_ERROR";
 
 export class ApiError extends Error {
@@ -89,10 +90,26 @@ export async function apiFetch<T>(
   return body.data;
 }
 
+export interface PlanSummary {
+  id: "free" | "pro" | "custom";
+  /** beta: no end date yet. notice: date known. live: limits apply. */
+  phase: "beta" | "notice" | "live";
+  foundingOffer: boolean;
+}
+
 export interface DashboardMe {
   tenantId: string;
   tenantName: string;
   settings: { riskThreshold: number; failOpen: boolean };
+  plan: PlanSummary;
+}
+
+export function renameApp(name: string) {
+  return apiFetch<{ tenantId: string; tenantName: string }>(
+    "/dashboard/me",
+    { method: "PUT", body: JSON.stringify({ name }) },
+    { redirectOnAuthError: true }
+  );
 }
 
 /**
@@ -134,10 +151,18 @@ export interface TenantVerifyResult {
   message: string;
 }
 
-export function verifyTenantEmail(adminEmail: string, otp: string) {
+/**
+ * Confirms the email. The password (and company name) sent with the code
+ * become the account's, replacing any set by an earlier attempt.
+ */
+export function verifyTenantEmail(
+  adminEmail: string,
+  otp: string,
+  typed: { password?: string; name?: string } = {}
+) {
   return apiFetch<TenantVerifyResult>("/tenants/verify-email", {
     method: "POST",
-    body: JSON.stringify({ adminEmail, otp }),
+    body: JSON.stringify({ adminEmail, otp, ...typed }),
   });
 }
 export function requestTenantPasswordReset(adminEmail: string) {
@@ -555,9 +580,8 @@ export interface CheckoutConfig {
 }
 
 export interface BillingOverview {
-  plan: "free" | "pro" | "custom";
-  /** beta: no end date yet. notice: date known. live: limits apply. */
-  phase: "beta" | "notice" | "live";
+  plan: PlanSummary["id"];
+  phase: PlanSummary["phase"];
   limitsStartAt: string | null;
   usage: {
     emails: number;

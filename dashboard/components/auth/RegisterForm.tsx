@@ -10,6 +10,7 @@ import {
   MIN_PASSWORD_LENGTH,
 } from "@/components/auth/PasswordFields";
 import { registerTenant, ApiError } from "@/lib/api";
+import { setPendingSignup } from "@/lib/pending-signup";
 
 export function RegisterForm() {
   const router = useRouter();
@@ -36,6 +37,7 @@ export function RegisterForm() {
     setSubmitting(true);
     try {
       await registerTenant(name, adminEmail, password);
+      setPendingSignup({ email: adminEmail, password, name });
       router.push(`/register/verify?email=${encodeURIComponent(adminEmail)}`);
     } catch (err) {
       setError(

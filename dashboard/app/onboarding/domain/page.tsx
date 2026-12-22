@@ -1,8 +1,13 @@
+import { redirect } from "next/navigation";
 import { requireDashboardSession } from "@/lib/dashboard-session";
 import { DomainOnboarding } from "@/components/app/DomainOnboarding";
 
 export default async function OnboardingDomainPage() {
   const session = await requireDashboardSession();
+  // A new domain needs Pro once the beta is over, so there is nothing to set up.
+  if (session.plan.id === "free" && session.plan.phase === "live") {
+    redirect("/app");
+  }
 
   return (
     <div className="mx-auto max-w-2xl space-y-6 px-4 py-12">

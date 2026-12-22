@@ -244,6 +244,16 @@ export async function startTenantPlan(tenantId: string): Promise<void> {
   });
 }
 
+/** Whether an app signing up now would still get the founding discount. */
+export async function foundingPlacesOpen(): Promise<boolean> {
+  if (betaIsOver()) return false;
+  const [{ taken }] = await adminDb
+    .select({ taken: count() })
+    .from(tenants)
+    .where(eq(tenants.founding, true));
+  return Number(taken) < FOUNDING_APPS;
+}
+
 export function paddleConfigured(): boolean {
   return Boolean(env.PADDLE_API_KEY);
 }
@@ -268,10 +278,48 @@ export function checkoutConfig(): {
   };
 }
 
+/** beta: no date yet. notice: date known. live: limits apply. */
+export type PlanPhase = "beta" | "notice" | "live";
+
+function phaseOf(tenant: Pick<Tenant, "limitsStartAt">): PlanPhase {
+  if (isEnforced(tenant)) return "live";
+  return limitsStart(tenant) ? "notice" : "beta";
+}
+
+/** The founding discount is still available to this app. */
+const hasFoundingOffer = (
+  tenant: Pick<Tenant, "founding" | "foundingDiscountUsedAt">
+) => tenant.founding && !tenant.foundingDiscountUsedAt;
+
+export interface PlanSummary {
+  id: PlanId;
+  phase: PlanPhase;
+  foundingOffer: boolean;
+}
+
+/** What every dashboard page needs to know about the plan. */
+export async function getPlanSummary(tenantId: string): Promise<PlanSummary> {
+  const [tenant] = await adminDb
+    .select({
+      plan: tenants.plan,
+      limitsStartAt: tenants.limitsStartAt,
+      founding: tenants.founding,
+      foundingDiscountUsedAt: tenants.foundingDiscountUsedAt,
+    })
+    .from(tenants)
+    .where(eq(tenants.id, tenantId))
+    .limit(1);
+  if (!tenant) throw new NotFoundError("Tenant");
+  return {
+    id: tenant.plan,
+    phase: phaseOf(tenant),
+    foundingOffer: hasFoundingOffer(tenant),
+  };
+}
+
 export interface BillingOverview {
   plan: PlanId;
-  /** beta: no date yet. notice: date known. live: limits apply. */
-  phase: "beta" | "notice" | "live";
+  phase: PlanPhase;
   limitsStartAt: string | null;
   usage: {
     emails: number;
@@ -292,7 +340,6 @@ export interface BillingOverview {
     /** This month so far. */
     costUsd: number;
   };
-  /** The founding discount is still available to this app. */
   foundingOffer: boolean;
   subscription: {
     status: string;
@@ -319,7 +366,7 @@ export async function getBillingOverview(
   const start = limitsStart(tenant);
   return {
     plan: tenant.plan,
-    phase: limits.enforced ? "live" : start ? "notice" : "beta",
+    phase: phaseOf(tenant),
     limitsStartAt: start?.toISOString() ?? null,
     usage: { ...usage, resetsAt: nextMonthStart(now).toISOString() },
     limits: {
@@ -335,7 +382,7 @@ export async function getBillingOverview(
       maxCapUsd: EXTRA_EMAILS.MAX_CAP_USD,
       costUsd: extraEmailsCostUsd(usage.extraEmails),
     },
-    foundingOffer: tenant.founding && !tenant.foundingDiscountUsedAt,
+    foundingOffer: hasFoundingOffer(tenant),
     subscription: isLivePaddleStatus(tenant.paddleStatus)
       ? {
           status: tenant.paddleStatus!,

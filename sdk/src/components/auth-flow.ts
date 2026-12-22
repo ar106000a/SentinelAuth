@@ -3,8 +3,10 @@ import type { SentinelAuth } from "../index.js";
 import type { LoginResponse, MfaVerifyResponse } from "@sentinelauth/types";
 import "./login-form.js";
 import "./otp-input.js";
+import "./verify-email.js";
 import type { SentinelAuthLoginElement } from "./login-form.js";
 import type { SentinelAuthOtpElement } from "./otp-input.js";
+import type { SentinelAuthVerifyEmailElement } from "./verify-email.js";
 
 const TEMPLATE = /* html */ `
 <style>
@@ -32,6 +34,9 @@ const TEMPLATE = /* html */ `
   <p class="mfa-heading">Enter your 6-digit verification code.</p>
   <sentinel-auth-otp></sentinel-auth-otp>
 </div>
+<div class="step verify-step">
+  <sentinel-auth-verify-email></sentinel-auth-verify-email>
+</div>
 `;
 
 /** The MFA step's instruction, matched to how the code is delivered. */
@@ -48,8 +53,10 @@ export class SentinelAuthFlowElement extends HTMLElementBase {
   private sdk: SentinelAuth | null = null;
   private loginStep: HTMLElement;
   private mfaStep: HTMLElement;
+  private verifyStep: HTMLElement;
   private loginEl: SentinelAuthLoginElement;
   private otpEl: SentinelAuthOtpElement;
+  private verifyEl: SentinelAuthVerifyEmailElement;
   private currentSessionChallenge: string | null = null;
   private mfaHeading: HTMLElement;
 
@@ -63,11 +70,22 @@ export class SentinelAuthFlowElement extends HTMLElementBase {
     this.mfaHeading = shadow.querySelector(".mfa-heading")!;
     this.loginEl = shadow.querySelector("sentinel-auth-login")!;
     this.otpEl = shadow.querySelector("sentinel-auth-otp")!;
+    this.verifyStep = shadow.querySelector(".verify-step")!;
+    this.verifyEl = shadow.querySelector("sentinel-auth-verify-email")!;
 
     this.loginEl.addEventListener(
       "sentinel-login-success",
       this.handleLoginResult as EventListener
     );
+    this.loginEl.addEventListener(
+      "sentinel-email-not-verified",
+      this.handleEmailNotVerified as EventListener
+    );
+    this.verifyEl.addEventListener("sentinel-email-verified", () => {
+      // The form still holds the email and password: finish signing in.
+      this.showStep("login");
+      void this.loginEl.submit();
+    });
     this.otpEl.addEventListener(
       "sentinel-otp-submit",
       this.handleOtpSubmit as EventListener
@@ -100,6 +118,21 @@ export class SentinelAuthFlowElement extends HTMLElementBase {
     );
   };
 
+  private handleEmailNotVerified = (
+    e: CustomEvent<{ email: string; message: string }>
+  ) => {
+    if (!this.sdk) return;
+    e.preventDefault();
+    this.verifyEl.start({
+      sdk: this.sdk,
+      email: e.detail.email,
+      password: this.loginEl.password,
+      from: "sign-in",
+      message: e.detail.message,
+    });
+    this.showStep("verify");
+  };
+
   private handleOtpSubmit = async (e: Event) => {
     const { code } = (e as CustomEvent<{ code: string }>).detail;
     if (!this.sdk || !this.currentSessionChallenge) {
@@ -130,9 +163,11 @@ export class SentinelAuthFlowElement extends HTMLElementBase {
     }
   };
 
-  private showStep(step: "login" | "mfa") {
+  private showStep(step: "login" | "mfa" | "verify") {
     this.loginStep.classList.toggle("active", step === "login");
     this.mfaStep.classList.toggle("active", step === "mfa");
+    this.verifyStep.classList.toggle("active", step === "verify");
+    if (step === "verify") this.verifyEl.focusCode();
 
     if (step === "mfa") {
       // Give focus to the first OTP box for immediate typing
@@ -147,6 +182,7 @@ export class SentinelAuthFlowElement extends HTMLElementBase {
   reset() {
     this.currentSessionChallenge = null;
     this.otpEl.reset();
+    this.verifyEl.clear();
     this.showStep("login");
   }
 }

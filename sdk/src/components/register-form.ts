@@ -149,6 +149,12 @@ export class SentinelAuthRegisterElement extends HTMLElementBase {
   setSdk(sdk: SentinelAuth) {
     this.sdk = sdk;
   }
+
+  /** The password as typed, for the step that confirms the email. */
+  get password(): string {
+    return this.passwordInput.value;
+  }
+
   private checkPasswordsMatch = () => {
     if (!this.confirmPasswordInput.value) {
       this.confirmHint.textContent = "";

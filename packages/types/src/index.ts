@@ -131,6 +131,11 @@ export interface DashboardMeResponse {
     riskThreshold: number;
     failOpen: boolean;
   };
+  plan: {
+    id: "free" | "pro" | "custom";
+    phase: "beta" | "notice" | "live";
+    foundingOffer: boolean;
+  };
 }
 export interface TenantSettings {
   riskThreshold: number;

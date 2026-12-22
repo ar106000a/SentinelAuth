@@ -6,10 +6,8 @@ const SAFETY_MS = 3_000;
 /**
  * Drop-in replacement for otplib's `generate` in tests.
  *
- * The server verifies TOTP codes with zero step tolerance, so a code generated
- * in the last moments of a 30 s step can be rejected once argon2 and the DB
- * round-trips push verification into the next step. Wait for the next step
- * when fewer than SAFETY_MS remain.
+ * The server accepts a code for one step after it changes. Waiting for a new
+ * step when fewer than SAFETY_MS remain keeps slow test runs well inside that.
  */
 export async function generate(
   opts: Parameters<typeof otplibGenerate>[0]

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { Snippet } from "@/components/marketing/Snippet";
+import { API_URL, NEXT_FILES, PLAIN_FILES } from "@/lib/quickstart-files";
 import { SITE } from "@/lib/site";
 
 export const metadata: Metadata = {
@@ -10,7 +11,13 @@ export const metadata: Metadata = {
     "Add risk-aware sign-in to a React or Next.js app with hosted SentinelAuth in about ten minutes.",
 };
 
-const API_URL = "https://api.sentinelauth.org";
+function NextFile({ path }: { path: keyof typeof NEXT_FILES }) {
+  return <Snippet file={path} code={NEXT_FILES[path]} />;
+}
+
+function PlainFile({ path }: { path: keyof typeof PLAIN_FILES }) {
+  return <Snippet file={path} code={PLAIN_FILES[path]} />;
+}
 
 interface Step {
   id: string;
@@ -21,31 +28,34 @@ interface Step {
 const steps: Step[] = [
   {
     id: "account",
-    title: "Create your account and copy two values",
+    title: "Create your account and copy your values",
     body: (
       <>
         <p>
           <Link href="/register">Sign up</Link> and enter the code we email you.
-          The dashboard then offers to set up a custom domain; press{" "}
+          If the dashboard then offers to set up a custom domain, press{" "}
           <strong>Skip for now</strong>. You don&apos;t need one to start.
         </p>
         <p>
-          Open <strong>API keys</strong> and copy:
+          Open <strong>API keys</strong>. Under{" "}
+          <strong>Values for your app</strong> is a block to copy for step 3:
         </p>
         <ul>
+          <li>the address of our API;</li>
           <li>
-            the <strong>publishable key</strong> (<code>pk_…</code>), which goes
-            in your browser code;
+            your <strong>publishable key</strong> (<code>pk_…</code>), for your
+            browser code;
           </li>
           <li>
-            the <strong>JWKS URL</strong>, which your backend uses to check
-            access tokens.
+            your <strong>JWKS URL</strong>, which contains your{" "}
+            <strong>tenant ID</strong>. Your backend uses it to check access
+            tokens.
           </li>
         </ul>
         <p>
-          The <strong>secret key</strong> (<code>sk_…</code>) is shown once.
-          Keep it in your password manager; this guide doesn&apos;t need it, and
-          it must never be in browser code.
+          The <strong>secret key</strong> (<code>sk_…</code>) is shown once,
+          when you sign up. Keep it in your password manager; this guide
+          doesn&apos;t need it, and it must never be in browser code.
         </p>
       </>
     ),
@@ -79,16 +89,11 @@ const steps: Step[] = [
           for other stacks, see <a href="#without-react">Without React</a>.
         </p>
         <Snippet code="npm install @sentinelauth/react" />
-        <p>Put the two values in your environment:</p>
-        <Snippet
-          file=".env.local"
-          code={`
-NEXT_PUBLIC_SENTINEL_API_URL=${API_URL}
-NEXT_PUBLIC_SENTINEL_PUBLISHABLE_KEY=pk_your_key
-# Used by your backend in step 7
-SENTINEL_JWKS_URL=${API_URL}/tenants/your-tenant-id/.well-known/jwks.json
-`}
-        />
+        <p>
+          Paste the block you copied in step 1. It looks like this, with your
+          own key and tenant ID filled in:
+        </p>
+        <NextFile path=".env.local" />
       </>
     ),
   },
@@ -101,88 +106,44 @@ SENTINEL_JWKS_URL=${API_URL}/tenants/your-tenant-id/.well-known/jwks.json
           The provider restores a returning user&apos;s session on page load and
           shares the sign-in state with every component.
         </p>
-        <Snippet
-          file="app/layout.tsx"
-          code={`
-import { SentinelAuthProvider } from "@sentinelauth/react";
-
-export default function RootLayout({ children }: { children: React.ReactNode }) {
-  return (
-    <html lang="en">
-      <body>
-        <SentinelAuthProvider
-          apiUrl={process.env.NEXT_PUBLIC_SENTINEL_API_URL!}
-          publishableKey={process.env.NEXT_PUBLIC_SENTINEL_PUBLISHABLE_KEY!}
-        >
-          {children}
-        </SentinelAuthProvider>
-      </body>
-    </html>
-  );
-}
-`}
-        />
+        <NextFile path="app/layout.tsx" />
       </>
     ),
   },
   {
     id: "pages",
-    title: "Add sign-in and sign-up pages",
+    title: "Add the sign-in pages",
     body: (
       <>
         <p>
-          <code>SentinelAuthLoginFlow</code> runs the whole sign-in: password,
-          the AI risk check, and an extra code when a sign-in looks risky or the
-          user has turned on two-factor authentication.
+          Three pages cover signed-out users. Copy each file as it is, then
+          style the page around it; every component also takes an{" "}
+          <code>appearance</code>.
         </p>
-        <Snippet
-          file="app/login/page.tsx"
-          code={`
-"use client";
-import { SentinelAuthLoginFlow } from "@sentinelauth/react";
-import { useRouter } from "next/navigation";
 
-export default function LoginPage() {
-  const router = useRouter();
-  return (
-    <main style={{ maxWidth: 400, margin: "4rem auto" }}>
-      <h1>Sign in</h1>
-      <SentinelAuthLoginFlow
-        onSuccess={() => router.replace("/dashboard")}
-        onForgotPassword={() => router.push("/forgot-password")}
-      />
-      <a href="/signup">Create an account</a>
-    </main>
-  );
-}
-`}
-        />
+        <h3 id="login-page">Sign in</h3>
         <p>
-          Sign-up asks for an email and password, then for the code we email the
-          user. Once they&apos;ve verified, send them to sign in.
+          One component runs the whole sign-in: password, Google if you turn it
+          on, the risk check, and the page that asks for a code when a sign-in
+          looks risky or the user has two-factor on. You don&apos;t build a
+          separate code page.
         </p>
-        <Snippet
-          file="app/signup/page.tsx"
-          code={`
-"use client";
-import { SentinelAuthRegisterFlow } from "@sentinelauth/react";
-import { useRouter } from "next/navigation";
+        <NextFile path="app/login/page.tsx" />
 
-export default function SignupPage() {
-  const router = useRouter();
-  return (
-    <main style={{ maxWidth: 400, margin: "4rem auto" }}>
-      <h1>Create an account</h1>
-      <SentinelAuthRegisterFlow onSuccess={() => router.push("/login")} />
-    </main>
-  );
-}
-`}
-        />
+        <h3 id="signup-page">Sign up</h3>
         <p>
-          <code>SentinelAuthPasswordResetFlow</code> works the same way for a{" "}
-          <code>/forgot-password</code> page.
+          Asks for an email and password, then for the code we email. Verified
+          users go on to sign in. Someone who lost the code can get a new one
+          here, or by signing in.
         </p>
+        <NextFile path="app/signup/page.tsx" />
+
+        <h3 id="forgot-password-page">Forgot password</h3>
+        <p>
+          Emails a code, then asks for it with the new password. You can link
+          signed-in users here to change their password too.
+        </p>
+        <NextFile path="app/forgot-password/page.tsx" />
       </>
     ),
   },
@@ -193,55 +154,30 @@ export default function SignupPage() {
       <>
         <p>
           <code>RequireAuth</code> shows its children only to signed-in users
-          and sends everyone else to the sign-in page.
+          and sends everyone else to the sign-in page. In a layout, it covers
+          every page below it.
         </p>
-        <Snippet
-          file="app/dashboard/layout.tsx"
-          code={`
-"use client";
-import { RequireAuth } from "@sentinelauth/react";
-
-export default function DashboardLayout({ children }: { children: React.ReactNode }) {
-  return (
-    <RequireAuth fallback={<p>Loading…</p>} redirectTo="/login">
-      {children}
-    </RequireAuth>
-  );
-}
-`}
-        />
+        <NextFile path="app/dashboard/layout.tsx" />
         <p>
           When you call your own backend, send the access token with the
           request. <code>getToken()</code> refreshes it when it is about to
-          expire.
+          expire. This page also has the sign-out button.
         </p>
-        <Snippet
-          file="app/dashboard/page.tsx"
-          code={`
-"use client";
-import { useAuth, SentinelAuthLogoutButton } from "@sentinelauth/react";
-
-export default function Dashboard() {
-  const { user, getToken } = useAuth();
-
-  async function loadProfile() {
-    const token = await getToken();
-    const res = await fetch("/api/me", {
-      headers: { Authorization: \`Bearer \${token}\` },
-    });
-    console.log(await res.json());
-  }
-
-  return (
-    <main>
-      <p>Signed in as {user?.email}</p>
-      <button onClick={loadProfile}>Load my profile</button>
-      <SentinelAuthLogoutButton label="Sign out" />
-    </main>
-  );
-}
-`}
-        />
+        <NextFile path="app/dashboard/page.tsx" />
+      </>
+    ),
+  },
+  {
+    id: "two-factor",
+    title: "Let users turn on two-factor",
+    body: (
+      <>
+        <p>
+          On this page users scan a QR code with an authenticator app to turn
+          two-factor on, and can turn it off again. From then on, the sign-in
+          page asks them for a code by itself.
+        </p>
+        <NextFile path="app/dashboard/security/page.tsx" />
       </>
     ),
   },
@@ -257,31 +193,7 @@ export default function Dashboard() {
           <a href="https://github.com/panva/jose">jose</a> (
           <code>npm install jose</code>):
         </p>
-        <Snippet
-          file="app/api/me/route.ts"
-          code={`
-import { createRemoteJWKSet, jwtVerify } from "jose";
-
-const jwks = createRemoteJWKSet(new URL(process.env.SENTINEL_JWKS_URL!));
-
-export async function GET(req: Request) {
-  const token = req.headers.get("authorization")?.replace(/^Bearer /, "");
-  if (!token) {
-    return Response.json({ error: "Not signed in" }, { status: 401 });
-  }
-  try {
-    const { payload } = await jwtVerify(token, jwks, {
-      issuer: "sentinelauth",
-      algorithms: ["RS256"],
-    });
-    // payload.sub is the user's id; payload.email and payload.tenantId too.
-    return Response.json({ userId: payload.sub, email: payload.email });
-  } catch {
-    return Response.json({ error: "Invalid or expired token" }, { status: 401 });
-  }
-}
-`}
-        />
+        <NextFile path="app/api/me/route.ts" />
         <p>
           The library caches your public key and picks it by the token&apos;s{" "}
           <code>kid</code>, so if you ever rotate your signing key, nothing
@@ -305,6 +217,14 @@ export async function GET(req: Request) {
             Sign in at <code>/login</code>. You land on <code>/dashboard</code>,
             and &quot;Load my profile&quot; returns your user from your own
             backend.
+          </li>
+          <li>
+            Open <strong>Two-factor authentication</strong> on that page and
+            turn it on. Sign out and in again: you&apos;re asked for a code.
+          </li>
+          <li>
+            Sign out and try <strong>Forgot password</strong> on the sign-in
+            page.
           </li>
           <li>
             In the SentinelAuth dashboard, open <strong>Audit logs</strong>: the
@@ -334,20 +254,21 @@ const nextSteps: { title: string; body: ReactNode }[] = [
     ),
   },
   {
-    title: "Two-factor authentication",
-    body: (
-      <>
-        Put <code>SentinelAuthMfaSetup</code> on an account page so users can
-        add an authenticator app.
-      </>
-    ),
-  },
-  {
     title: "Match your brand",
     body: (
       <>
         Pass <code>appearance</code> to the provider (colours, fonts, corner
         radius); every component follows it.
+      </>
+    ),
+  },
+  {
+    title: "Your own auth domain",
+    body: (
+      <>
+        Run sign-in on <code>auth.yourapp.com</code> and keep refresh tokens in
+        HttpOnly cookies. A <Link href="/pricing">Pro</Link> feature, set up in{" "}
+        <strong>Settings → Custom domain</strong>.
       </>
     ),
   },
@@ -378,11 +299,12 @@ export default function QuickstartPage() {
       </h1>
       <div className="legal-prose mt-4">
         <p>
-          By the end of this guide your app has sign-up, sign-in with adaptive
-          risk checks and two-factor step-up, protected pages, and a backend
-          that verifies who is calling. You need a React or Next.js app and Node
-          18 or later. SentinelAuth is hosted at <code>{API_URL}</code>; nothing
-          to run yourself.
+          By the end of this guide your app has sign-up, sign-in with risk
+          checks, password reset, two-factor authentication, protected pages,
+          and a backend that verifies who is calling. Every page is here to
+          copy. You need a React or Next.js app and Node 18 or later.
+          SentinelAuth is hosted at <code>{API_URL}</code>; nothing to run
+          yourself.
         </p>
       </div>
 
@@ -438,33 +360,21 @@ export default function QuickstartPage() {
             Components that work in any page built with a bundler such as Vite (
             <code>npm install @sentinelauth/sdk</code>):
           </p>
-          <Snippet
-            file="index.html"
-            code={`
-<sentinel-auth-flow id="login"></sentinel-auth-flow>
-
-<script type="module">
-  import { SentinelAuth } from "@sentinelauth/sdk";
-  import "@sentinelauth/sdk/components";
-
-  const auth = new SentinelAuth({
-    apiUrl: "${API_URL}",
-    publishableKey: "pk_your_key",
-  });
-
-  const login = document.getElementById("login");
-  login.setSdk(auth);
-  login.addEventListener("sentinel-auth-complete", () => location.assign("/app"));
-
-  await auth.ready; // restores a returning user's session
-  if (auth.isAuthenticated()) location.assign("/app");
-</script>
-`}
-          />
+          <p>Create the client once, with your own publishable key:</p>
+          <PlainFile path="auth.js" />
+          <p>Then one file per page:</p>
+          <PlainFile path="login.html" />
+          <PlainFile path="signup.html" />
+          <PlainFile path="forgot-password.html" />
+          <p>
+            The account page is for signed-in users: two-factor on or off, and
+            signing out.
+          </p>
+          <PlainFile path="account.html" />
           <p>
             Get a token for your backend with{" "}
-            <code>await auth.getValidAccessToken()</code> and verify it as in
-            step 7. The{" "}
+            <code>await auth.getValidAccessToken()</code> and{" "}
+            <a href="#verify">verify it</a> the same way. The{" "}
             <a href={`${SITE.GITHUB_URL}/tree/main/sdk#readme`}>SDK README</a>{" "}
             lists every component, event and theme variable.
           </p>
@@ -492,7 +402,8 @@ export default function QuickstartPage() {
               the API keys page; the old one keeps working for 24 hours.
             </li>
             <li>
-              Verify the access token on every backend request, as in step 7.
+              <a href="#verify">Verify the access token</a> on every backend
+              request.
             </li>
             <li>
               Link your privacy policy: SentinelAuth processes your users&apos;

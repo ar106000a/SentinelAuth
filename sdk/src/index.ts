@@ -216,6 +216,10 @@ export class SentinelAuth extends EventTarget {
 
   // ── Registration & verification ────────────────────────────────────────────
 
+  /**
+   * Creates an account and emails a code for verifyEmail(). For an account
+   * whose email was never confirmed, it sends a new code instead.
+   */
   async register(
     email: string,
     password: string
@@ -226,18 +230,32 @@ export class SentinelAuth extends EventTarget {
     });
   }
 
+  /**
+   * Confirms an email address with the emailed code. Pass the password the
+   * person just typed at sign-up or sign-in: it becomes the account's
+   * password, so one set earlier by someone else who used their email never
+   * counts. Without it, an account that was claimed twice has no password
+   * until the person resets it.
+   */
   async verifyEmail(
     email: string,
-    otp: string
+    otp: string,
+    password?: string
   ): Promise<UserVerifyEmailResponse> {
     return this.http.post<UserVerifyEmailResponse>("/api/auth/verify-email", {
       email,
       otp,
+      password,
     });
   }
 
   // ── Login lifecycle ─────────────────────────────────────────────────────────
 
+  /**
+   * Signs in. If the email was never confirmed, this emails a new code and
+   * throws an error with the code EMAIL_NOT_VERIFIED: ask for the emailed code,
+   * call verifyEmail() with this same password, then sign in again.
+   */
   async login(email: string, password: string): Promise<LoginResponse> {
     const fingerprint = await tryGetDeviceFingerprint();
     const apiTarget: RequestTarget = {

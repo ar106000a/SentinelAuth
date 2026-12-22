@@ -11,8 +11,8 @@ import argon2 from "argon2";
 import app from "../index.js";
 import { env } from "../config/env.js";
 import { adminDb } from "../db/index.js";
-import { tenants } from "../db/schema/index.js";
-import { eq } from "drizzle-orm";
+import { riskLogs, tenants } from "../db/schema/index.js";
+import { and, eq } from "drizzle-orm";
 import { cleanupTenants } from "./utils/seed.js";
 import type {
   TenantLoginResponse,
@@ -148,6 +148,7 @@ describe("GET /dashboard/me", () => {
     expect(body.data.tenantName).toBe("Dashboard Test Corp");
     expect(body.data.settings.riskThreshold).toBe(0.7);
     expect(body.data.settings.failOpen).toBe(true);
+    expect(body.data.plan).toMatchObject({ id: "free", phase: "beta" });
   });
 
   it("rejects request with no cookie", async () => {
@@ -164,6 +165,74 @@ describe("GET /dashboard/me", () => {
     );
 
     expect(res.status).toBe(401);
+  });
+});
+
+describe("PUT /dashboard/me", () => {
+  const rename = (name: unknown, cookie = sessionCookie) =>
+    app.fetch(
+      new Request("http://localhost/dashboard/me", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", Cookie: cookie },
+        body: JSON.stringify({ name }),
+      })
+    );
+
+  it("renames the app, trims the name and records the change", async () => {
+    const res = await rename("  Renamed Corp  ");
+    expect(res.status).toBe(200);
+    const { data } =
+      (await res.json()) as ApiSuccessResponse<DashboardMeResponse>;
+    expect(data.tenantName).toBe("Renamed Corp");
+
+    const me = await app.fetch(
+      new Request("http://localhost/dashboard/me", {
+        headers: { Cookie: sessionCookie },
+      })
+    );
+    const body = (await me.json()) as ApiSuccessResponse<DashboardMeResponse>;
+    expect(body.data.tenantName).toBe("Renamed Corp");
+
+    const logs = await adminDb
+      .select({ features: riskLogs.features })
+      .from(riskLogs)
+      .where(
+        and(
+          eq(riskLogs.tenantId, data.tenantId),
+          eq(riskLogs.eventType, "settings_updated")
+        )
+      );
+    expect(logs.map((l) => l.features)).toEqual([
+      { appName: { from: "Dashboard Test Corp", to: "Renamed Corp" } },
+    ]);
+
+    // Saving the same name again is not a change.
+    expect((await rename("Renamed Corp")).status).toBe(200);
+    const after = await adminDb
+      .select({ id: riskLogs.id })
+      .from(riskLogs)
+      .where(
+        and(
+          eq(riskLogs.tenantId, data.tenantId),
+          eq(riskLogs.eventType, "settings_updated")
+        )
+      );
+    expect(after).toHaveLength(1);
+  });
+
+  it.each([
+    ["too short", "A"],
+    ["only spaces", "     "],
+    ["too long", "x".repeat(101)],
+    ["a line break", "Acme\nCorp"],
+    ["not text", 42],
+    ["missing", undefined],
+  ])("rejects a name that is %s", async (_why, name) => {
+    expect((await rename(name)).status).toBe(400);
+  });
+
+  it("needs a session", async () => {
+    expect((await rename("Nope Corp", "")).status).toBe(401);
   });
 });
 
@@ -252,7 +321,7 @@ describe("dashboard login does not reveal accounts", () => {
     expect(verify).toHaveBeenCalledTimes(1);
   });
 
-  it("only says 'not verified' after a correct password", async () => {
+  it("asks an unverified account for its code, whatever the password", async () => {
     await app.fetch(
       new Request("http://localhost/tenants/register", {
         method: "POST",
@@ -265,10 +334,14 @@ describe("dashboard login does not reveal accounts", () => {
       })
     );
 
-    expect((await login(UNVERIFIED_EMAIL, "Wrong!Password123")).status).toBe(
-      401
-    );
-    expect((await login(UNVERIFIED_EMAIL, TENANT_PASSWORD)).status).toBe(403);
+    for (const password of ["Another!Password123", TENANT_PASSWORD]) {
+      const res = await login(UNVERIFIED_EMAIL, password);
+      expect(res.status).toBe(403);
+      expect(await res.json()).toMatchObject({
+        error: { code: "EMAIL_NOT_VERIFIED" },
+      });
+      expect(res.headers.get("set-cookie")).toBeNull();
+    }
   });
 });
 

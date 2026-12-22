@@ -33,7 +33,7 @@ import { assertRlsEnabled } from "./db/assert-rls";
 import { startCleanupJob } from "./services/refresh-cleanup.service";
 import { startRetentionJob } from "./services/data-retention.service";
 import { startDomainRecheckJob } from "./services/domain-recheck.service";
-import { checkoutConfig } from "./services/billing.service";
+import { checkoutConfig, foundingPlacesOpen } from "./services/billing.service";
 import { startBillingNoticesJob } from "./services/billing-notices.service";
 import { setFlowTraceLogging } from "@sentinelauth/types";
 
@@ -167,9 +167,11 @@ app.route("/webhooks", webhookRoutes);
 
 // Public: when the free beta ends, so the pricing page follows the switch,
 // and what the /pay page needs to open a Paddle checkout.
-app.get("/pricing/status", (c) =>
+app.use("/pricing/*", preAuthRateLimit(DEFAULT_RATE_LIMIT));
+app.get("/pricing/status", async (c) =>
   successResponse(c, {
     betaEndsAt: env.BETA_ENDS_AT?.toISOString() ?? null,
+    foundingOpen: await foundingPlacesOpen(),
     checkout: checkoutConfig(),
   })
 );
