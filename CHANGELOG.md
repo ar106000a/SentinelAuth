@@ -29,6 +29,7 @@ deployment) are listed by release date.
     Migration `0015`.
   - Pro through Paddle checkout (optional), or by hand with the `plan` script.
   - Migration `0014` marks the 50 oldest verified tenants as founding apps.
+- **About page** at `/about`, replacing the placeholder.
 - **Refund Policy** at `/refunds`, and matching Terms and Privacy updates.
 - **SES bounce and complaint setup** in the deployment guide.
 - **Hosted quickstart** at `/quickstart` on the dashboard site: sign up,
