@@ -278,8 +278,8 @@ const sections: LegalSection[] = [
             </tr>
             <tr>
               <td>Google (Gmail)</td>
-              <td>Email delivery</td>
-              <td>Recipient address and the email&apos;s content</td>
+              <td>Our support inbox</td>
+              <td>Your address and what you write to us</td>
             </tr>
             <tr>
               <td>Paddle</td>

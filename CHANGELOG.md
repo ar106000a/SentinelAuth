@@ -181,6 +181,12 @@ deployment) are listed by release date.
 
 ### Fixed
 
+- The demo app falls back to its old key when the publishable key is empty,
+  instead of saying it isn't configured.
+- Privacy page: emails are sent through Amazon SES; Gmail is only our support
+  inbox.
+- Self-hosting: `SITE_DOMAINS` makes the bare domain (and `www`) open the
+  dashboard site.
 - A dashboard session cookie left on the parent domain (from an earlier
   `COOKIE_DOMAIN`) no longer locks the admin out. The API accepts the first
   valid one of several `dashboard_session` cookies, login deletes the
@@ -215,7 +221,7 @@ deployment) are listed by release date.
 - The dashboard site shows its own fonts (Space Grotesk, Inter, JetBrains Mono)
   instead of the visitor's system font.
 
-## @sentinelauth/sdk and @sentinelauth/react 0.3.0
+## @sentinelauth/sdk and @sentinelauth/react 0.3.0 — 2026-12-23
 
 ### Deprecated
 
