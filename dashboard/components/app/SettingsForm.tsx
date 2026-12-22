@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   CheckCircle2,
   XCircle,
@@ -8,6 +8,7 @@ import {
   Plus,
   Trash2,
 } from "lucide-react";
+import { Skeleton } from "@/components/ui/Skeleton";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Switch } from "@/components/ui/Switch";
@@ -25,8 +26,10 @@ import {
   ApiError,
   type DomainCheckResult,
   type DomainInstructions,
+  type DomainState,
   type DomainStatus,
   type OriginWarning,
+  type TenantSettingsDetail,
   type TokenTransportChoice,
 } from "@/lib/api";
 import { useToast } from "@/lib/toast";
@@ -43,6 +46,16 @@ export function SettingsForm({
   const { toast } = useToast();
   const [riskThreshold, setRiskThreshold] = useState(initialRiskThreshold);
   const [failOpen, setFailOpen] = useState(initialFailOpen);
+  // What the server has, to compare the form with.
+  const [saved, setSaved] = useState({
+    riskThreshold: initialRiskThreshold,
+    failOpen: initialFailOpen,
+  });
+  // Nothing can be edited until the current settings are here: saving before
+  // that would replace the origins list with an empty one.
+  const [loadState, setLoadState] = useState<"loading" | "error" | "ready">(
+    "loading"
+  );
 
   const [savedTransport, setSavedTransport] =
     useState<TokenTransportChoice>("body");
@@ -74,61 +87,61 @@ export function SettingsForm({
 
   const [saving, setSaving] = useState(false);
 
-  const loadAll = async () => {
+  const applySettings = useCallback((s: TenantSettingsDetail) => {
+    setRiskThreshold(s.riskThreshold);
+    setFailOpen(s.failOpen);
+    setSaved({ riskThreshold: s.riskThreshold, failOpen: s.failOpen });
+    setSavedTransport(s.tokenTransport);
+    setTokenTransport(s.tokenTransport);
+    setEffectiveMode(s.effectiveMode);
+    setAllowedOrigins(s.allowedOrigins);
+    setSavedOrigins(s.allowedOrigins);
+    setOriginWarnings(s.originWarnings);
+  }, []);
+
+  const applyDomain = useCallback((d: DomainState) => {
+    setCustomDomainState(d.domain);
+    setDomainInput(d.domain ?? "");
+    setDomainStatus(d.status);
+    setDomainInstructions(d.instructions);
+  }, []);
+
+  const loadAll = useCallback(
+    () =>
+      Promise.all([fetchTenantSettings(), fetchDomainState()])
+        .then(([s, d]) => {
+          applySettings(s);
+          applyDomain(d);
+          setLoadState("ready");
+        })
+        .catch(() => setLoadState("error")),
+    [applySettings, applyDomain]
+  );
+
+  /**
+   * After a domain change. Leaves the rest of the form alone, so edits that
+   * aren't saved yet are kept.
+   */
+  const refreshDomain = async () => {
     try {
-      const [s, d] = await Promise.all([
-        fetchTenantSettings(),
-        fetchDomainState(),
-      ]);
-      setRiskThreshold(s.riskThreshold);
-      setFailOpen(s.failOpen);
-      setSavedTransport(s.tokenTransport);
-      setTokenTransport(s.tokenTransport);
-      setEffectiveMode(s.effectiveMode);
-      setAllowedOrigins(s.allowedOrigins);
-      setSavedOrigins(s.allowedOrigins);
-      setOriginWarnings(s.originWarnings);
-      setCustomDomainState(d.domain);
-      setDomainInput(d.domain ?? "");
-      setDomainStatus(d.status);
-      setDomainInstructions(d.instructions);
+      const d = await fetchDomainState();
+      applyDomain(d);
+      setEffectiveMode(d.effectiveMode);
     } catch {
-      // Keep initial server props if client refresh fails
+      // The change itself went through; the page shows it on the next load.
     }
   };
 
   useEffect(() => {
-    let active = true;
-    void Promise.all([fetchTenantSettings(), fetchDomainState()])
-      .then(([s, d]) => {
-        if (!active) return;
-        setRiskThreshold(s.riskThreshold);
-        setFailOpen(s.failOpen);
-        setSavedTransport(s.tokenTransport);
-        setTokenTransport(s.tokenTransport);
-        setEffectiveMode(s.effectiveMode);
-        setAllowedOrigins(s.allowedOrigins);
-        setSavedOrigins(s.allowedOrigins);
-        setOriginWarnings(s.originWarnings);
-        setCustomDomainState(d.domain);
-        setDomainInput(d.domain ?? "");
-        setDomainStatus(d.status);
-        setDomainInstructions(d.instructions);
-      })
-      .catch(() => {
-        // Keep initial server props if client refresh fails
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+    void loadAll();
+  }, [loadAll]);
 
   const originsChanged =
     JSON.stringify(allowedOrigins) !== JSON.stringify(savedOrigins);
   const transportChanged = tokenTransport !== savedTransport;
   const dirty =
-    riskThreshold !== initialRiskThreshold ||
-    failOpen !== initialFailOpen ||
+    riskThreshold !== saved.riskThreshold ||
+    failOpen !== saved.failOpen ||
     originsChanged ||
     transportChanged;
 
@@ -174,6 +187,14 @@ export function SettingsForm({
     void performSave();
   };
 
+  const discard = () => {
+    setRiskThreshold(saved.riskThreshold);
+    setFailOpen(saved.failOpen);
+    setTokenTransport(savedTransport);
+    setAllowedOrigins(savedOrigins);
+    setOriginError(null);
+  };
+
   const handleAddOrigin = () => {
     setOriginError(null);
     const trimmed = newOrigin.trim();
@@ -199,7 +220,7 @@ export function SettingsForm({
       setDomainStatus(res.status);
       setDomainInstructions(res.instructions);
       setDomainChecks(null);
-      await loadAll();
+      await refreshDomain();
       toast({ variant: "success", title: "Custom domain updated" });
     } catch (err) {
       setDomainError(
@@ -217,7 +238,7 @@ export function SettingsForm({
       const res = await verifyCustomDomain();
       setDomainStatus(res.status);
       setDomainChecks(res.checks);
-      await loadAll();
+      await refreshDomain();
     } catch (err) {
       setDomainError(
         err instanceof ApiError ? err.message : "Verification failed."
@@ -233,7 +254,7 @@ export function SettingsForm({
     try {
       await deleteCustomDomain();
       setDomainChecks(null);
-      await loadAll();
+      await refreshDomain();
       toast({ variant: "success", title: "Custom domain removed" });
     } catch (err) {
       setDomainError(
@@ -244,6 +265,33 @@ export function SettingsForm({
       setConfirmRemoveDomainOpen(false);
     }
   };
+
+  if (loadState === "loading") {
+    return (
+      <div className="space-y-6" aria-busy="true">
+        <Skeleton className="h-36 w-full" />
+        <Skeleton className="h-28 w-full" />
+        <Skeleton className="h-96 w-full" />
+      </div>
+    );
+  }
+
+  if (loadState === "error") {
+    return (
+      <Card className="space-y-3 p-6">
+        <p className="text-body">Couldn&apos;t load your settings.</p>
+        <Button
+          variant="secondary"
+          onClick={() => {
+            setLoadState("loading");
+            void loadAll();
+          }}
+        >
+          Try again
+        </Button>
+      </Card>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -349,8 +397,8 @@ export function SettingsForm({
             <DomainStatusBadge status={domainStatus} />
           </div>
 
-          <div className="flex items-end gap-2">
-            <div className="flex-1">
+          <div className="flex flex-wrap items-end gap-2">
+            <div className="min-w-0 basis-full sm:flex-1 sm:basis-0">
               <Input
                 label="Hostname"
                 placeholder="auth.acme.com"
@@ -408,7 +456,7 @@ export function SettingsForm({
           )}
 
           {domainInstructions && domainStatus !== "active" && (
-            <div className="rounded-[var(--radius-md)] bg-[var(--color-surface-elevated)] p-3 font-mono text-xs space-y-1">
+            <div className="rounded-[var(--radius-md)] bg-[var(--color-surface-elevated)] p-3 font-mono text-xs space-y-1 break-all">
               <div>
                 CNAME: {domainInstructions.cname.host} →{" "}
                 {domainInstructions.cname.value}
@@ -455,11 +503,16 @@ export function SettingsForm({
         </div>
 
         <div className="flex items-end gap-2">
-          <div className="flex-1">
+          <div className="min-w-0 flex-1">
             <Input
               label="Add origin"
               placeholder="https://app.acme.com"
               value={newOrigin}
+              onKeyDown={(e) => {
+                if (e.key !== "Enter") return;
+                e.preventDefault();
+                handleAddOrigin();
+              }}
               onChange={(e) => setNewOrigin(e.target.value)}
               disabled={saving}
             />
@@ -470,7 +523,7 @@ export function SettingsForm({
             onClick={handleAddOrigin}
             disabled={saving || !newOrigin.trim()}
           >
-            <Plus className="mr-1 h-4 w-4" />
+            <Plus className="h-4 w-4" />
             Add
           </Button>
         </div>
@@ -498,9 +551,9 @@ export function SettingsForm({
               return (
                 <li
                   key={origin}
-                  className="flex items-center justify-between rounded-[var(--radius-md)] border border-[var(--color-border-subtle)] px-3 py-2"
+                  className="flex items-center justify-between gap-2 rounded-[var(--radius-md)] border border-[var(--color-border-subtle)] px-3 py-2"
                 >
-                  <div className="space-y-0.5">
+                  <div className="min-w-0 space-y-0.5 break-all">
                     <span className="font-mono text-xs text-[var(--color-text-primary)]">
                       {origin}
                     </span>
@@ -527,13 +580,24 @@ export function SettingsForm({
         )}
       </Card>
 
-      <Button
-        variant="primary"
-        onClick={handleSaveClick}
-        disabled={!dirty || saving}
-      >
-        {saving ? "Saving…" : "Save changes"}
-      </Button>
+      {/* The form is taller than the screen, so saving follows the reader. */}
+      {(dirty || saving) && (
+        <div
+          role="region"
+          aria-label="Unsaved changes"
+          className="sticky bottom-4 z-10 flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-md)] border border-[var(--color-border-strong)] bg-[var(--color-surface-raised)] px-4 py-3 shadow-lg"
+        >
+          <p className="text-body">You have unsaved changes</p>
+          <div className="flex gap-2">
+            <Button variant="ghost" onClick={discard} disabled={saving}>
+              Discard
+            </Button>
+            <Button onClick={handleSaveClick} disabled={saving}>
+              {saving ? "Saving…" : "Save changes"}
+            </Button>
+          </div>
+        </div>
+      )}
 
       <Dialog
         open={confirmTransportOpen}

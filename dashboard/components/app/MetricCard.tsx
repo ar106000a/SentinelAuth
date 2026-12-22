@@ -10,7 +10,7 @@ export interface MetricCardProps {
 
 export function MetricCard({ icon, label, value, hint }: MetricCardProps) {
   return (
-    <Card className="p-5">
+    <Card className="p-4 sm:p-5">
       <div className="flex items-center gap-2 text-[var(--color-text-secondary)]">
         <span className="[&>svg]:h-4 [&>svg]:w-4" aria-hidden="true">
           {icon}

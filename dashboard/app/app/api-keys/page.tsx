@@ -1,4 +1,7 @@
+import type { Metadata } from "next";
 import { ApiKeysManager } from "@/components/app/ApiKeysManager";
+
+export const metadata: Metadata = { title: "API keys · SentinelAuth" };
 
 export default function ApiKeysPage() {
   return (

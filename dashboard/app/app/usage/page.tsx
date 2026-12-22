@@ -1,4 +1,7 @@
+import type { Metadata } from "next";
 import { UsageAndPlan } from "@/components/app/UsageAndPlan";
+
+export const metadata: Metadata = { title: "Usage and plan · SentinelAuth" };
 
 export default function UsagePage() {
   return (
