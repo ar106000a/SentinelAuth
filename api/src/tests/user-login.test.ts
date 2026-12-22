@@ -8,7 +8,7 @@ import {
   deviceFingerprints,
 } from "../db/schema/index.js";
 import { eq, and, desc } from "drizzle-orm";
-import { seedTenant, cleanupTenants } from "./utils/seed.js";
+import { browserHeaders, seedTenant, cleanupTenants } from "./utils/seed.js";
 import { generateOtp } from "../utils/crypto.js";
 import type {
   LoginSuccessResponse,
@@ -303,7 +303,7 @@ describe("POST /api/auth/login", () => {
         method: "POST",
         headers: {
           ...authHeaders(),
-          "x-forwarded-for": "203.0.113.42",
+          ...(await browserHeaders(TENANT_EMAIL, "203.0.113.42")),
         },
         body: JSON.stringify({
           email: "verified-login@example.com",
@@ -333,7 +333,10 @@ describe("POST /api/auth/login", () => {
     const res = await app.fetch(
       new Request("http://localhost/api/auth/login", {
         method: "POST",
-        headers: authHeaders(), // no x-forwarded-for
+        headers: {
+          ...authHeaders(),
+          ...(await browserHeaders(TENANT_EMAIL)), // no x-forwarded-for
+        },
         body: JSON.stringify({
           email: "verified-login@example.com",
           password: "SecurePass!123",
@@ -417,7 +420,7 @@ describe("POST /api/auth/login", () => {
         method: "POST",
         headers: {
           ...authHeaders(),
-          "x-forwarded-for": "8.8.8.8", // Google DNS — resolves to US
+          ...(await browserHeaders(TENANT_EMAIL, "8.8.8.8")), // Google DNS — resolves to US
         },
         body: JSON.stringify({
           email: "verified-login@example.com",
@@ -462,7 +465,7 @@ describe("POST /api/auth/login", () => {
         method: "POST",
         headers: {
           ...authHeaders(),
-          // No x-forwarded-for — IP is null
+          ...(await browserHeaders(TENANT_EMAIL)), // no x-forwarded-for
         },
         body: JSON.stringify({
           email: "verified-login@example.com",

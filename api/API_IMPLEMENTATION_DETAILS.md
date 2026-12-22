@@ -378,12 +378,27 @@ The assembled feature vector is transmitted via POST to `${env.AI_ENGINE_URL}/in
 
 ### Credential Stuffing Guard (`src/lib/credential-stuffing.ts`)
 
-- Evaluates client IP against Redis key `stuffing:{ip}` (Sorted Set).
-- Member: `${timestamp}:${email}`, Score: Unix timestamp.
-- Sliding Window: 600 seconds (10 minutes).
-- If distinct targeted emails from the same IP $\ge 20$, the IP is blocked by setting `block:{ip}` in Redis with an 1800-second TTL (30 minutes).
-- Requests from blocked IPs are intercepted by `credentialStuffingGuard` middleware, throwing a `RateLimitError` (HTTP 429) with `Retry-After` header set to remaining TTL.
-- Successful login calls `recordSuccessfulLogin(ip)`, which clears `stuffing:{ip}`.
+Blocks a source for 30 minutes after 20 failed logins in 10 minutes, whichever accounts they were for. The source is the visitor's address (next section). If the tenant's server supplied it, it is prefixed with the tenant (`{tenantId}:{ip}`), so it only ever blocks inside that tenant. If it is unknown, nobody is blocked and only the tenant rate limit applies.
+
+- Failures are kept in the sorted set `stuffing:{source}`. Member: `${timestamp}:${email}`, score: timestamp. Window: 600 seconds.
+- At 20 the source is blocked by `block:{source}` with a 1800-second TTL. `credentialStuffingGuard` then answers HTTP 429 with `Retry-After`.
+- A successful login calls `recordSuccessfulLogin(source, email)`, which removes only that email's failures. Clearing them all would let an attacker start over with an account of their own.
+
+### The visitor's address (`visitorIp()` in `src/lib/client-ip.ts`)
+
+Every `/api/auth/*` route uses it for the audit log, GeoIP, impossible travel, the velocity check, the risk score, `lastLoginIp` and (as `signInSource()`) the limits and blocks above.
+
+| Request                                                              | Visitor's address                                                      |
+| -------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| Publishable key (browser, or a script posing as one)                 | The connecting IP. `X-SentinelAuth-Client-IP` is ignored               |
+| Secret key, with the visitor's address in `X-SentinelAuth-Client-IP` | The header's                                                           |
+| Secret key without that header, or with an unusable value            | Unknown (`null`): not logged, and location and velocity checks skipped |
+| Secret key during the tenant's legacy window (`legacyKeysUntil`)     | The connecting IP: the key may still be in public JavaScript           |
+
+- `tenantContext` sets `isTenantServer` for the middle two rows: a verified secret key, no `Origin`, not in the legacy window.
+- Unusable: not a single IP address, has a zone (`%eth0`), or is private (`10.0.0.0/8`, `100.64.0.0/10`, `172.16.0.0/12`, `192.168.0.0/16`, loopback, link-local, `fc00::/7`). A private address is almost always the app's own proxy, sent for every visitor; counting it would block the whole app. `::ffff:1.2.3.4` is stored as `1.2.3.4`.
+- Why unknown and not the server's address: that puts all users in one place, looks like impossible travel when the app moves or adds servers, and more than 3 servers would force MFA on an account.
+- With an unknown location the model scores an ordinary login 0.01 to 0.08 (known: 0.00 to 0.02), far below the default MFA threshold of 0.7.
 
 ---
 
@@ -431,10 +446,19 @@ return { allowed, math.floor(tokens), reset_in }
 
 ### Preset Configurations:
 
-- **`DEFAULT_RATE_LIMIT`**: Applied to `/api/*`. `maxTokens: 100`, `refillRate: 10/sec`, `windowSeconds: 60`.
-- **`AUTH_RATE_LIMIT`**: Applied to `/api/auth/*`. `maxTokens: 40`, `refillRate: 2/sec`, `windowSeconds: 60`.
-- Key structure: `${apiKey}:${ip}`.
-- Response Headers added to every request: `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset`.
+Burst, then refill per second:
+
+| Paths                                                                                      | Per IP                                        | Per tenant   |
+| ------------------------------------------------------------------------------------------ | --------------------------------------------- | ------------ |
+| `/api/auth/*`, except the next row (`SIGN_IN_RATE_LIMITS`)                                 | 40, 2/s (`AUTH_RATE_LIMIT`)                   | 400, 20/s    |
+| `/api/auth/refresh`, `transport-confirm`, `cookie-clear`, `logout` (`SESSION_RATE_LIMITS`) | 100, 10/s                                     | 1,000, 100/s |
+| Other `/api/*` (`DEFAULT_RATE_LIMIT`)                                                      | 100, 10/s                                     | 100, 10/s    |
+| `/oauth/*`                                                                                 | 40, 2/s (shares the `AUTH_RATE_LIMIT` bucket) | none         |
+
+- **Why these numbers**: a tenant gets ten times what one address gets, so no single computer can use up an app's limit. 20/s lets all 50,000 monthly users of a Pro app sign in within two hours, at two or three requests each. It is also close to what a small server can do in Argon2 checks (about 110 ms each), so an app under attack can't slow the others down much. Refreshes are cheap and happen on every page load, hence their own, larger buckets.
+- **Requests from a tenant's server** (secret key, no `Origin`) stand for many users. Before the key is checked they are charged to a separate `ratelimit:server:*` bucket for that IP, with the per-tenant numbers. After `tenantContext`, `apiTenantRateLimit` applies the strict per-IP limit to `signInSource()` (see the Credential Stuffing Guard), if it is known, and then the tenant limit.
+- Key structure: `ratelimit:{ip|server|tenant}:{limit name}:{identity}`.
+- Response Headers added to every request: `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset`. They describe the bucket with the fewest tokens left.
 
 ---
 
@@ -463,7 +487,7 @@ Requests flow through middleware in the following order:
  5. requestId (Injects/reads X-Request-ID header)
        │
        ▼
- 6. rateLimitMiddleware (/api/* -> DEFAULT_RATE_LIMIT, /api/auth/* -> AUTH_RATE_LIMIT)
+ 6. IP rate limit (before the API key is checked; see section 6)
        │
        ▼
  7. tenantContext (/api/* -> Validates Bearer Secret Key, sets tenantId/Name/Settings)

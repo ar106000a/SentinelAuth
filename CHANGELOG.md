@@ -75,6 +75,33 @@ deployment) are listed by release date.
 
 ### Security
 
+- **One computer can no longer stop everyone signing in to an app.** The limit
+  for a whole app was the same as for one address (40 at once, then 2 a
+  second), and session refreshes used it up too. Now:
+
+  | Requests                                    | One address    | Whole app         |
+  | ------------------------------------------- | -------------- | ----------------- |
+  | Sign-in, sign-up, codes and password resets | 40, then 2/s   | 400, then 20/s    |
+  | Session refresh and sign-out                | 100, then 10/s | 1,000, then 100/s |
+
+- **Apps that call the API from their own server are not blocked for their
+  users' mistakes.** Such an app reaches the API from one address, so 20 failed
+  sign-ins by any of its users blocked everyone for 30 minutes. Requests with
+  the secret key are no longer counted against the server's address, and get the
+  whole-app limit. Browsers and scripts (publishable key) are blocked as before.
+  A server can send its visitor's address in `X-SentinelAuth-Client-IP`, so that
+  only the visitor is limited and blocked, and only for that app. Without it the
+  API can't tell an app's visitors apart, so the app must stop password guessing
+  itself. The header is ignored without the secret key, and private addresses
+  (such as `10.0.0.5`, usually the app's own proxy) count as unknown.
+- **The security log and risk score use the visitor's address for those apps
+  too.** They used the server's address, which put every user in the same place
+  and hid sign-ins from unusual ones. If the server doesn't send the header, the
+  address is now unknown ("—" in the audit log) instead of the server's, and the
+  location checks are skipped.
+- **Signing in no longer resets an address's failed sign-ins**, which let an
+  attacker start over by using their own account. It now clears only the failed
+  attempts for the account that signed in.
 - **Nobody can hold an email that isn't theirs.** Signing up with someone else's
   email used to lock the real owner out: signing up again said the account
   existed, and there was no way to get another code. Now signing in or signing

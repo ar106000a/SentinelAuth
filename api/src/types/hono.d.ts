@@ -12,9 +12,13 @@ declare module "hono" {
     tenantName: string;
     tenantSettings: TenantSettingsJson;
     apiKeyType: ApiKeyType;
+    /** The caller proved to be the tenant's own server (secret key). */
+    isTenantServer: boolean;
     tenantTransportMeta: TenantTransportFields;
     transportContext: TransportContextValue;
     requestId: string;
+    /** Fewest tokens left in the rate-limit buckets charged so far. */
+    rateLimitRemaining?: number;
     userId: string;
   }
 }

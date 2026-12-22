@@ -11,7 +11,7 @@ import app from "../index.js";
 import { adminDb } from "../db/index.js";
 import { tenants, users, otpTokens } from "../db/schema/index.js";
 import { eq, and } from "drizzle-orm";
-import { cleanupTenants } from "./utils/seed.js";
+import { cleanupTenants, publishableKeyOf } from "./utils/seed.js";
 import {
   generateRSAKeyPair,
   generateSecretKey,
@@ -178,7 +178,9 @@ describe("Layered Rate Limiting Integration Tests", () => {
     const sharedIp = "203.0.113.77";
 
     // AUTH_RATE_LIMIT allows maxTokens = 40.
-    // Send 45 requests for 45 distinct emails from the same socket IP.
+    // Send 45 requests for 45 distinct emails from the same socket IP, as a
+    // browser or script would: with the publishable key and an Origin.
+    const publishableKey = await publishableKeyOf(TENANT_EMAIL);
     let rateLimitedCount = 0;
     let allowedCount = 0;
 
@@ -188,6 +190,8 @@ describe("Layered Rate Limiting Integration Tests", () => {
           new Request("http://localhost/api/auth/forgot-password", {
             method: "POST",
             headers: authHeaders({
+              Authorization: `Bearer ${publishableKey}`,
+              Origin: "https://app.example.com",
               "x-forwarded-for": sharedIp,
             }),
             body: JSON.stringify({
