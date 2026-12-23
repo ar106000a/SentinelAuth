@@ -42,10 +42,12 @@ const sections: LegalSection[] = [
     title: "How to ask",
     body: (
       <p>
-        Write to {mail} from your account&apos;s email address, or reply to your
-        Paddle receipt. Paddle, which sells Pro and takes the payment, sends the
-        money back to the card or account you paid with. A refunded subscription
-        is cancelled and your app moves to the Free plan.
+        Write to {mail} from your account&apos;s email address, reply to your
+        Paddle receipt, or ask Paddle directly at{" "}
+        <a href="https://paddle.net">paddle.net</a>. Paddle, which sells Pro and
+        takes the payment, sends the money back to the card or account you paid
+        with. A refunded subscription is cancelled and your app moves to the
+        Free plan.
       </p>
     ),
   },

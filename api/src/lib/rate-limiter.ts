@@ -59,6 +59,26 @@ export const SESSION_RATE_LIMITS: ApiRateLimits = {
   tenant: { name: "session", maxTokens: 1000, refillRate: 100 },
 };
 
+/**
+ * New accounts in customers' apps, on top of the sign-in limits. Every sign-up
+ * emails whatever address was typed in, so without this a script could have us
+ * email thousands of strangers an hour, and the bounces would stop email for
+ * every app. 100 at once, then 100 an hour, leaves room for a class or an
+ * office behind one address. The app's own limit covers sign-ups spread over
+ * many addresses or sent by its server.
+ */
+export const SIGN_UP_RATE_LIMITS: ApiRateLimits = {
+  ip: { name: "signup", maxTokens: 100, refillRate: 100 / 3600 },
+  tenant: { name: "signup", maxTokens: 1000, refillRate: 1000 / 3600 },
+};
+
+/** New SentinelAuth customers from one address: 20 at once, then 20 an hour. */
+export const CUSTOMER_SIGN_UP_RATE_LIMIT: RateLimitConfig = {
+  name: "customer_signup",
+  maxTokens: 20,
+  refillRate: 20 / 3600,
+};
+
 export const MAINT_RATE_LIMIT: RateLimitConfig = {
   name: "maint",
   maxTokens: 200,

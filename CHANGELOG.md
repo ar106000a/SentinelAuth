@@ -194,6 +194,16 @@ deployment) are listed by release date.
 
 ### Fixed
 
+- **Dashboard logins are blocked after repeated wrong passwords.** 20 wrong
+  passwords from one address within 10 minutes block its dashboard logins for 30
+  minutes, as sign-ins to apps already were. The two are counted apart. The owner
+  can still sign in from another address.
+- **One script can no longer sign up thousands of people.** Every sign-up sends
+  an email, and the only limit was two a second per address. One address can now
+  create 100 accounts at once and then 100 an hour in customers' apps, and one app
+  1,000 and then 1,000 an hour. For new SentinelAuth accounts it is 20 and then 20
+  an hour. A blocked sign-up answers `429` with `RATE_LIMITED` and `Retry-After`.
+- The Refund Policy says buyers can also ask Paddle at paddle.net.
 - Links to the dashboard site now show a preview image, title and description
   when shared. Self-hosting: `NEXT_PUBLIC_SITE_URL` sets the site's address; the
   production compose file fills it in.
