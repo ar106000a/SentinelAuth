@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { botCheckTokenSchema } from "./bot-check.validator";
 
 export const MIN_PASSWORD_LENGTH = 12;
 
@@ -20,6 +21,7 @@ export const registerTenantSchema = z.object({
     .string()
     .min(MIN_PASSWORD_LENGTH, "Password must be at least 12 characters long")
     .max(128, "Password must be under 128 characters"),
+  botCheckToken: botCheckTokenSchema,
 });
 export type RegisterTenantInput = z.infer<typeof registerTenantSchema>;
 

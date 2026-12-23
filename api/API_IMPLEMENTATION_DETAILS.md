@@ -145,6 +145,8 @@ Stores tenant (organization/application owner) accounts.
 - `legacyBrowserUseAt` (`timestamp`) — last time a secret key arrived from a browser (updated at most hourly); drives the dashboard warning.
 - `googleEnabled` (`boolean`, Not Null, default `false`) — Sign in with Google on/off for the tenant's end users.
 - `googleClientId`, `googleClientSecretEncrypted` (`text`) — the tenant's own Google OAuth client (secret AES-256-OCB encrypted with `MASTER_ENCRYPTION_KEY`). Null: the shared client from `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET`, if the deployment has one.
+- `botCheckEnabled` (`boolean`, Not Null, default `false`) — bot check on the app's sign-ups.
+- `turnstileSiteKey`, `turnstileSecretEncrypted` (`text`) — the tenant's own Cloudflare Turnstile keys (secret encrypted like the Google one).
 - `settings` (`jsonb`, Not Null, default: `{ riskThreshold: 0.7, failOpen: true }`)
 - `isVerified` (`boolean`, Not Null, default: `false`)
 - `privateKeyEncrypted` (`text`, Not Null, default: `"sample"`) — AES-256-OCB encrypted RSA Private Key.
@@ -893,8 +895,17 @@ Anyone can sign up with someone else's email, so an account belongs to nobody un
 
 3. **`POST /api/auth/oauth/exchange`** (normal `/api` middleware: publishable key + allowed Origin). Body `{ code, codeVerifier, fingerprint? }`. `GETDEL`s the code, checks the tenant and the SDK's PKCE verifier, then runs `completeLogin()`, the same risk scoring, MFA decision and session issue as a password login. The response is identical to `/api/auth/login` (MFA challenge, or tokens in the body / cookie). `login_success` rows carry `features.auth_method = "google"`. Invalid code → 401 `OAUTH_CODE_INVALID`.
 
-- **`GET /api/auth/providers`** → `{ google: boolean }`: whether the sign-in component should show "Continue with Google".
+- **`GET /api/auth/providers`** → `{ google: boolean, turnstileSiteKey: string | null }`: whether the sign-in component should show "Continue with Google", and the site key for the bot check on sign-ups (null: off).
 - **`GET /dashboard/google-signin`** → `{ enabled, clientId, hasClientSecret, sharedClientAvailable, redirectUri }`. **`PUT /dashboard/google-signin`** with `{ enabled?, clientId? (null = back to the shared client), clientSecret? }`. The secret is write-only. Turning it on needs the tenant's own client or a shared one. Changes are logged as `settings_updated`.
+
+#### Bot check on sign-ups (`services/bot-check.service.ts`)
+
+Cloudflare Turnstile, for `POST /api/auth/register` (the tenant's own keys, off by default) and `POST /tenants/register` (`TURNSTILE_SITE_KEY` / `TURNSTILE_SECRET_KEY`, both or neither). The form sends the widget's answer as `botCheckToken`; the API asks Cloudflare's `siteverify`. A missing, made-up, expired or reused answer → 403 `BOT_CHECK_FAILED`.
+
+- **Not checked:** a new code for an unconfirmed account, requests from the tenant's own server (secret key) and Google sign-in.
+- **Cloudflare unreachable, or it refuses the secret key:** the sign-up goes through; the sign-up limits still apply. For a tenant's app a `bot_check_skipped` audit row says why, at most one an hour.
+- **`GET /tenants/sign-up-check`** → `{ turnstileSiteKey }` for the dashboard's own form.
+- **`GET /dashboard/bot-check`** → `{ enabled, siteKey, hasSecretKey }`. **`PUT /dashboard/bot-check`** with `{ enabled?, siteKey? (null = remove both keys), secretKey? }`. A new secret key is tried with Cloudflare before it is saved, and is write-only. Changes are logged as `settings_updated`.
 
 #### `POST /api/auth/mfa/verify`
 

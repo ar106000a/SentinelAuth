@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Button } from "@/components/ui/Button";
@@ -11,6 +11,7 @@ import {
 } from "@/components/auth/PasswordFields";
 import { registerTenant, ApiError } from "@/lib/api";
 import { setPendingSignup } from "@/lib/pending-signup";
+import { useBotCheck } from "@/lib/use-bot-check";
 
 export function RegisterForm() {
   const router = useRouter();
@@ -20,6 +21,20 @@ export function RegisterForm() {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const botCheckRef = useRef<HTMLDivElement>(null);
+  const botCheck = useBotCheck(botCheckRef);
+
+  /** Copy for the refusals this form can explain better than the API. */
+  const errorMessage = (err: unknown): string => {
+    if (!(err instanceof ApiError)) return "Something went wrong. Try again.";
+    if (err.code === "RATE_LIMITED") {
+      return "Too many sign-ups from your network. Try again in a few minutes.";
+    }
+    if (err.code === "BOT_CHECK_FAILED" && botCheck.state() === "not_loaded") {
+      return "The bot check couldn't load. Turn off any ad blocker for this page, then reload it.";
+    }
+    return err.message;
+  };
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -36,17 +51,18 @@ export function RegisterForm() {
 
     setSubmitting(true);
     try {
-      await registerTenant(name, adminEmail, password);
+      const botCheckToken = await botCheck.answer();
+      if (botCheck.state() === "needs_click") {
+        setError("Tick the box above to continue.");
+        setSubmitting(false);
+        return;
+      }
+      await registerTenant(name, adminEmail, password, botCheckToken);
       setPendingSignup({ email: adminEmail, password, name });
       router.push(`/register/verify?email=${encodeURIComponent(adminEmail)}`);
     } catch (err) {
-      setError(
-        !(err instanceof ApiError)
-          ? "Something went wrong. Try again."
-          : err.code === "RATE_LIMITED"
-            ? "Too many sign-ups from your network. Try again in a few minutes."
-            : err.message
-      );
+      setError(errorMessage(err));
+      botCheck.reset();
       setSubmitting(false);
     }
   };
@@ -75,6 +91,8 @@ export function RegisterForm() {
         onConfirmPasswordChange={setConfirmPassword}
         disabled={submitting}
       />
+
+      <div ref={botCheckRef} />
 
       {error && (
         <p role="alert" className="text-caption text-[var(--color-danger)]">

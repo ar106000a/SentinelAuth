@@ -267,6 +267,7 @@ Some paths use a second connection pool (`adminDb`) as the database owner, which
 | Breached passwords               | HIBP k-anonymity range check at registration and password reset                                     |
 | Credential stuffing              | 20 failures per IP in 10 minutes → IP blocked for 30 minutes (an app's own server is exempt)        |
 | Brute force / abuse              | Atomic multi-layer rate limits (per IP before auth, per tenant after); 5 attempts per one-time code |
+| Mass fake sign-ups               | Sign-up limits per address and per app; optional bot check (Cloudflare Turnstile)                   |
 | Account takeover from elsewhere  | Impossible-travel detection (> 900 km/h), new-device check, AI risk score, adaptive MFA             |
 | Password guessed on one account  | New device after 4 or more wrong passwords in an hour always needs a code                           |
 | Distributed attempts             | Velocity anomaly (> 3 distinct IPs in 5 min) forces MFA for 24 h                                    |

@@ -39,6 +39,9 @@ x-api-env: &api-env
   # Optional shared Google client for tenants without their own.
   GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
   GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+  # Bot check on SentinelAuth's own sign-up: both or neither.
+  TURNSTILE_SITE_KEY: ${TURNSTILE_SITE_KEY:-}
+  TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:-}
   # Ends the free beta (see "Ending the beta" in README.md). Empty: beta.
   BETA_ENDS_AT: ${BETA_ENDS_AT:-}
   DASHBOARD_URL: https://${DASHBOARD_DOMAIN}

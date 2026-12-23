@@ -56,6 +56,17 @@ export interface AuthChangeDetail {
 /** Sign-in methods a tenant can turn on besides email and password. */
 export interface SignInProviders {
   google: boolean;
+  /**
+   * Cloudflare Turnstile site key when the app checks sign-ups for bots. The
+   * sign-up component uses it by itself; a custom form shows Turnstile's widget
+   * with it and passes the answer to register().
+   */
+  turnstileSiteKey?: string | null;
+}
+
+export interface RegisterOptions {
+  /** The answer from Turnstile's widget, if the app checks for bots. */
+  botCheckToken?: string;
 }
 
 const OAUTH_VERIFIER_KEY = "sentinel_oauth_verifier";
@@ -219,14 +230,19 @@ export class SentinelAuth extends EventTarget {
   /**
    * Creates an account and emails a code for verifyEmail(). For an account
    * whose email was never confirmed, it sends a new code instead.
+   *
+   * Throws an error with the code BOT_CHECK_FAILED if the app checks sign-ups
+   * for bots and `botCheckToken` is missing, expired or already used.
    */
   async register(
     email: string,
-    password: string
+    password: string,
+    options: RegisterOptions = {}
   ): Promise<UserRegistrationResponse> {
     return this.http.post<UserRegistrationResponse>("/api/auth/register", {
       email,
       password,
+      botCheckToken: options.botCheckToken,
     });
   }
 

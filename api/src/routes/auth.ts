@@ -179,8 +179,8 @@ auth.post("/register", signUpRateLimit, async (c) => {
 
   const result = await registerUser({
     tenantId,
-    email: parsed.data.email,
-    password: parsed.data.password,
+    ...parsed.data,
+    fromTenantServer: c.get("isTenantServer"),
   });
 
   return successResponse(c, result, 201);

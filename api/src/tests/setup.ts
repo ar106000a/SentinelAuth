@@ -1,5 +1,6 @@
 // import "dotenv/config";
 import { vi } from "vitest";
+import { env } from "../config/env";
 import { pool, adminPool } from "../db";
 import { redis } from "../lib/redis";
 
@@ -16,6 +17,10 @@ vi.mock("../services/risk.service.js", async (importOriginal) => {
     await importOriginal<typeof import("../services/risk.service.js")>();
   return { ...actual, getRiskScore: vi.fn().mockResolvedValue(0.5) };
 });
+
+// A developer's own .env must not turn on the bot check for sign-ups in tests.
+env.TURNSTILE_SITE_KEY = undefined;
+env.TURNSTILE_SECRET_KEY = undefined;
 
 // Default to 1 proxy hop in test runs so that test requests using x-forwarded-for
 // resolve to the provided IP address.

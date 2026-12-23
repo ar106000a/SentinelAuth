@@ -533,9 +533,9 @@ describe("providers and dashboard settings", () => {
   }
 
   it("tells the SDK whether to show the Google button", async () => {
-    expect(await providers()).toEqual({ google: true });
+    expect(await providers()).toMatchObject({ google: true });
     await setGoogle(false);
-    expect(await providers()).toEqual({ google: false });
+    expect(await providers()).toMatchObject({ google: false });
   });
 
   it("stores the tenant's own client, never returning the secret", async () => {
@@ -690,9 +690,9 @@ describe("shared SentinelAuth client (umbrella)", () => {
 
   it("shows the Google button only while some client is available", async () => {
     await setGoogle(true, false);
-    expect(await providers()).toEqual({ google: true });
+    expect(await providers()).toMatchObject({ google: true });
     setShared(false);
-    expect(await providers()).toEqual({ google: false });
+    expect(await providers()).toMatchObject({ google: false });
     const { res } = await start();
     expect(
       new URL(res.headers.get("location")!).searchParams.get("sentinel_error")
