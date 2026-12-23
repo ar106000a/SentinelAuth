@@ -36,6 +36,7 @@ import {
   ValidationError,
 } from "../utils/error";
 import { completeLogin, type LoginOutput } from "./auth.service";
+import { getAppSiteKey } from "./bot-check.service";
 import { sendGoogleLinkedEmail } from "./email.service";
 import {
   assertSignupsOpen,
@@ -595,7 +596,7 @@ export async function exchangeOAuthCode(input: {
 /** Whether "Continue with Google" should be offered for this tenant. */
 export async function getSignInProviders(
   tenantId: string
-): Promise<{ google: boolean }> {
+): Promise<{ google: boolean; turnstileSiteKey: string | null }> {
   const [tenant] = await adminDb
     .select({
       googleEnabled: tenants.googleEnabled,
@@ -605,5 +606,8 @@ export async function getSignInProviders(
     .from(tenants)
     .where(eq(tenants.id, tenantId))
     .limit(1);
-  return { google: tenant ? isGoogleAvailable(tenant) : false };
+  return {
+    google: tenant ? isGoogleAvailable(tenant) : false,
+    turnstileSiteKey: await getAppSiteKey(tenantId),
+  };
 }

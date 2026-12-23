@@ -58,6 +58,11 @@ import {
   setExtraEmailsCap,
 } from "../services/billing.service";
 import { EXTRA_EMAILS } from "../config/plans";
+import {
+  getBotCheckSettings,
+  updateBotCheckSettings,
+} from "../services/bot-check.service";
+import { botCheckUpdateSchema } from "../validators/bot-check.validator";
 import { loginSchema } from "../validators/dashboard.validator";
 import { clientIp, dashboardSource } from "../lib/client-ip";
 import {
@@ -231,6 +236,28 @@ dashboard.put("/google-signin", dashboardAuth, async (c) => {
   return successResponse(
     c,
     await updateGoogleSignInSettings(c.get("tenantId"), parsed.data),
+    200
+  );
+});
+
+// Bot check on the app's sign-ups, with the tenant's own Turnstile keys.
+dashboard.get("/bot-check", dashboardAuth, async (c) => {
+  return successResponse(c, await getBotCheckSettings(c.get("tenantId")), 200);
+});
+
+dashboard.put("/bot-check", dashboardAuth, async (c) => {
+  const body = await c.req.json().catch(() => {
+    throw new ValidationError("Request body must be a valid JSON");
+  });
+  const parsed = botCheckUpdateSchema.safeParse(body);
+  if (!parsed.success) {
+    throw new ValidationError(
+      parsed.error.issues.map((i) => i.message).join(", ")
+    );
+  }
+  return successResponse(
+    c,
+    await updateBotCheckSettings(c.get("tenantId"), parsed.data),
     200
   );
 });

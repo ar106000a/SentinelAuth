@@ -1,8 +1,10 @@
 import { z } from "zod";
+import { botCheckTokenSchema } from "./bot-check.validator";
 
 export const registerUserSchema = z.object({
   email: z.email().toLowerCase().trim(),
   password: z.string().min(8).max(128),
+  botCheckToken: botCheckTokenSchema,
 });
 
 export const verifyUserEmailSchema = z.object({

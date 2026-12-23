@@ -19,6 +19,7 @@ export type ApiErrorCode =
   | "DOMAIN_CHANGED"
   | "PLAN_UPGRADE_REQUIRED"
   | "EMAIL_NOT_VERIFIED"
+  | "BOT_CHECK_FAILED"
   | "PAYMENT_PROVIDER_ERROR";
 
 export class ApiError extends Error {
@@ -132,14 +133,23 @@ export function dashboardLogin(adminEmail: string, password: string) {
 export function dashboardLogout() {
   return apiFetch<void>("/dashboard/logout", { method: "POST" });
 }
+/** Cloudflare Turnstile site key for our sign-up form; null: no bot check. */
+export function fetchSignUpCheck() {
+  return apiFetch<{ turnstileSiteKey: string | null }>(
+    "/tenants/sign-up-check"
+  );
+}
+
+/** For an unconfirmed account this sends a new code, without a bot check. */
 export function registerTenant(
   name: string,
   adminEmail: string,
-  password: string
+  password: string,
+  botCheckToken?: string
 ) {
   return apiFetch<{ message: string }>("/tenants/register", {
     method: "POST",
-    body: JSON.stringify({ name, adminEmail, password }),
+    body: JSON.stringify({ name, adminEmail, password, botCheckToken }),
   });
 }
 
@@ -636,5 +646,31 @@ export function setExtraEmailsCap(capUsd: number | null) {
 export function createPortalLink() {
   return apiFetch<{ url: string }>("/dashboard/billing/portal", {
     method: "POST",
+  });
+}
+
+// ── Bot check on sign-ups ────────────────────────────────────────────────────
+
+export interface BotCheckSettings {
+  enabled: boolean;
+  siteKey: string | null;
+  hasSecretKey: boolean;
+}
+
+export interface BotCheckUpdate {
+  enabled?: boolean;
+  /** null removes both keys and turns the check off. */
+  siteKey?: string | null;
+  secretKey?: string;
+}
+
+export function fetchBotCheck() {
+  return apiFetch<BotCheckSettings>("/dashboard/bot-check");
+}
+
+export function updateBotCheck(update: BotCheckUpdate) {
+  return apiFetch<BotCheckSettings>("/dashboard/bot-check", {
+    method: "PUT",
+    body: JSON.stringify(update),
   });
 }

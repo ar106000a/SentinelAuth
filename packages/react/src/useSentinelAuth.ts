@@ -1,5 +1,6 @@
 import { useContext, useCallback } from "react";
 import { SentinelAuthContext } from "./SentinelAuthProvider.js";
+import type { RegisterOptions } from "@sentinelauth/sdk";
 import type {
   LoginResponse,
   UserRegistrationResponse,
@@ -29,8 +30,12 @@ export function useSentinelAuth() {
   }
 
   const register = useCallback(
-    (email: string, password: string): Promise<UserRegistrationResponse> =>
-      sdk.register(email, password),
+    (
+      email: string,
+      password: string,
+      options?: RegisterOptions
+    ): Promise<UserRegistrationResponse> =>
+      sdk.register(email, password, options),
     [sdk]
   );
 

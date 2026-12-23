@@ -37,6 +37,7 @@ const EVENT_LABELS: Record<string, string> = {
   settings_updated: "Settings changed",
   plan_changed: "Plan changed",
   extra_emails_changed: "Extra emails changed",
+  bot_check_skipped: "Bot check skipped",
 };
 
 /** Groups for the event filter, in display order. */
@@ -96,6 +97,7 @@ export const EVENT_GROUPS: { label: string; all: string; types: string[] }[] = [
       "transport_changed",
       "plan_changed",
       "extra_emails_changed",
+      "bot_check_skipped",
       "tenant_password_reset",
     ],
   },
@@ -127,6 +129,8 @@ const REASON_LABELS: Record<string, string> = {
   unknown_email: "Unknown email",
   email_not_verified: "Email not verified",
   google_exchange_failed: "Google didn't confirm the sign-in",
+  unreachable: "Couldn't reach Cloudflare",
+  secret_key_refused: "Cloudflare refused the secret key",
   link_needs_password: "Email exists; not a Gmail or Workspace address",
   user_enrolled: "User has MFA on",
   risk_threshold: "Risk above threshold",

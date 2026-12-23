@@ -87,8 +87,9 @@ const sections: LegalSection[] = [
           </li>
           <li>
             Your settings: risk threshold, allowed website origins, token
-            transport and, if you add one, your custom domain and its
-            verification status.
+            transport and, if you add them, your custom domain and its
+            verification status, and your Google and Cloudflare keys (the secret
+            ones stored encrypted).
           </li>
           <li>
             Dashboard sign-in sessions, and the security records described below
@@ -275,6 +276,22 @@ const sections: LegalSection[] = [
               <td>Amazon Web Services</td>
               <td>Servers, database, backups, email delivery</td>
               <td>All data described above</td>
+            </tr>
+            <tr>
+              <td>Cloudflare (Turnstile)</td>
+              <td>
+                Telling people from bots when someone signs up to SentinelAuth,
+                or to an app that has turned this check on
+              </td>
+              <td>
+                The visitor&apos;s IP address and technical details of the
+                browser and connection, sent straight from the browser. No email
+                address or password.{" "}
+                <a href="https://www.cloudflare.com/turnstile-privacy-policy/">
+                  Cloudflare&apos;s notice
+                </a>{" "}
+                explains how it uses them.
+              </td>
             </tr>
             <tr>
               <td>Google (Gmail)</td>

@@ -3,6 +3,7 @@ import { requireDashboardSession } from "@/lib/dashboard-session";
 import { AppDetailsCard } from "@/components/app/AppDetailsCard";
 import { SettingsForm } from "@/components/app/SettingsForm";
 import { GoogleSignInCard } from "@/components/app/GoogleSignInCard";
+import { BotCheckCard } from "@/components/app/BotCheckCard";
 
 export const metadata: Metadata = { title: "Settings · SentinelAuth" };
 
@@ -20,6 +21,7 @@ export default async function SettingsPage() {
         initialFailOpen={settings.failOpen}
       />
       <GoogleSignInCard />
+      <BotCheckCard />
     </div>
   );
 }

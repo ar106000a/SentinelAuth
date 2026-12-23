@@ -31,12 +31,15 @@ import {
 } from "../utils/error";
 import { sendOtpEmail } from "./email.service";
 import { startTenantPlan } from "./billing.service";
+import { assertOwnBotCheck } from "./bot-check.service";
 import { sha256 } from "../utils/crypto";
 
 export interface RegisterTenantInput {
   name: string;
   adminEmail: string;
   password: string;
+  /** The form's answer to the bot check. */
+  botCheckToken?: string;
 }
 export interface RegisterTenantOutput {
   message: string;
@@ -56,13 +59,15 @@ export async function registerTenant(
     .where(eq(tenants.adminEmail, adminEmail))
     .limit(1);
 
-  if (existing?.isVerified) {
+  // A new code for an account that passed the bot check when it was created.
+  if (existing && !existing.isVerified) {
+    return { message: await resendTenantCode(existing, password) };
+  }
+  await assertOwnBotCheck(input.botCheckToken);
+  if (existing) {
     throw new ConflictError(
       "An account with this email address already exists"
     );
-  }
-  if (existing) {
-    return { message: await resendTenantCode(existing, password) };
   }
 
   await assertPasswordAllowed(password, MIN_PASSWORD_LENGTH);

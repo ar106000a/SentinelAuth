@@ -8,6 +8,11 @@ deployment) are listed by release date.
 
 ### Added
 
+- **Bot check on sign-ups, with Cloudflare Turnstile.** On for our own sign-up
+  once `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` are set. Tenants can turn it
+  on for their app in Settings with their own free keys, after updating to SDK
+  0.4.0. If Cloudflare can't be reached, sign-ups go through and the sign-up
+  limits still apply. The Privacy Policy names Cloudflare. Migration `0016`.
 - **Pricing page** at `/pricing` on the dashboard site: free during the
   beta, with the planned Free, Pro ($25 a month), Custom and Self-hosted plans and
   the founding offer (first 50 apps, 50% off Pro for a year). The page
@@ -246,6 +251,16 @@ deployment) are listed by release date.
 
 - The dashboard site shows its own fonts (Space Grotesk, Inter, JetBrains Mono)
   instead of the visitor's system font.
+
+## @sentinelauth/sdk and @sentinelauth/react 0.4.0 — not published yet
+
+### Added
+
+- Bot check on sign-ups: the sign-up component shows Cloudflare Turnstile when
+  the app has it turned on. It stays hidden unless Cloudflare wants a click.
+- `register()` takes `{ botCheckToken }` as a third argument, and
+  `getSignInProviders()` returns `turnstileSiteKey`, for your own forms. A
+  refused sign-up throws an error with the code `BOT_CHECK_FAILED`.
 
 ## @sentinelauth/sdk and @sentinelauth/react 0.3.0 — 2026-12-23
 
