@@ -49,6 +49,8 @@ export interface RegisterUserInput {
   botCheckToken?: string;
   /** Sent by the app's own server, which has no browser to check. */
   fromTenantServer?: boolean;
+  /** The version the visitor's SDK reports, if it does. */
+  sdkVersion?: string | null;
 }
 
 const MIN_PASSWORD_LENGTH = 8;
@@ -73,7 +75,11 @@ export async function registerUser(
     return { message: await resendSignupCode(existing, password) };
   }
   if (!input.fromTenantServer) {
-    await assertAppBotCheck(tenantId, input.botCheckToken);
+    await assertAppBotCheck(
+      tenantId,
+      input.botCheckToken,
+      input.sdkVersion ?? null
+    );
   }
   if (existing) {
     throw new ConflictError("An account with this email already exists");

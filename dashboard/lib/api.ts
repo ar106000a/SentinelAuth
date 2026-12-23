@@ -655,6 +655,13 @@ export interface BotCheckSettings {
   enabled: boolean;
   siteKey: string | null;
   hasSecretKey: boolean;
+  /**
+   * What the app's visitors used in the last 30 days, the latest first. A null
+   * version is older than 0.4.0, or not our SDK.
+   */
+  sdkVersions: { version: string | null; lastSeenAt: string }[];
+  /** When an SDK that can't answer the check was last used, if it matters. */
+  oldSdkSeenAt: string | null;
 }
 
 export interface BotCheckUpdate {

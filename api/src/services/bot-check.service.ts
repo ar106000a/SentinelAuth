@@ -9,14 +9,22 @@ import { env } from "../config/env";
 import { adminDb } from "../db";
 import { riskLogs, tenants } from "../db/schema";
 import { redis } from "../lib/redis";
-import { verifyTurnstile } from "../lib/turnstile";
+import { verifyTurnstile, type TurnstileResult } from "../lib/turnstile";
 import { decryptPrivateKey, encryptPrivateKey } from "../utils/crypto";
 import { ForbiddenError, NotFoundError, ValidationError } from "../utils/error";
+import { getSdkVersions, type SdkSighting } from "./sdk-version.service";
 
 export interface BotCheckSettings {
   enabled: boolean;
   siteKey: string | null;
   hasSecretKey: boolean;
+  /** What the app's visitors used in the last 30 days, the latest first. */
+  sdkVersions: SdkSighting[];
+  /**
+   * When an SDK that can't answer the check was last used, if people may still
+   * have it. They can't sign up while the check is on.
+   */
+  oldSdkSeenAt: string | null;
 }
 
 export interface BotCheckUpdate {
@@ -30,7 +38,9 @@ export interface BotCheckUpdate {
 const KEY_PATTERN = /^[0-3]x[A-Za-z0-9_-]{10,}$/;
 // Any text will do to ask Cloudflare whether it knows a secret key.
 const NO_ANSWER = "no-answer";
-const SKIPPED_NOTE_SECONDS = 60 * 60;
+const NOTE_SECONDS = 60 * 60;
+/** How long an old page can stay open after the app was updated. */
+const OLD_PAGE_MS = 24 * 60 * 60 * 1000;
 
 const settingsColumns = {
   enabled: tenants.botCheckEnabled,
@@ -52,11 +62,23 @@ export async function getBotCheckSettings(
   tenantId: string
 ): Promise<BotCheckSettings> {
   const t = await loadSettings(tenantId);
+  const sdkVersions = await getSdkVersions(tenantId);
   return {
     enabled: t.enabled,
     siteKey: t.siteKey,
     hasSecretKey: t.secret !== null,
+    sdkVersions,
+    oldSdkSeenAt: findOldSdk(sdkVersions),
   };
+}
+
+/** Every SDK that reports its version (0.4.0 and later) can answer the check. */
+function findOldSdk(latestFirst: SdkSighting[]): string | null {
+  const old = latestFirst.find((s) => s.version === null);
+  if (!old) return null;
+  const stillInUse = latestFirst[0] === old;
+  const recent = Date.now() - Date.parse(old.lastSeenAt) < OLD_PAGE_MS;
+  return stillInUse || recent ? old.lastSeenAt : null;
 }
 
 export async function updateBotCheckSettings(
@@ -160,27 +182,45 @@ export function getOwnSiteKey(): string | null {
 /** Refuses a sign-up to a tenant's app that didn't pass the bot check. */
 export async function assertAppBotCheck(
   tenantId: string,
-  token: string | undefined
+  token: string | undefined,
+  sdkVersion: string | null
 ): Promise<void> {
   const t = await loadSettings(tenantId);
   if (!t.enabled || t.secret === null) return;
-  await assertPassed(decryptPrivateKey(t.secret), token, async (reason) => {
-    // Once an hour is enough to tell the tenant.
-    const first = await redis.set(
-      `bot-check:skipped:${tenantId}`,
-      "1",
-      "EX",
-      SKIPPED_NOTE_SECONDS,
-      "NX"
-    );
-    if (first === null) return;
-    await adminDb.insert(riskLogs).values({
-      tenantId,
-      userId: null,
-      eventType: "bot_check_skipped",
-      mfaTriggered: false,
-      features: { reason },
-    });
+  await assertPassed(decryptPrivateKey(t.secret), token, (result) =>
+    result === "failed"
+      ? tellOwner(tenantId, "bot_check_refused", {
+          reason: token
+            ? "not_passed"
+            : sdkVersion
+              ? "no_answer"
+              : "no_answer_old_sdk",
+          ...(sdkVersion && { sdk_version: sdkVersion }),
+        })
+      : tellOwner(tenantId, "bot_check_skipped", { reason: result })
+  );
+}
+
+/** Adds an audit log entry, at most one an hour for each reason. */
+async function tellOwner(
+  tenantId: string,
+  eventType: "bot_check_refused" | "bot_check_skipped",
+  features: { reason: string; sdk_version?: string }
+): Promise<void> {
+  const first = await redis.set(
+    `bot-check:noted:${tenantId}:${features.reason}`,
+    "1",
+    "EX",
+    NOTE_SECONDS,
+    "NX"
+  );
+  if (first === null) return;
+  await adminDb.insert(riskLogs).values({
+    tenantId,
+    userId: null,
+    eventType,
+    mfaTriggered: false,
+    features,
   });
 }
 
@@ -201,10 +241,11 @@ export async function assertOwnBotCheck(
 async function assertPassed(
   secretKey: string,
   token: string | undefined,
-  onSkipped?: (reason: "unreachable" | "secret_key_refused") => Promise<unknown>
+  onNotPassed?: (result: Exclude<TurnstileResult, "passed">) => Promise<void>
 ): Promise<void> {
   const result = await verifyTurnstile(secretKey, token || NO_ANSWER);
   if (result === "passed") return;
+  await onNotPassed?.(result);
   if (result === "failed") {
     throw new ForbiddenError(
       "We couldn't confirm that you're not a bot. Please try again.",
@@ -212,5 +253,4 @@ async function assertPassed(
     );
   }
   console.warn(JSON.stringify({ signal: "bot_check_skipped", reason: result }));
-  await onSkipped?.(result);
 }

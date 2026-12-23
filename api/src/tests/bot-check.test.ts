@@ -177,7 +177,7 @@ beforeEach(async () => {
 describe("a customer's bot check settings", () => {
   it("are off at first", async () => {
     const { body } = await send("GET", "/dashboard/bot-check", dashboard());
-    expect(body.data).toEqual({
+    expect(body.data).toMatchObject({
       enabled: false,
       siteKey: null,
       hasSecretKey: false,
@@ -191,7 +191,7 @@ describe("a customer's bot check settings", () => {
       secretKey: SECRET,
     });
     expect(status).toBe(200);
-    expect(body.data).toEqual({
+    expect(body.data).toMatchObject({
       enabled: true,
       siteKey: SITE_KEY,
       hasSecretKey: true,
@@ -245,7 +245,7 @@ describe("a customer's bot check settings", () => {
   it("turn off when the keys are removed", async () => {
     await saveSettings({ enabled: true, siteKey: SITE_KEY, secretKey: SECRET });
     const { body } = await saveSettings({ siteKey: null });
-    expect(body.data).toEqual({
+    expect(body.data).toMatchObject({
       enabled: false,
       siteKey: null,
       hasSecretKey: false,
@@ -347,6 +347,120 @@ describe("signing up to an app with the bot check on", () => {
       botCheckToken: "x".repeat(2049),
     });
     expect(res.status).toBe(400);
+  });
+});
+
+describe("telling the owner about refused sign-ups", () => {
+  beforeEach(() =>
+    saveSettings({ enabled: true, siteKey: SITE_KEY, secretKey: SECRET })
+  );
+
+  it.each([
+    ["an SDK too old to answer", "", {}, { reason: "no_answer_old_sdk" }],
+    [
+      "a form that sent no answer",
+      "?sdk=0.4.0",
+      {},
+      { reason: "no_answer", sdk_version: "0.4.0" },
+    ],
+    [
+      "an answer Cloudflare refused",
+      "?sdk=0.4.0",
+      { botCheckToken: "made-up" },
+      { reason: "not_passed", sdk_version: "0.4.0" },
+    ],
+  ])("notes %s, once an hour", async (_name, query, extra, features) => {
+    for (const n of [1, 2]) {
+      const res = await send("POST", `/api/auth/register${query}`, browser(), {
+        email: `person${n}@example.com`,
+        password: PASSWORD,
+        ...extra,
+      });
+      expect(res.status).toBe(403);
+    }
+    const entries = await auditEntries("bot_check_refused");
+    expect(entries.map((e) => e.features)).toEqual([features]);
+  });
+
+  it("notes a second cause within the same hour", async () => {
+    await signUp("a@example.com");
+    await signUp("b@example.com", { botCheckToken: "made-up" });
+    expect(await auditEntries("bot_check_refused")).toHaveLength(2);
+  });
+});
+
+describe("the SDK versions an app's visitors use", () => {
+  const versions = async () => {
+    const { body } = await send("GET", "/dashboard/bot-check", dashboard());
+    return body.data as {
+      sdkVersions: { version: string | null; lastSeenAt: string }[];
+      oldSdkSeenAt: string | null;
+    };
+  };
+  const openForm = (query = "", headers: object = browser()) =>
+    send("GET", `/api/auth/providers${query}`, headers as never);
+  const seen = async () =>
+    (await versions()).sdkVersions.map((entry) => entry.version);
+  /** Pretends that a version was last used some hours ago. */
+  const seenHoursAgo = (version: string, hours: number) =>
+    redis.zadd(`sdk-seen:${appId}`, Date.now() - hours * 3_600_000, version);
+
+  it("are unknown until someone opens the app", async () => {
+    expect(await versions()).toMatchObject({
+      sdkVersions: [],
+      oldSdkSeenAt: null,
+    });
+  });
+
+  it("are noted when a form opens, someone signs in or signs up", async () => {
+    await openForm("?sdk=0.4.0");
+    await send("POST", "/api/auth/login?sdk=0.4.1", browser(), {
+      email: "nobody@example.com",
+      password: PASSWORD,
+    });
+    await signUp("person@example.com");
+    expect((await seen()).sort()).toEqual(["0.4.0", "0.4.1", null].sort());
+  });
+
+  it.each(["?sdk=%3Cscript%3E", "?sdk=1.2", `?sdk=1.2.3-${"x".repeat(50)}`])(
+    "count %s as unknown",
+    async (query) => {
+      await openForm(query);
+      expect(await seen()).toEqual([null]);
+    }
+  );
+
+  it("leave out the app's own server", async () => {
+    await openForm("", server());
+    expect(await seen()).toEqual([]);
+  });
+
+  it("keep only the ten used last", async () => {
+    for (let n = 0; n < 12; n++) await openForm(`?sdk=0.4.${n}`);
+    expect(await seen()).toHaveLength(10);
+    expect(await seen()).not.toContain("0.4.0");
+  });
+
+  it("never stop a sign-in when they can't be stored", async () => {
+    const spy = vi.spyOn(redis, "multi").mockImplementation(() => {
+      throw new Error("Redis is down");
+    });
+    const res = await openForm("?sdk=0.4.0");
+    spy.mockRestore();
+    expect(res.status).toBe(200);
+  });
+
+  it.each([
+    ["only an old SDK was seen", { unknown: 200 }, true],
+    ["an old SDK was used today", { unknown: 3, "0.4.0": 1 }, true],
+    ["the app went back to an old SDK", { "0.4.0": 90, unknown: 50 }, true],
+    ["the app was updated days ago", { unknown: 50, "0.4.0": 1 }, false],
+    ["only a new SDK was seen", { "0.4.0": 1 }, false],
+  ])("warn about the check when %s", async (_name, sightings, warned) => {
+    for (const [version, hours] of Object.entries(sightings)) {
+      await seenHoursAgo(version, hours);
+    }
+    expect((await versions()).oldSdkSeenAt !== null).toBe(warned);
   });
 });
 

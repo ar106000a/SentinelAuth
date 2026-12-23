@@ -1,3 +1,4 @@
+import { withVersion } from "./version.js";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 vi.mock("@fingerprintjs/fingerprintjs", () => ({
   default: {
@@ -61,7 +62,7 @@ describe("SentinelAuth", () => {
 
     const [url, options] = (global.fetch as ReturnType<typeof vi.fn>).mock
       .calls[0];
-    expect(url).toBe("https://api.example.com/api/auth/register");
+    expect(url).toBe(withVersion("https://api.example.com/api/auth/register"));
     expect(JSON.parse(options.body)).toEqual({
       email: "user@example.com",
       password: "password123",
