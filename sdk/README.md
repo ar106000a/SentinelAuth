@@ -149,7 +149,9 @@ the user sets one through "Forgot password?".
 
 Stops scripts from creating fake accounts. Turn it on in Dashboard → Settings →
 Bot check on sign-ups, with your own free Cloudflare Turnstile keys. The sign-up
-component then does everything by itself. It needs version 0.4.0 or later.
+component then does everything by itself. It needs version 0.4.0 or later: with
+an older one nobody could sign up. The settings show which versions your
+visitors use.
 
 If your site sends a Content Security Policy, allow
 `https://challenges.cloudflare.com` in `script-src` and `frame-src`.

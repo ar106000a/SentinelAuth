@@ -25,6 +25,7 @@ import {
 } from "./session-manager.js";
 
 import { decodeAccessToken, type SentinelAuthUser } from "./user.js";
+import { withVersion } from "./version.js";
 
 export { SentinelAuthError, defaultStorageAdapter, decodeAccessToken };
 export type {
@@ -239,11 +240,14 @@ export class SentinelAuth extends EventTarget {
     password: string,
     options: RegisterOptions = {}
   ): Promise<UserRegistrationResponse> {
-    return this.http.post<UserRegistrationResponse>("/api/auth/register", {
-      email,
-      password,
-      botCheckToken: options.botCheckToken,
-    });
+    return this.http.post<UserRegistrationResponse>(
+      withVersion("/api/auth/register"),
+      {
+        email,
+        password,
+        botCheckToken: options.botCheckToken,
+      }
+    );
   }
 
   /**
@@ -284,7 +288,7 @@ export class SentinelAuth extends EventTarget {
     try {
       result = await this.http.postWithTarget<LoginResponse>(
         target,
-        "/api/auth/login",
+        withVersion("/api/auth/login"),
         { email, password, fingerprint }
       );
     } catch (err) {
@@ -293,7 +297,7 @@ export class SentinelAuth extends EventTarget {
         target = apiTarget;
         result = await this.http.postWithTarget<LoginResponse>(
           target,
-          "/api/auth/login",
+          withVersion("/api/auth/login"),
           { email, password, fingerprint }
         );
       } else {
@@ -333,7 +337,7 @@ export class SentinelAuth extends EventTarget {
 
   /** Which extra sign-in methods this app has turned on in the dashboard. */
   async getSignInProviders(): Promise<SignInProviders> {
-    return this.http.get<SignInProviders>("/api/auth/providers");
+    return this.http.get<SignInProviders>(withVersion("/api/auth/providers"));
   }
 
   /**

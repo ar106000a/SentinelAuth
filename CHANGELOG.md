@@ -13,6 +13,10 @@ deployment) are listed by release date.
   on for their app in Settings with their own free keys, after updating to SDK
   0.4.0. If Cloudflare can't be reached, sign-ups go through and the sign-up
   limits still apply. The Privacy Policy names Cloudflare. Migration `0016`.
+- The dashboard shows which SDK versions an app's visitors use, and asks before
+  turning on the bot check when an SDK older than 0.4.0 is in use. Sign-ups the
+  bot check refuses appear in the audit logs, at most one an hour for each
+  reason.
 - **Pricing page** at `/pricing` on the dashboard site: free during the
   beta, with the planned Free, Pro ($25 a month), Custom and Self-hosted plans and
   the founding offer (first 50 apps, 50% off Pro for a year). The page
@@ -261,6 +265,9 @@ deployment) are listed by release date.
 - `register()` takes `{ botCheckToken }` as a third argument, and
   `getSignInProviders()` returns `turnstileSiteKey`, for your own forms. A
   refused sign-up throws an error with the code `BOT_CHECK_FAILED`.
+- The SDK reports its version when a sign-in or sign-up form opens, at sign-in
+  and at sign-up, so that the dashboard can warn about features it doesn't
+  support.
 
 ## @sentinelauth/sdk and @sentinelauth/react 0.3.0 — 2026-12-23
 

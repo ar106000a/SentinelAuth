@@ -461,6 +461,7 @@ const FEATURE_LABELS: [string, string][] = [
   ["model_version", "Model"],
   ["completed_via", "Completed via"],
   ["reason", "Reason"],
+  ["sdk_version", "SDK version"],
 ];
 
 function formatValue(key: string, value: unknown): string {

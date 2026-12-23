@@ -903,9 +903,18 @@ Anyone can sign up with someone else's email, so an account belongs to nobody un
 Cloudflare Turnstile, for `POST /api/auth/register` (the tenant's own keys, off by default) and `POST /tenants/register` (`TURNSTILE_SITE_KEY` / `TURNSTILE_SECRET_KEY`, both or neither). The form sends the widget's answer as `botCheckToken`; the API asks Cloudflare's `siteverify`. A missing, made-up, expired or reused answer → 403 `BOT_CHECK_FAILED`.
 
 - **Not checked:** a new code for an unconfirmed account, requests from the tenant's own server (secret key) and Google sign-in.
-- **Cloudflare unreachable, or it refuses the secret key:** the sign-up goes through; the sign-up limits still apply. For a tenant's app a `bot_check_skipped` audit row says why, at most one an hour.
+- **Cloudflare unreachable, or it refuses the secret key:** the sign-up goes through; the sign-up limits still apply. For a tenant's app a `bot_check_skipped` audit row says why.
+- **Refused sign-ups to a tenant's app:** a `bot_check_refused` audit row with `reason` `not_passed` (Cloudflare refused the answer), `no_answer` (the SDK reported its version but the form sent no answer) or `no_answer_old_sdk` (neither), and `sdk_version` if known. Like the skipped ones, at most one an hour for each reason.
 - **`GET /tenants/sign-up-check`** → `{ turnstileSiteKey }` for the dashboard's own form.
-- **`GET /dashboard/bot-check`** → `{ enabled, siteKey, hasSecretKey }`. **`PUT /dashboard/bot-check`** with `{ enabled?, siteKey? (null = remove both keys), secretKey? }`. A new secret key is tried with Cloudflare before it is saved, and is write-only. Changes are logged as `settings_updated`.
+- **`GET /dashboard/bot-check`** → `{ enabled, siteKey, hasSecretKey, sdkVersions, oldSdkSeenAt }`. **`PUT /dashboard/bot-check`** with `{ enabled?, siteKey? (null = remove both keys), secretKey? }`. A new secret key is tried with Cloudflare before it is saved, and is write-only. Changes are logged as `settings_updated`.
+
+#### SDK versions (`services/sdk-version.service.ts`)
+
+From 0.4.0 the SDK adds `?sdk=<version>` to `GET /api/auth/providers`, `POST /api/auth/login` and `POST /api/auth/register`. The API notes per tenant which versions browsers use (Redis sorted set `sdk-seen:<tenantId>`: the last ten, kept 30 days). No version, or one that isn't a version, counts as unknown: SDK 0.3.0 and older, or no SDK. Requests from the tenant's own server aren't noted.
+
+Browsers can send anything here, so it is only used for hints: the dashboard asks for confirmation before turning on the bot check when `oldSdkSeenAt` is set (an unknown version was used last, or within the last 24 hours).
+
+**When a new dashboard feature needs a new SDK:** keep it off by default, make new fields optional, let the SDK ask `GET /api/auth/providers` what is on, name the version it needs on its settings card, and warn there if older versions are in use.
 
 #### `POST /api/auth/mfa/verify`
 
