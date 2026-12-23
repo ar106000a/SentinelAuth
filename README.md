@@ -6,6 +6,8 @@
 
 _Every login is scored in real time. MFA adapts to actual risk, not a checkbox._
 
+**[Website](https://sentinelauth.org)** • **[Live demo](https://demo.sentinelauth.org)** • **[Quickstart](https://sentinelauth.org/quickstart)** • **[npm](https://www.npmjs.com/package/@sentinelauth/react)**
+
 [![CI](https://img.shields.io/badge/CI-passing-brightgreen?style=flat-square)](.github/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](#license)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
@@ -23,7 +25,7 @@ _Every login is scored in real time. MFA adapts to actual risk, not a checkbox._
 
 **SentinelAuth** is a multi-tenant Authentication-as-a-Service platform that goes beyond password hashing and JWTs. Every login attempt is passed through a real-time **XGBoost risk engine**, evaluated against behavioral signals — device fingerprint, geolocation, login velocity, time-of-day patterns — and the system decides, adaptively, whether that login needs a second factor at all.
 
-No forced MFA on every sign-in. No static rule tables. A model that learns what _normal_ looks like for each user, and only interrupts when something doesn't.
+No forced MFA on every sign-in. A model compares each login with what is _normal_ for that user and interrupts only when something looks off. A few firm rules catch clear attacks, such as a new browser after several wrong passwords. Users who turn on two-factor are always asked for their code.
 
 Built from the ground up as a real product — not a proof of concept — with the intent to outlive its origins as a final year project.
 
@@ -33,7 +35,7 @@ Built from the ground up as a real product — not a proof of concept — with t
 
 |                                          |                                                                                                                                                                                                       |
 | ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 🧠 **Adaptive MFA**                      | Risk-scored per login. MFA triggers only when the AI model's confidence crosses a tenant-configured threshold — not on every sign-in.                                                                 |
+| 🧠 **Adaptive MFA**                      | Every login is scored. A code is asked for when the score crosses the limit you set, or when the signs of an attack are clear.                                                                        |
 | 🌍 **Impossible Travel Detection**       | Haversine-distance geo-velocity calculation flags logins that would require faster-than-a-jet travel between sessions.                                                                                |
 | 🔒 **Database-Level Tenant Isolation**   | PostgreSQL Row-Level Security enforces tenant boundaries at the database engine — not just application code. A bug in a query can't leak data across tenants.                                         |
 | 🔑 **Per-Tenant Cryptography**           | Every tenant gets an independent RSA key pair for JWT signing. Private keys are AES-256-OCB encrypted at rest and never leave the platform.                                                           |

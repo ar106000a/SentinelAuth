@@ -13,6 +13,7 @@ import {
   tenantResetPassword,
 } from "../services/tenant-auth.service";
 import { clientIp } from "../lib/client-ip";
+import { customerSignUpRateLimit } from "../middleware/rate-limit";
 import { getTenantJwks } from "../services/key-rotation.service";
 
 const tenants = new Hono();
@@ -25,7 +26,7 @@ tenants.get("/:tenantId/.well-known/jwks.json", async (c) => {
   return c.json(jwks);
 });
 
-tenants.post("/register", async (c) => {
+tenants.post("/register", customerSignUpRateLimit, async (c) => {
   const body = await c.req.json().catch(() => {
     throw new ValidationError("Request must be a valid JSON");
   });

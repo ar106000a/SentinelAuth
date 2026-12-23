@@ -16,7 +16,7 @@ import { dashboardLogin, fetchDomainState, ApiError } from "@/lib/api";
 function errorMessage(err: unknown): string {
   if (err instanceof ApiError) {
     if (err.code === "RATE_LIMITED") {
-      return "Too many attempts. Please wait a moment and try again.";
+      return "Too many wrong passwords. Wait 30 minutes, then try again.";
     }
     return err.message;
   }

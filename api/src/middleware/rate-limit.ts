@@ -10,7 +10,10 @@ import {
   Layer,
   RateLimitConfig,
   isRateLimitDisabled,
+  SIGN_UP_RATE_LIMITS,
+  CUSTOMER_SIGN_UP_RATE_LIMIT,
 } from "../lib/rate-limiter";
+import { RateLimitError } from "../utils/error";
 
 /**
  * Takes one token from a bucket. Returns the 429 response when it is empty,
@@ -165,4 +168,37 @@ function tenantLimiter(layersFor: (c: Context, tenantId: string) => Layer[]) {
 
     await next();
   };
+}
+
+// ─── Sign-ups ─────────────────────────────────────────────────────────────────
+
+/** Takes one token from every layer, or throws the 429 a form can show. */
+async function chargeSignUp(c: Context, layers: Layer[]): Promise<void> {
+  if (isRateLimitDisabled()) return;
+  const result = await limit(layers);
+  if (result.allowed) return;
+  c.header("Retry-After", result.resetInSeconds.toString());
+  throw new RateLimitError(result.resetInSeconds);
+}
+
+/** Sign-ups to a customer's app. Runs after tenantContext. */
+export async function signUpRateLimit(c: Context, next: Next): Promise<void> {
+  const source = signInSource(c);
+  await chargeSignUp(c, [
+    ...(source !== null ? [ipLayer(SIGN_UP_RATE_LIMITS.ip, source)] : []),
+    tenantLayer(SIGN_UP_RATE_LIMITS.tenant, c.get("tenantId")),
+  ]);
+  await next();
+}
+
+/** Sign-ups to SentinelAuth itself. */
+export async function customerSignUpRateLimit(
+  c: Context,
+  next: Next
+): Promise<void> {
+  const ip = clientIp(c);
+  if (ip !== null) {
+    await chargeSignUp(c, [ipLayer(CUSTOMER_SIGN_UP_RATE_LIMIT, ip)]);
+  }
+  await next();
 }

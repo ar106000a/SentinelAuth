@@ -41,9 +41,11 @@ export function RegisterForm() {
       router.push(`/register/verify?email=${encodeURIComponent(adminEmail)}`);
     } catch (err) {
       setError(
-        err instanceof ApiError
-          ? err.message
-          : "Something went wrong. Try again."
+        !(err instanceof ApiError)
+          ? "Something went wrong. Try again."
+          : err.code === "RATE_LIMITED"
+            ? "Too many sign-ups from your network. Try again in a few minutes."
+            : err.message
       );
       setSubmitting(false);
     }

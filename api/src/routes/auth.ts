@@ -48,6 +48,7 @@ import {
   mfaVerifySchema,
 } from "../validators/mfa.validator";
 import { credentialStuffingGuard } from "../middleware/credential-stuffing";
+import { signUpRateLimit } from "../middleware/rate-limit";
 import {
   recordFailedAttempt,
   recordSuccessfulLogin,
@@ -164,7 +165,7 @@ function loginResponse(c: Context, output: LoginOutput) {
 }
 
 const auth = new Hono();
-auth.post("/register", async (c) => {
+auth.post("/register", signUpRateLimit, async (c) => {
   const tenantId = c.get("tenantId");
   const body = await c.req.json().catch(() => {
     throw new ValidationError("Request body must be a valid json");
