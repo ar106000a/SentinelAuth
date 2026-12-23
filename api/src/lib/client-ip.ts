@@ -112,3 +112,13 @@ export function signInSource(c: Context): string | null {
     ? `${c.get("tenantId")}:${ip}`
     : ip;
 }
+
+/**
+ * Who a dashboard login is counted against. Apart from sign-ins to customers'
+ * apps, so an app's users mistyping behind a shared address can't lock its
+ * owner out of the dashboard, or the other way round.
+ */
+export function dashboardSource(c: Context): string | null {
+  const ip = clientIp(c);
+  return ip !== null ? `dashboard:${ip}` : null;
+}

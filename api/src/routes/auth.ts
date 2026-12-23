@@ -1,4 +1,4 @@
-import { Context, Hono } from "hono";
+import { Context, Hono, type MiddlewareHandler } from "hono";
 import {
   AuthenticationError,
   ConflictError,
@@ -30,6 +30,7 @@ import {
   getSignInProviders,
 } from "../services/oauth.service";
 import { oauthExchangeSchema } from "../validators/oauth.validator";
+import { noteSdkVersion, sdkVersion } from "../services/sdk-version.service";
 import { successResponse } from "../utils/response";
 import { userAuth } from "../middleware/user-auth";
 import { adminDb } from "../db";
@@ -48,6 +49,7 @@ import {
   mfaVerifySchema,
 } from "../validators/mfa.validator";
 import { credentialStuffingGuard } from "../middleware/credential-stuffing";
+import { signUpRateLimit } from "../middleware/rate-limit";
 import {
   recordFailedAttempt,
   recordSuccessfulLogin,
@@ -163,8 +165,16 @@ function loginResponse(c: Context, output: LoginOutput) {
   return successResponse(c, { ...result, refreshToken, transport }, 200);
 }
 
+/** Notes which SDK version the visitor uses, for hints in the dashboard. */
+const noteSdk: MiddlewareHandler = async (c, next) => {
+  if (!c.get("isTenantServer")) {
+    await noteSdkVersion(c.get("tenantId"), sdkVersion(c));
+  }
+  await next();
+};
+
 const auth = new Hono();
-auth.post("/register", async (c) => {
+auth.post("/register", signUpRateLimit, noteSdk, async (c) => {
   const tenantId = c.get("tenantId");
   const body = await c.req.json().catch(() => {
     throw new ValidationError("Request body must be a valid json");
@@ -178,8 +188,9 @@ auth.post("/register", async (c) => {
 
   const result = await registerUser({
     tenantId,
-    email: parsed.data.email,
-    password: parsed.data.password,
+    ...parsed.data,
+    fromTenantServer: c.get("isTenantServer"),
+    sdkVersion: sdkVersion(c),
   });
 
   return successResponse(c, result, 201);
@@ -209,7 +220,7 @@ auth.post("/verify-email", async (c) => {
 });
 
 //Not to confuse credential stuffing guard with rate limiting although they look quite similar. Rate limit will limit for an instant and ll allow as soon as tokens start to refill. But this guard tracks wrong attempts and hard lock that ip for 30 minutes even if rate limit allows it.
-auth.post("/login", credentialStuffingGuard, async (c) => {
+auth.post("/login", credentialStuffingGuard, noteSdk, async (c) => {
   const tenantId = c.get("tenantId");
   const ip = visitorIp(c);
   const source = signInSource(c);
@@ -254,7 +265,7 @@ auth.post("/login", credentialStuffingGuard, async (c) => {
 });
 
 // Which extra sign-in methods this app offers (drives the login component).
-auth.get("/providers", async (c) => {
+auth.get("/providers", noteSdk, async (c) => {
   return successResponse(c, await getSignInProviders(c.get("tenantId")), 200);
 });
 

@@ -25,6 +25,7 @@ import {
 } from "./session-manager.js";
 
 import { decodeAccessToken, type SentinelAuthUser } from "./user.js";
+import { withVersion } from "./version.js";
 
 export { SentinelAuthError, defaultStorageAdapter, decodeAccessToken };
 export type {
@@ -56,6 +57,17 @@ export interface AuthChangeDetail {
 /** Sign-in methods a tenant can turn on besides email and password. */
 export interface SignInProviders {
   google: boolean;
+  /**
+   * Cloudflare Turnstile site key when the app checks sign-ups for bots. The
+   * sign-up component uses it by itself; a custom form shows Turnstile's widget
+   * with it and passes the answer to register().
+   */
+  turnstileSiteKey?: string | null;
+}
+
+export interface RegisterOptions {
+  /** The answer from Turnstile's widget, if the app checks for bots. */
+  botCheckToken?: string;
 }
 
 const OAUTH_VERIFIER_KEY = "sentinel_oauth_verifier";
@@ -219,15 +231,23 @@ export class SentinelAuth extends EventTarget {
   /**
    * Creates an account and emails a code for verifyEmail(). For an account
    * whose email was never confirmed, it sends a new code instead.
+   *
+   * Throws an error with the code BOT_CHECK_FAILED if the app checks sign-ups
+   * for bots and `botCheckToken` is missing, expired or already used.
    */
   async register(
     email: string,
-    password: string
+    password: string,
+    options: RegisterOptions = {}
   ): Promise<UserRegistrationResponse> {
-    return this.http.post<UserRegistrationResponse>("/api/auth/register", {
-      email,
-      password,
-    });
+    return this.http.post<UserRegistrationResponse>(
+      withVersion("/api/auth/register"),
+      {
+        email,
+        password,
+        botCheckToken: options.botCheckToken,
+      }
+    );
   }
 
   /**
@@ -268,7 +288,7 @@ export class SentinelAuth extends EventTarget {
     try {
       result = await this.http.postWithTarget<LoginResponse>(
         target,
-        "/api/auth/login",
+        withVersion("/api/auth/login"),
         { email, password, fingerprint }
       );
     } catch (err) {
@@ -277,7 +297,7 @@ export class SentinelAuth extends EventTarget {
         target = apiTarget;
         result = await this.http.postWithTarget<LoginResponse>(
           target,
-          "/api/auth/login",
+          withVersion("/api/auth/login"),
           { email, password, fingerprint }
         );
       } else {
@@ -317,7 +337,7 @@ export class SentinelAuth extends EventTarget {
 
   /** Which extra sign-in methods this app has turned on in the dashboard. */
   async getSignInProviders(): Promise<SignInProviders> {
-    return this.http.get<SignInProviders>("/api/auth/providers");
+    return this.http.get<SignInProviders>(withVersion("/api/auth/providers"));
   }
 
   /**

@@ -113,6 +113,13 @@
       "when": 1797957630220,
       "tag": "0015_extra_emails_custom_plan",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1798033101712,
+      "tag": "0016_bot_check",
+      "breakpoints": true
     }
   ]
 }

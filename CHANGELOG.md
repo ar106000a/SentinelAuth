@@ -8,6 +8,15 @@ deployment) are listed by release date.
 
 ### Added
 
+- **Bot check on sign-ups, with Cloudflare Turnstile.** On for our own sign-up
+  once `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` are set. Tenants can turn it
+  on for their app in Settings with their own free keys, after updating to SDK
+  0.4.0. If Cloudflare can't be reached, sign-ups go through and the sign-up
+  limits still apply. The Privacy Policy names Cloudflare. Migration `0016`.
+- The dashboard shows which SDK versions an app's visitors use, and asks before
+  turning on the bot check when an SDK older than 0.4.0 is in use. Sign-ups the
+  bot check refuses appear in the audit logs, at most one an hour for each
+  reason.
 - **Pricing page** at `/pricing` on the dashboard site: free during the
   beta, with the planned Free, Pro ($25 a month), Custom and Self-hosted plans and
   the founding offer (first 50 apps, 50% off Pro for a year). The page
@@ -194,6 +203,16 @@ deployment) are listed by release date.
 
 ### Fixed
 
+- **Dashboard logins are blocked after repeated wrong passwords.** 20 wrong
+  passwords from one address within 10 minutes block its dashboard logins for 30
+  minutes, as sign-ins to apps already were. The two are counted apart. The owner
+  can still sign in from another address.
+- **One script can no longer sign up thousands of people.** Every sign-up sends
+  an email, and the only limit was two a second per address. One address can now
+  create 100 accounts at once and then 100 an hour in customers' apps, and one app
+  1,000 and then 1,000 an hour. For new SentinelAuth accounts it is 20 and then 20
+  an hour. A blocked sign-up answers `429` with `RATE_LIMITED` and `Retry-After`.
+- The Refund Policy says buyers can also ask Paddle at paddle.net.
 - Links to the dashboard site now show a preview image, title and description
   when shared. Self-hosting: `NEXT_PUBLIC_SITE_URL` sets the site's address; the
   production compose file fills it in.
@@ -236,6 +255,19 @@ deployment) are listed by release date.
 
 - The dashboard site shows its own fonts (Space Grotesk, Inter, JetBrains Mono)
   instead of the visitor's system font.
+
+## @sentinelauth/sdk and @sentinelauth/react 0.4.0 — not published yet
+
+### Added
+
+- Bot check on sign-ups: the sign-up component shows Cloudflare Turnstile when
+  the app has it turned on. It stays hidden unless Cloudflare wants a click.
+- `register()` takes `{ botCheckToken }` as a third argument, and
+  `getSignInProviders()` returns `turnstileSiteKey`, for your own forms. A
+  refused sign-up throws an error with the code `BOT_CHECK_FAILED`.
+- The SDK reports its version when a sign-in or sign-up form opens, at sign-in
+  and at sign-up, so that the dashboard can warn about features it doesn't
+  support.
 
 ## @sentinelauth/sdk and @sentinelauth/react 0.3.0 — 2026-12-23
 

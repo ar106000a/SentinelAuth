@@ -1,3 +1,4 @@
+import { withVersion } from "./version.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SentinelAuth } from "./index.js";
 import {
@@ -141,7 +142,7 @@ describe("Phase 5 — SDK transport state, reconcile, forward & reverse migratio
     await sdk.login("u@acme.com", "Pass!123");
 
     expect(fetchMock).toHaveBeenCalledWith(
-      `${API_URL}/api/auth/login`,
+      withVersion(`${API_URL}/api/auth/login`),
       expect.any(Object)
     );
     expect(sdk.getTransportState().hostUrl).toBeNull();
@@ -411,7 +412,7 @@ describe("Phase 5 — SDK transport state, reconcile, forward & reverse migratio
 
     fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
       callOrder.push(`fetch:${url}:${init?.credentials}`);
-      if (url === `${API_URL}/api/auth/login`) {
+      if (url === withVersion(`${API_URL}/api/auth/login`)) {
         return jsonResponse({
           accessToken: "at-login",
           refreshToken: "rt-login",
@@ -494,7 +495,7 @@ describe("Phase 5 — SDK transport state, reconcile, forward & reverse migratio
     });
 
     fetchMock.mockImplementation((url: string) => {
-      if (url === `${API_URL}/api/auth/login`) {
+      if (url === withVersion(`${API_URL}/api/auth/login`)) {
         return Promise.resolve(
           jsonResponse({
             accessToken: "at-login",
@@ -848,9 +849,13 @@ describe("Phase 5 — SDK transport state, reconcile, forward & reverse migratio
     const res = await sdk.login("u@acme.com", "Pass!123");
     expect((res as any).accessToken).toBe("at-fallback");
 
-    expect(fetchMock.mock.calls[0][0]).toBe(`${HOST_URL}/api/auth/login`);
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      withVersion(`${HOST_URL}/api/auth/login`)
+    );
     expect(fetchMock.mock.calls[0][1].credentials).toBe("include");
-    expect(fetchMock.mock.calls[1][0]).toBe(`${API_URL}/api/auth/login`);
+    expect(fetchMock.mock.calls[1][0]).toBe(
+      withVersion(`${API_URL}/api/auth/login`)
+    );
     expect(fetchMock.mock.calls[1][1].credentials).toBe("omit");
     expect(sdk.getTransportState().preferHost).toBe(false);
     sdk.dispose();

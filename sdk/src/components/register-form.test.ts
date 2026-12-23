@@ -63,7 +63,8 @@ describe("sentinel-auth-register", () => {
 
     expect(mockRegister).toHaveBeenCalledWith(
       "new@example.com",
-      "SecurePass123"
+      "SecurePass123",
+      { botCheckToken: undefined }
     );
   });
 

@@ -111,7 +111,9 @@ export function GoogleSignInCard() {
           ? "Using your own Google client: Google shows your app's name and logo."
           : settings.sharedClientAvailable
             ? "Using SentinelAuth's shared Google client (beta): Google shows “SentinelAuth”. Add your own below so it shows your app instead."
-            : "Add your Google OAuth client to turn this on."}
+            : "Add your Google OAuth client to turn this on."}{" "}
+        The button needs version 0.3.0 or later of our SDK. In your own sign-in
+        form, add a button that calls <code>signInWithGoogle()</code>.
       </p>
 
       <div className="space-y-4 border-t border-[var(--color-border)] pt-5">

@@ -80,6 +80,10 @@ const envSchema = z.object({
   // to bring their own.
   GOOGLE_CLIENT_ID: optionalText(z.string()),
   GOOGLE_CLIENT_SECRET: optionalText(z.string()),
+  // Cloudflare Turnstile keys for the bot check on SentinelAuth's own sign-up:
+  // both or neither. Tenants add their own keys for their apps.
+  TURNSTILE_SITE_KEY: optionalText(z.string()),
+  TURNSTILE_SECRET_KEY: optionalText(z.string()),
   AI_ENGINE_TIMEOUT_MS: z.coerce.number().default(5000),
 
   //Deployment_relevant
@@ -285,6 +289,14 @@ if (data.NODE_ENV !== "test") {
   }
 }
 
+if (Boolean(data.TURNSTILE_SITE_KEY) !== Boolean(data.TURNSTILE_SECRET_KEY)) {
+  console.error("Invalid environment variables:");
+  console.error(
+    "  TURNSTILE_SITE_KEY and TURNSTILE_SECRET_KEY must both be set, or neither"
+  );
+  process.exit(1);
+}
+
 const PADDLE_KEYS = [
   "PADDLE_API_KEY",
   "PADDLE_WEBHOOK_SECRET",
@@ -343,6 +355,8 @@ export const env = data as {
   API_PUBLIC_URL: string;
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
+  TURNSTILE_SITE_KEY?: string;
+  TURNSTILE_SECRET_KEY?: string;
   TRUSTED_PROXY_HOPS: number;
   DASHBOARD_ORIGINS: string[];
   // P0-6

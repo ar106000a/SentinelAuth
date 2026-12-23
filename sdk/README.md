@@ -145,6 +145,31 @@ when the user cancelled or Google sign-in failed (`error.code`:
 `google_not_enabled`, `signups_paused`). Accounts created through Google have no password until
 the user sets one through "Forgot password?".
 
+## Bot check on sign-ups
+
+Stops scripts from creating fake accounts. Turn it on in Dashboard → Settings →
+Bot check on sign-ups, with your own free Cloudflare Turnstile keys. The sign-up
+component then does everything by itself. It needs version 0.4.0 or later: with
+an older one nobody could sign up. The settings show which versions your
+visitors use.
+
+If your site sends a Content Security Policy, allow
+`https://challenges.cloudflare.com` in `script-src` and `frame-src`.
+
+With your own form, show
+[Turnstile's widget](https://developers.cloudflare.com/turnstile/get-started/)
+and pass its answer to `register()`. Each answer works once:
+
+```js
+const { turnstileSiteKey } = await auth.getSignInProviders(); // null: check is off
+// …show the widget with this key; its callback gives you the answer
+await auth.register(email, password, { botCheckToken: answer });
+```
+
+Without a valid answer `register()` throws a `SentinelAuthError` with the code
+`BOT_CHECK_FAILED`. Sign-ups sent from your own server with the secret key are
+not checked.
+
 ## Components
 
 Every element needs `element.setSdk(auth)`. Events bubble and are composed.

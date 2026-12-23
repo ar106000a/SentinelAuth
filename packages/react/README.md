@@ -172,6 +172,11 @@ also shows "Continue with Google". Google returns the user to the same page,
 where the component finishes the sign-in and calls `onSuccess` as usual (after
 the MFA step, if the risk check asks for one).
 
+With the bot check turned on in the dashboard, `SentinelAuthRegisterFlow` shows
+Cloudflare Turnstile by itself (version 0.4.0 or later). For your own sign-up
+form, and for sites with a Content Security Policy, see the
+[SDK README](https://github.com/ar106000a/SentinelAuth/tree/main/sdk#bot-check-on-sign-ups).
+
 ## Theming
 
 `appearance.variables` maps to the SDK's `--sentinel-*` CSS variables:

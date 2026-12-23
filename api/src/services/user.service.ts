@@ -23,6 +23,7 @@ import {
   sha256,
   verifyPassword,
 } from "../utils/crypto";
+import { assertAppBotCheck } from "./bot-check.service";
 import { sendOtpEmail } from "./email.service";
 import {
   assertSignupsOpen,
@@ -44,6 +45,12 @@ export interface RegisterUserInput {
   tenantId: string;
   email: string;
   password: string;
+  /** The form's answer to the app's bot check. */
+  botCheckToken?: string;
+  /** Sent by the app's own server, which has no browser to check. */
+  fromTenantServer?: boolean;
+  /** The version the visitor's SDK reports, if it does. */
+  sdkVersion?: string | null;
 }
 
 const MIN_PASSWORD_LENGTH = 8;
@@ -63,11 +70,19 @@ export async function registerUser(
       .limit(1);
     return user;
   });
-  if (existing?.isVerified) {
-    throw new ConflictError("An account with this email already exists");
+  // A new code for an account that passed the bot check when it was created.
+  if (existing && !existing.isVerified) {
+    return { message: await resendSignupCode(existing, password) };
+  }
+  if (!input.fromTenantServer) {
+    await assertAppBotCheck(
+      tenantId,
+      input.botCheckToken,
+      input.sdkVersion ?? null
+    );
   }
   if (existing) {
-    return { message: await resendSignupCode(existing, password) };
+    throw new ConflictError("An account with this email already exists");
   }
 
   await assertPasswordAllowed(password, MIN_PASSWORD_LENGTH);

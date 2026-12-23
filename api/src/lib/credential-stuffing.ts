@@ -2,9 +2,10 @@
 // import { riskLogs } from "../db/schema/risk-logs.js";
 import { redis } from "./redis.js";
 
-// Failed logins are counted per source: who signInSource() (client-ip.ts) says
-// the attempt came from. That is an IP address, or tenant + visitor's address
-// when a tenant's own server passed one on.
+// Failed logins are counted per source: who signInSource() or, for the
+// dashboard, dashboardSource() (client-ip.ts) says the attempt came from. That
+// is an IP address, or tenant + visitor's address when a tenant's own server
+// passed one on.
 
 // Configuration
 const WINDOW_SECONDS = 600; // 10 minute sliding window

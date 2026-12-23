@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { ValidationError } from "../utils/error";
+import { AuthenticationError, ValidationError } from "../utils/error";
 import { loginTenant, logoutTenant } from "../services/tenant-auth.service";
 import { deleteCookie, setCookie } from "hono/cookie";
 import type { Context } from "hono";
@@ -58,8 +58,18 @@ import {
   setExtraEmailsCap,
 } from "../services/billing.service";
 import { EXTRA_EMAILS } from "../config/plans";
+import {
+  getBotCheckSettings,
+  updateBotCheckSettings,
+} from "../services/bot-check.service";
+import { botCheckUpdateSchema } from "../validators/bot-check.validator";
 import { loginSchema } from "../validators/dashboard.validator";
-import { clientIp } from "../lib/client-ip";
+import { clientIp, dashboardSource } from "../lib/client-ip";
+import {
+  recordFailedAttempt,
+  recordSuccessfulLogin,
+} from "../lib/credential-stuffing";
+import { dashboardLoginGuard } from "../middleware/credential-stuffing";
 import { tenantRateLimit } from "../middleware/rate-limit";
 import { DOMAIN_VERIFY_RATE_LIMIT } from "../lib/rate-limiter";
 import {
@@ -98,7 +108,7 @@ function clearParentDomainCookie(c: Context): void {
   });
 }
 
-dashboard.post("/login", async (c) => {
+dashboard.post("/login", dashboardLoginGuard, async (c) => {
   const body = await c.req.json().catch(() => {
     throw new ValidationError("Request body must be valid json");
   });
@@ -109,7 +119,15 @@ dashboard.post("/login", async (c) => {
       parsed.error.issues.map((i) => i.message).join(", ")
     );
   }
-  const result = await loginTenant(parsed.data);
+  const source = dashboardSource(c);
+  const { adminEmail } = parsed.data;
+  const result = await loginTenant(parsed.data).catch(async (error) => {
+    if (error instanceof AuthenticationError && source !== null) {
+      await recordFailedAttempt(source, adminEmail);
+    }
+    throw error;
+  });
+  if (source !== null) await recordSuccessfulLogin(source, adminEmail);
 
   clearParentDomainCookie(c);
   setCookie(c, "dashboard_session", result.rawToken, {
@@ -218,6 +236,28 @@ dashboard.put("/google-signin", dashboardAuth, async (c) => {
   return successResponse(
     c,
     await updateGoogleSignInSettings(c.get("tenantId"), parsed.data),
+    200
+  );
+});
+
+// Bot check on the app's sign-ups, with the tenant's own Turnstile keys.
+dashboard.get("/bot-check", dashboardAuth, async (c) => {
+  return successResponse(c, await getBotCheckSettings(c.get("tenantId")), 200);
+});
+
+dashboard.put("/bot-check", dashboardAuth, async (c) => {
+  const body = await c.req.json().catch(() => {
+    throw new ValidationError("Request body must be a valid JSON");
+  });
+  const parsed = botCheckUpdateSchema.safeParse(body);
+  if (!parsed.success) {
+    throw new ValidationError(
+      parsed.error.issues.map((i) => i.message).join(", ")
+    );
+  }
+  return successResponse(
+    c,
+    await updateBotCheckSettings(c.get("tenantId"), parsed.data),
     200
   );
 });

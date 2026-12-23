@@ -13,7 +13,9 @@ import {
   tenantResetPassword,
 } from "../services/tenant-auth.service";
 import { clientIp } from "../lib/client-ip";
+import { customerSignUpRateLimit } from "../middleware/rate-limit";
 import { getTenantJwks } from "../services/key-rotation.service";
+import { getOwnSiteKey } from "../services/bot-check.service";
 
 const tenants = new Hono();
 
@@ -25,7 +27,12 @@ tenants.get("/:tenantId/.well-known/jwks.json", async (c) => {
   return c.json(jwks);
 });
 
-tenants.post("/register", async (c) => {
+// What the sign-up page needs for the bot check. Null: it is off.
+tenants.get("/sign-up-check", (c) =>
+  successResponse(c, { turnstileSiteKey: getOwnSiteKey() }, 200)
+);
+
+tenants.post("/register", customerSignUpRateLimit, async (c) => {
   const body = await c.req.json().catch(() => {
     throw new ValidationError("Request must be a valid JSON");
   });

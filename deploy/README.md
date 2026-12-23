@@ -74,6 +74,14 @@ role, row-level security; all idempotent), then serves.
    Put its ID and secret in `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` in
    `deploy/.env` and restart the API.
 
+8. **Recommended: bot check on sign-ups.** Every sign-up sends an email, so
+   scripts creating accounts can get your email sending stopped. In a free
+   Cloudflare account, open Turnstile and add a widget with `DASHBOARD_DOMAIN`
+   as its hostname (your DNS can stay where it is). Put its keys in
+   `TURNSTILE_SITE_KEY` / `TURNSTILE_SECRET_KEY` in `deploy/.env` and restart
+   the API. This covers sign-ups to the dashboard. Each tenant turns the check
+   on for its own app, with its own keys, in Dashboard → Settings.
+
 ## Operations
 
 - **Update:** `git pull`, then the same `up -d --build` command.
