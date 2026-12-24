@@ -126,13 +126,11 @@ role, row-level security; all idempotent), then serves.
   ```
 
 - **Logs:** `docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env logs -f api`
-- **Visits:** each time someone opens the website, it asks the API who is signed
-  in. This counts those requests per day, without signed-in customers and most
-  bots. An update clears the log, so count first:
-
-  ```bash
-  docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env logs -t --no-color --no-log-prefix api | grep -E -- "--> GET /dashboard/me .{0,6}401" | cut -c1-10 | sort | uniq -c
-  ```
+- **Owner page:** set `OWNER_EMAIL` in `deploy/.env` to the admin email of your own
+  dashboard account, run `up -d`, and turn on two-factor in Settings. The menu then
+  shows Owner: all customers, website visits, and suspending, closing and exporting
+  accounts, each with a code from your authenticator app. A closed account is
+  deleted after 14 days, and so are accounts whose email was never confirmed.
 
 - **Backups:** keep them on another machine, and a copy of `deploy/.env` as well:
   without its `MASTER_ENCRYPTION_KEY` a backup is worthless. Redis needs none, it

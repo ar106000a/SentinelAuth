@@ -83,6 +83,11 @@ export const tenants = pgTable(
     // The customer lost their phone and their recovery codes: when we were
     // asked to turn two-factor off. See scripts/customer-2fa.ts.
     mfaResetRequestedAt: timestamp("mfa_reset_requested_at"),
+    // Set by us on the owner page. Suspended: nobody can sign in to the app or
+    // the dashboard until we undo it. Closed: the same, and everything is
+    // deleted after ACCOUNT_DELETION_DAYS.
+    suspendedAt: timestamp("suspended_at"),
+    closedAt: timestamp("closed_at"),
     privateKeyEncrypted: text("private_key_encrypted")
       .notNull()
       .default("sample"),

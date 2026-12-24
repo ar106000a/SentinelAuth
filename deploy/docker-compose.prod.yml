@@ -84,6 +84,8 @@ x-api-env: &api-env
   # Ends the free beta (see "Ending the beta" in README.md). Empty: beta.
   BETA_ENDS_AT: ${BETA_ENDS_AT:-}
   DASHBOARD_URL: https://${DASHBOARD_DOMAIN}
+  # Whose dashboard login gets the owner page. Empty: nobody's.
+  OWNER_EMAIL: ${OWNER_EMAIL:-}
   # Paddle checkout: all five or none.
   PADDLE_API_KEY: ${PADDLE_API_KEY:-}
   PADDLE_WEBHOOK_SECRET: ${PADDLE_WEBHOOK_SECRET:-}

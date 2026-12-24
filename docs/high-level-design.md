@@ -242,6 +242,7 @@ erDiagram
 | `mfa_enrollments`       | Changes to two-factor that are not confirmed yet; deleted when they are or after 30 minutes                                                                              |
 | `device_fingerprints`   | Fingerprint hashes seen per user                                                                                                                                         |
 | `risk_logs`             | Append-only audit log: event type, score, MFA flag, IP, user agent, location, feature JSON                                                                               |
+| `site_visits`           | How often each page of our own website was opened, per UTC day; totals only                                                                                              |
 
 **Audit event types:**
 
@@ -249,7 +250,7 @@ erDiagram
 - MFA: `mfa_triggered`, `mfa_success`, `mfa_failed`, `mfa_enabled`, `mfa_disabled`, `mfa_recovery_code_used`, `mfa_recovery_codes_renewed`, `mfa_phone_replacement_started`, `mfa_phone_replaced`, `mfa_reset`, `account_frozen`, `account_unfrozen`
 - Account: `user_registered`, `email_verified`, `password_reset_requested`, `password_reset_completed`, `gdpr_user_deleted`
 - Threats: `credential_stuffing_detected`, `impossible_travel_detected`, `velocity_anomaly_detected`, `refresh_token_reuse_detected`
-- Tenant: `key_rotated`, `settings_updated`, `transport_changed`, `domain_changed`, `tenant_password_reset`, and the MFA events above with the prefix `tenant_` for the dashboard login
+- Tenant: `key_rotated`, `settings_updated`, `transport_changed`, `domain_changed`, `tenant_password_reset`, `tenant_suspended`, `tenant_resumed`, `tenant_closed`, `tenant_reopened`, `tenant_exported`, and the MFA events above with the prefix `tenant_` for the dashboard login
 
 **Isolation:**
 
@@ -257,6 +258,8 @@ erDiagram
 2. **Database:** PostgreSQL row-level security on all tenant tables. End-user requests run as the non-superuser `app_user` inside `withTenant()`, which sets `app.current_tenant` for the transaction. An unset tenant returns zero rows (fail-closed). The API refuses to start if any tenant table lacks forced RLS.
 
 Some paths use a second connection pool (`adminDb`) as the database owner, which bypasses RLS: API-key lookup, the dashboard's audit-log, analytics and user-management queries, key rotation, custom domains and a few counters. Those rely on the application filters alone. Moving them to a less privileged role is listed under known gaps.
+
+**Owner page** (`/dashboard/owner/*`): only for the dashboard login named in `OWNER_EMAIL`, and only with two-factor on; for everyone else it answers 404. Every change takes a fresh code. A suspended or closed account (`tenants.suspended_at`, `closed_at`) is refused in `tenantContext`, at the start of Google sign-in and at the dashboard login. The daily retention job deletes closed accounts after 14 days, and accounts whose email was never confirmed 14 days after sign-up.
 
 **GDPR erasure** deletes the user and nulls their identifiers in `risk_logs`, keeping the anonymised audit record.
 

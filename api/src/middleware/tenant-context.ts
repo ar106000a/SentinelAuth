@@ -5,6 +5,7 @@ import { and, eq, gt, isNull, lt, or, sql } from "drizzle-orm";
 import { sha256 } from "../utils/crypto";
 import { AuthenticationError, ForbiddenError } from "../utils/error";
 import { apiKeyType } from "../lib/api-keys";
+import { assertAppIsOn } from "../services/account-status";
 import { letPageReadAnswer } from "./tenant-origin";
 
 /**
@@ -62,6 +63,8 @@ export async function tenantContext(c: Context, next: Next) {
       domainStatus: tenants.domainStatus,
       transportVersion: tenants.transportVersion,
       legacyKeysUntil: tenants.legacyKeysUntil,
+      suspendedAt: tenants.suspendedAt,
+      closedAt: tenants.closedAt,
     })
     .from(tenants)
     .where(match)
@@ -79,6 +82,8 @@ export async function tenantContext(c: Context, next: Next) {
       "Tenant email not verified. Complete email verification before making API calls."
     );
   }
+
+  assertAppIsOn(tenant);
 
   const fromBrowser = Boolean(c.req.header("Origin"));
   const legacyUntil = tenant.legacyKeysUntil;

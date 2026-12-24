@@ -8,6 +8,15 @@ deployment) are listed by release date.
 
 ### Added
 
+- **Owner page** in the dashboard, for the login named in `OWNER_EMAIL` and only
+  with two-factor on: all customers with their state, plan and number of users, and
+  website visits. Suspend an account, close it (deleted after 14 days, can be undone
+  until then) or export its users without passwords, each with a code from the
+  authenticator app and an entry in the customer's audit log. Migration `0019`.
+- **Visit counter** for the website, without cookies or an outside service: totals
+  per page and day.
+- **Accounts whose email was never confirmed are deleted after 14 days**, customers'
+  and users' alike. The Privacy Policy names the period.
 - **For search engines:** the website has a `sitemap.xml` and a `robots.txt`, tells
   Google its name, and the sign-in and sign-up pages have titles of their own.
 - **Set up with one command:** `npm create sentinelauth@latest pk_your_key` (new

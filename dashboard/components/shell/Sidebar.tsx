@@ -5,6 +5,7 @@ import {
   KeyRound,
   Gauge,
   Settings,
+  Store,
 } from "lucide-react";
 import { NavLink } from "./NavLink";
 import { PlanCard } from "./PlanCard";
@@ -37,13 +38,22 @@ export function Wordmark() {
 }
 
 /** The menu itself, shared by the sidebar and the small-screen drawer. */
-export function MainNav({ onNavigate }: { onNavigate?: () => void }) {
+export function MainNav({
+  isOwner,
+  onNavigate,
+}: {
+  isOwner: boolean;
+  onNavigate?: () => void;
+}) {
+  const items = isOwner
+    ? [...NAV_ITEMS, { href: "/app/owner", label: "Owner", icon: <Store /> }]
+    : NAV_ITEMS;
   return (
     <nav
       aria-label="Main"
       className="flex flex-1 flex-col gap-1 overflow-y-auto px-3 py-2"
     >
-      {NAV_ITEMS.map((item) => (
+      {items.map((item) => (
         <NavLink
           key={item.href}
           href={item.href}
@@ -58,13 +68,19 @@ export function MainNav({ onNavigate }: { onNavigate?: () => void }) {
 }
 
 /** Stays in place while the page scrolls. Small screens use MobileNav. */
-export function Sidebar({ plan }: { plan: PlanSummary }) {
+export function Sidebar({
+  plan,
+  isOwner,
+}: {
+  plan: PlanSummary;
+  isOwner: boolean;
+}) {
   return (
     <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col border-r border-[var(--color-border)] bg-[var(--color-surface)] lg:flex">
       <div className="flex h-14 shrink-0 items-center px-4">
         <Wordmark />
       </div>
-      <MainNav />
+      <MainNav isOwner={isOwner} />
       <PlanCard plan={plan} />
     </aside>
   );
