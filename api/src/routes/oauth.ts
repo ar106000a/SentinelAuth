@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { clientIp } from "../lib/client-ip";
+import { clientIp, userAgent } from "../lib/client-ip";
 import {
   handleGoogleCallback,
   startGoogleSignIn,
@@ -37,7 +37,7 @@ oauth.get("/google/callback", async (c) => {
     code: c.req.query("code"),
     error: c.req.query("error"),
     ipAddress: clientIp(c),
-    userAgent: c.req.header("user-agent") ?? null,
+    userAgent: userAgent(c),
   });
   return redirect(location);
 });

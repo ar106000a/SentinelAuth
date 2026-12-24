@@ -16,7 +16,11 @@ vi.mock("@sentinelauth/sdk", () => {
     login: vi.fn(),
     getAccessToken: vi.fn(),
   };
-  return { SentinelAuth: vi.fn().mockImplementation(() => mockInstance) };
+  return {
+    SentinelAuth: vi.fn(function () {
+      return mockInstance;
+    }),
+  };
 });
 
 // Mock the dynamic import of the custom elements module so this test

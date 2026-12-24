@@ -6,6 +6,7 @@ import { LEGAL } from "@/lib/legal";
 export const metadata: Metadata = {
   title: "Refund Policy · SentinelAuth",
   description: "Refunds and cancelling for SentinelAuth Pro.",
+  alternates: { canonical: "/refunds" },
 };
 
 const mail = (

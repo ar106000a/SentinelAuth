@@ -19,93 +19,43 @@ const TEST_EMAILS = [
 ];
 
 let verifiedSecret: string;
+let unverifiedSecret: string;
 
 beforeAll(async () => {
-  // Seed a verified tenant
-  const { rawSecret } = await seedTenant({
-    adminEmail: TEST_EMAILS[0],
-    isVerified: true,
-  });
-  verifiedSecret = rawSecret;
-
-  // Seed an unverified tenant
-  await seedTenant({
-    adminEmail: TEST_EMAILS[1],
-    isVerified: false,
-  });
+  verifiedSecret = (
+    await seedTenant({ adminEmail: TEST_EMAILS[0], isVerified: true })
+  ).rawSecret;
+  unverifiedSecret = (
+    await seedTenant({ adminEmail: TEST_EMAILS[1], isVerified: false })
+  ).rawSecret;
 });
 
 afterAll(async () => {
   await cleanupTenants(TEST_EMAILS);
 });
 
+/** A call to the API, which every request must bring a key for. */
+const callWith = (authorization?: string) =>
+  app.request("/api/auth/cookie-clear", {
+    method: "POST",
+    headers: authorization ? { Authorization: authorization } : {},
+  });
+
 describe("tenantContext middleware", () => {
-  it("allows request with valid verified API key on the public ping route", async () => {
-    const res = await app.fetch(
-      new Request("http://localhost/ping", {
-        headers: {
-          Authorization: `Bearer ${verifiedSecret}`,
-        },
-      })
-    );
-
-    const body = (await res.json()) as {
-      success: boolean;
-      data?: { tenantId?: string; tenantName?: string };
-    };
-
-    expect(res.status).toBe(200);
-    expect(body.success).toBe(true);
+  it("lets a verified tenant's key in", async () => {
+    expect((await callWith(`Bearer ${verifiedSecret}`)).status).toBe(200);
   });
 
-  it("allows request with no Authorization header", async () => {
-    const res = await app.fetch(new Request("http://localhost/ping"));
-
-    expect(res.status).toBe(200);
-    const body = (await res.json()) as {
-      success: boolean;
-      data?: { tenantId?: string; tenantName?: string };
-    };
-    expect(body.success).toBe(true);
+  it.each([
+    ["no Authorization header", undefined],
+    ["a header that is no Bearer key", "NotBearer abc123"],
+    ["a key that doesn't exist", "Bearer invalidkeyvalue"],
+  ])("refuses %s", async (_what, authorization) => {
+    expect((await callWith(authorization)).status).toBe(401);
   });
 
-  it("allows request with malformed Authorization header", async () => {
-    const res = await app.fetch(
-      new Request("http://localhost/ping", {
-        headers: { Authorization: "NotBearer abc123" },
-      })
-    );
-
-    expect(res.status).toBe(200);
-  });
-
-  it("allows request with invalid API key", async () => {
-    const res = await app.fetch(
-      new Request("http://localhost/ping", {
-        headers: { Authorization: "Bearer invalidkeyvalue" },
-      })
-    );
-
-    expect(res.status).toBe(200);
-  });
-
-  it("allows unverified tenant through the public ping route", async () => {
-    try {
-      const { rawSecret: unverifiedSecret } = await seedTenant({
-        adminEmail: "auth-middleware-unverified-2@sentineltest.com",
-        isVerified: false,
-      });
-
-      const res = await app.fetch(
-        new Request("http://localhost/ping", {
-          headers: { Authorization: `Bearer ${unverifiedSecret}` },
-        })
-      );
-
-      expect(res.status).toBe(200);
-    } finally {
-      await cleanupTenants(["auth-middleware-unverified-2@sentineltest.com"]);
-    }
+  it("refuses a tenant that hasn't confirmed its email", async () => {
+    expect((await callWith(`Bearer ${unverifiedSecret}`)).status).toBe(403);
   });
 
   it("does not require auth on /health", async () => {
@@ -132,21 +82,5 @@ describe("tenantContext middleware", () => {
     } finally {
       await cleanupTenants(["public-route-test@sentineltest.com"]);
     }
-  });
-
-  it("does not require tenant context on the public ping route", async () => {
-    const res = await app.fetch(
-      new Request("http://localhost/ping", {
-        headers: { Authorization: `Bearer ${verifiedSecret}` },
-      })
-    );
-
-    const body = (await res.json()) as {
-      data?: { tenantId?: string; tenantName?: string };
-    };
-
-    expect(res.status).toBe(200);
-    expect(body.data?.tenantId).toBeUndefined();
-    expect(body.data?.tenantName).toBeUndefined();
   });
 });

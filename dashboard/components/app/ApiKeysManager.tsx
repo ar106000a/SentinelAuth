@@ -17,6 +17,7 @@ import { CopyableField, SecretReveal } from "@/components/ui/SecretReveal";
 import {
   ApiError,
   fetchTenantKeys,
+  revokePreviousSecretKey,
   rollPublishableKey,
   rollSecretKey,
   rotateSigningKey,
@@ -25,7 +26,7 @@ import {
 import { Snippet } from "@/components/marketing/Snippet";
 import { useToast } from "@/lib/toast";
 
-type Action = "secret" | "publishable" | "signing";
+type Action = "secret" | "old-secret" | "publishable" | "signing";
 
 const CONFIRM: Record<
   Action,
@@ -37,6 +38,13 @@ const CONFIRM: Record<
       "You get a new secret key, shown once. The current one keeps working for 24 hours, so you can update your server without downtime. No one is signed out.",
     label: "Roll secret key",
     danger: false,
+  },
+  "old-secret": {
+    title: "Turn off the old secret key?",
+    description:
+      "It stops working right away, and so does any server that still uses it. Do this if the old key leaked. No one is signed out.",
+    label: "Turn off old key",
+    danger: true,
   },
   publishable: {
     title: "Roll the publishable key?",
@@ -140,6 +148,9 @@ export function ApiKeysManager() {
       if (action === "secret") {
         const { secretKey } = await rollSecretKey();
         setNewSecret(secretKey);
+      } else if (action === "old-secret") {
+        await revokePreviousSecretKey();
+        toast({ variant: "success", title: "Old secret key turned off" });
       } else if (action === "publishable") {
         await rollPublishableKey();
         toast({
@@ -175,7 +186,7 @@ export function ApiKeysManager() {
     return (
       <Card className="p-6">
         <SecretReveal
-          warning="This secret key will not be shown again. Put it in your server's environment now, never in browser code or source control. The previous secret key works for 24 more hours."
+          warning="This secret key will not be shown again. Put it in your server's environment now, never in browser code or source control. The previous secret key works for 24 more hours; if it leaked, turn it off on the next screen."
           acknowledgeLabel="Done"
           fields={[{ label: "New secret key", value: newSecret }]}
           onAcknowledge={() => {
@@ -281,12 +292,23 @@ export function ApiKeysManager() {
           {keys.previousSecretKeyExpiresAt && (
             <p className="text-caption">
               The previous secret key works until{" "}
-              {formatTime(keys.previousSecretKeyExpiresAt)}.
+              {formatTime(keys.previousSecretKeyExpiresAt)}. If it leaked, turn
+              it off now.
             </p>
           )}
-          <Button variant="secondary" onClick={() => setConfirming("secret")}>
-            Roll secret key
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="secondary" onClick={() => setConfirming("secret")}>
+              Roll secret key
+            </Button>
+            {keys.previousSecretKeyExpiresAt && (
+              <Button
+                variant="danger"
+                onClick={() => setConfirming("old-secret")}
+              >
+                Turn off old key
+              </Button>
+            )}
+          </div>
         </Card>
 
         <Card className="space-y-4 p-6">

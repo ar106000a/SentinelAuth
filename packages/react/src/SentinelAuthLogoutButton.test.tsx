@@ -13,7 +13,11 @@ vi.mock("@sentinelauth/sdk", () => {
     logout: vi.fn(),
     getAccessToken: vi.fn(),
   };
-  return { SentinelAuth: vi.fn().mockImplementation(() => mockInstance) };
+  return {
+    SentinelAuth: vi.fn(function () {
+      return mockInstance;
+    }),
+  };
 });
 
 vi.mock("@sentinelauth/sdk/components", () => {

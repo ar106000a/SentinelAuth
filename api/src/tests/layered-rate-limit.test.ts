@@ -39,6 +39,15 @@ function authHeaders(extraHeaders: Record<string, string> = {}) {
   };
 }
 
+/** The same shape as every other error, so clients can show it. */
+const TOO_MANY_REQUESTS = {
+  success: false,
+  error: {
+    code: "RATE_LIMITED",
+    message: "Too many requests. Try again in a minute.",
+  },
+};
+
 describe("Layered Rate Limiting Integration Tests", () => {
   const originalEnvHops = process.env.TRUSTED_PROXY_HOPS;
 
@@ -60,7 +69,7 @@ describe("Layered Rate Limiting Integration Tests", () => {
       })
     );
 
-    const { publicKey, privateKey } = generateRSAKeyPair();
+    const { publicKey, privateKey } = await generateRSAKeyPair();
     const { rawSecret, secretKeyHash } = generateSecretKey();
     const privateKeyEncrypted = encryptPrivateKey(privateKey);
     tenantSecret = rawSecret;
@@ -207,12 +216,8 @@ describe("Layered Rate Limiting Integration Tests", () => {
         allowedCount++;
       } else if (res.status === 429) {
         rateLimitedCount++;
-        const body = (await res.json()) as {
-          error: string;
-          retryAfter: number;
-        };
-        expect(body.error).toBe("Too many requests");
-        expect(res.headers.get("Retry-After")).toBeDefined();
+        expect(await res.json()).toMatchObject(TOO_MANY_REQUESTS);
+        expect(Number(res.headers.get("Retry-After"))).toBeGreaterThan(0);
       }
     }
 
@@ -268,8 +273,7 @@ describe("Layered Rate Limiting Integration Tests", () => {
       })
     );
     expect(resTenantBlocked.status).toBe(429);
-    const body = (await resTenantBlocked.json()) as { error: string };
-    expect(body.error).toBe("Too many requests");
+    expect(await resTenantBlocked.json()).toMatchObject(TOO_MANY_REQUESTS);
   });
 
   it("a throttled and a successful forgot-password return identical responses", async () => {

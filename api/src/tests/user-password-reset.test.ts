@@ -4,6 +4,7 @@ import { adminDb } from "../db/index.js";
 import { tenants, users, otpTokens } from "../db/schema/index.js";
 import { eq, and, sql } from "drizzle-orm";
 import { cleanupTenants } from "./utils/seed.js";
+import { backgroundWorkDone } from "../lib/background.js";
 import {
   generateRSAKeyPair,
   generateSecretKey,
@@ -64,7 +65,7 @@ beforeAll(async () => {
     })
   );
 
-  const { publicKey, privateKey } = generateRSAKeyPair();
+  const { publicKey, privateKey } = await generateRSAKeyPair();
   const { rawSecret, secretKeyHash } = generateSecretKey();
   const privateKeyEncrypted = encryptPrivateKey(privateKey);
   tenantSecret = rawSecret;
@@ -136,6 +137,7 @@ describe("POST /api/auth/forgot-password", () => {
         body: JSON.stringify({ email: USER_EMAIL }),
       })
     );
+    await backgroundWorkDone();
 
     expect(res.status).toBe(200);
     const body = (await res.json()) as ApiSuccessResponse<{ message: string }>;
@@ -150,6 +152,7 @@ describe("POST /api/auth/forgot-password", () => {
         body: JSON.stringify({ email: "ghost@example.com" }),
       })
     );
+    await backgroundWorkDone();
 
     expect(res.status).toBe(200);
   });
@@ -162,6 +165,7 @@ describe("POST /api/auth/forgot-password", () => {
         body: JSON.stringify({ email: USER_EMAIL }),
       })
     );
+    await backgroundWorkDone();
 
     await app.fetch(
       new Request("http://localhost/api/auth/forgot-password", {
@@ -170,6 +174,7 @@ describe("POST /api/auth/forgot-password", () => {
         body: JSON.stringify({ email: USER_EMAIL }),
       })
     );
+    await backgroundWorkDone();
 
     const unusedTokens = await adminDb
       .select()
@@ -193,6 +198,7 @@ describe("POST /api/auth/forgot-password", () => {
         body: JSON.stringify({ email: USER_EMAIL }),
       })
     );
+    await backgroundWorkDone();
 
     expect(res.status).toBe(401);
   });
@@ -208,6 +214,7 @@ describe("POST /api/auth/reset-password", () => {
         body: JSON.stringify({ email: USER_EMAIL }),
       })
     );
+    await backgroundWorkDone();
 
     // Inject known OTP
     const { rawOtp, otpHash } = generateOtp();
@@ -293,6 +300,7 @@ describe("POST /api/auth/reset-password", () => {
         body: JSON.stringify({ email: USER_EMAIL }),
       })
     );
+    await backgroundWorkDone();
 
     const { rawOtp, otpHash } = generateOtp();
     await adminDb
@@ -340,6 +348,7 @@ describe("POST /api/auth/reset-password", () => {
         body: JSON.stringify({ email: USER_EMAIL }),
       })
     );
+    await backgroundWorkDone();
 
     const res = await app.fetch(
       new Request("http://localhost/api/auth/reset-password", {
@@ -364,6 +373,7 @@ describe("POST /api/auth/reset-password", () => {
         body: JSON.stringify({ email: USER_EMAIL }),
       })
     );
+    await backgroundWorkDone();
 
     const { rawOtp, otpHash } = generateOtp();
     await adminDb

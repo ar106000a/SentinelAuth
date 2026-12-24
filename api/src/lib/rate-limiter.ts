@@ -240,6 +240,24 @@ export async function limit(layers: Layer[]): Promise<LimitResult> {
   };
 }
 
+// The bucket may have expired since: then it is full again anyway.
+const GIVE_BACK_SCRIPT = `
+for i = 1, #KEYS do
+  if redis.call('EXISTS', KEYS[i]) == 1 then
+    redis.call('HINCRBYFLOAT', KEYS[i], 'tokens', 1)
+  end
+end
+`;
+
+/** Returns what limit() took, for a request that turned out not to count. */
+export async function giveBack(layers: Layer[]): Promise<void> {
+  await redis.eval(
+    GIVE_BACK_SCRIPT,
+    layers.length,
+    ...layers.map(({ key }) => key)
+  );
+}
+
 // ─── Key builders (helpers for middleware / handlers) ─────────────────────────
 
 /** Layer 3 — IP-level pre-auth bucket. */

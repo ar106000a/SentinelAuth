@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { randomUUID } from "crypto";
 import { generate, generateSecret } from "otplib";
 import { verifyTotpCode } from "../services/mfa.service.js";
 import { encryptMfaSecret } from "../utils/crypto.js";
@@ -23,8 +24,8 @@ describe("authenticator code window", () => {
   ])("code from %i steps away: accepted = %s", async (steps, accepted) => {
     const secret = generateSecret();
     const token = await generate({ secret, epoch: NOW + steps * 30 });
-    expect(await verifyTotpCode(encryptMfaSecret(secret), token)).toBe(
-      accepted
-    );
+    expect(
+      await verifyTotpCode(randomUUID(), encryptMfaSecret(secret), token)
+    ).toBe(accepted);
   });
 });

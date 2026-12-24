@@ -8,7 +8,7 @@ import {
   sessions,
   //   otpTokens,
 } from "../db/schema/index.js";
-import { eq, and } from "drizzle-orm";
+import { eq, and, sql } from "drizzle-orm";
 import { cleanupTenants, seedTenant } from "./utils/seed.js";
 import {
   generateRSAKeyPair,
@@ -48,7 +48,7 @@ beforeAll(async () => {
   );
 
   // Generate and store real keys
-  const { publicKey, privateKey } = generateRSAKeyPair();
+  const { publicKey, privateKey } = await generateRSAKeyPair();
   const { rawSecret, secretKeyHash } = generateSecretKey();
   const privateKeyEncrypted = encryptPrivateKey(privateKey);
   tenantSecret = rawSecret;
@@ -117,6 +117,14 @@ function sessionHeaders() {
   return { Cookie: sessionCookie };
 }
 
+const deleteUser = (id: string) =>
+  app.fetch(
+    new Request(`http://localhost/dashboard/users/${id}`, {
+      method: "DELETE",
+      headers: sessionHeaders(),
+    })
+  );
+
 describe("GET /dashboard/users", () => {
   it("returns paginated user list", async () => {
     const res = await app.fetch(
@@ -160,6 +168,16 @@ describe("GET /dashboard/users", () => {
 
     expect(res.status).toBe(200);
     expect(body.data.entries.length).toBeGreaterThan(0);
+  });
+
+  it("searches for % and _ themselves, not for anything", async () => {
+    const res = await app.fetch(
+      new Request("http://localhost/dashboard/users?search=ali_e%25", {
+        headers: sessionHeaders(),
+      })
+    );
+    const body = (await res.json()) as ApiSuccessResponse<UserListPage>;
+    expect(body.data.total).toBe(0);
   });
 
   it("respects pagination params", async () => {
@@ -210,12 +228,22 @@ describe("DELETE /dashboard/users/:id", () => {
       );
 
     // Seed a risk log for alice
-    await adminDb.insert(riskLogs).values({
-      tenantId,
-      userId: alice.id,
-      eventType: "login_success",
-      mfaTriggered: false,
-    });
+    const [entry] = await adminDb
+      .insert(riskLogs)
+      .values({
+        tenantId,
+        userId: alice.id,
+        eventType: "login_success",
+        mfaTriggered: true,
+        riskScore: 0.4,
+        ipAddress: "203.0.113.77",
+        userAgent: "Alice's browser",
+        fingerprint: "alices-laptop",
+        geoLat: "29.4",
+        geoLng: "71.7",
+        features: { ip_address: "203.0.113.77", fingerprint: "alices-laptop" },
+      })
+      .returning();
 
     // Delete alice
     const res = await app.fetch(
@@ -229,7 +257,6 @@ describe("DELETE /dashboard/users/:id", () => {
 
     expect(res.status).toBe(200);
     expect(body.data.userId).toBe(alice.id);
-    expect(body.data.message).toContain("GDPR");
 
     // User should be gone
     const [deleted] = await adminDb
@@ -247,6 +274,53 @@ describe("DELETE /dashboard/users/:id", () => {
 
     const aliceLogs = logs.filter((l) => l.userId === alice.id);
     expect(aliceLogs).toHaveLength(0);
+    // What happened stays; who it was, from where and with what does not.
+    expect(logs.find((l) => l.id === entry.id)).toEqual({
+      ...entry,
+      userId: null,
+      ipAddress: null,
+      userAgent: null,
+      fingerprint: null,
+      geoLat: null,
+      geoLng: null,
+      features: null,
+    });
+  });
+
+  it("deletes everything or nothing", async () => {
+    const [dave] = await adminDb
+      .insert(users)
+      .values({ tenantId, email: "dave@example.com", isVerified: true })
+      .returning({ id: users.id });
+    await adminDb.insert(sessions).values({
+      tenantId,
+      userId: dave.id,
+      tokenHash: hashToken("dave-fake-token"),
+      expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+    });
+    // The last step fails, as it would when the disk is full.
+    await adminDb.execute(sql`
+      CREATE FUNCTION refuse_deletion_log() RETURNS trigger LANGUAGE plpgsql
+      AS $$ BEGIN RAISE EXCEPTION 'disk full'; END $$`);
+    await adminDb.execute(sql`
+      CREATE TRIGGER refuse_deletion_log BEFORE INSERT ON risk_logs
+      FOR EACH ROW WHEN (NEW.event_type = 'gdpr_user_deleted')
+      EXECUTE FUNCTION refuse_deletion_log()`);
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect((await deleteUser(dave.id)).status).toBe(500);
+    } finally {
+      log.mockRestore();
+      await adminDb.execute(sql`DROP FUNCTION refuse_deletion_log CASCADE`);
+    }
+
+    const left = await adminDb
+      .select({ isRevoked: sessions.isRevoked })
+      .from(users)
+      .innerJoin(sessions, eq(sessions.userId, users.id))
+      .where(eq(users.id, dave.id));
+    expect(left).toEqual([{ isRevoked: false }]);
+    expect((await deleteUser(dave.id)).status).toBe(200);
   });
 
   it("revokes active sessions on delete", async () => {
@@ -294,6 +368,10 @@ describe("DELETE /dashboard/users/:id", () => {
     );
 
     expect(res.status).toBe(404);
+  });
+
+  it("returns 404 for something that is no user ID", async () => {
+    expect((await deleteUser("alice")).status).toBe(404);
   });
 
   it("cannot delete user belonging to another tenant", async () => {

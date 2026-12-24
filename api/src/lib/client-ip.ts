@@ -91,9 +91,7 @@ PRIVATE_ADDRESSES.addSubnet("fe80::", 10, "ipv6");
 export function visitorIp(c: Context): string | null {
   if (!c.get("isTenantServer")) return clientIp(c);
 
-  const ip = (c.req.header(CLIENT_IP_HEADER) ?? "")
-    .trim()
-    .replace(/^::ffff:(?=\d+\.)/i, ""); // IPv4 as dual-stack servers write it
+  const ip = withoutMapping((c.req.header(CLIENT_IP_HEADER) ?? "").trim());
   const version = isIP(ip);
   if (version === 0 || ip.includes("%")) return null;
   return PRIVATE_ADDRESSES.check(ip, version === 4 ? "ipv4" : "ipv6")
@@ -102,15 +100,38 @@ export function visitorIp(c: Context): string | null {
 }
 
 /**
+ * The part of an address that belongs to one home, phone or server, for
+ * counting. With IPv6 each of them gets a whole /64 network: they can use a new
+ * address for every request.
+ */
+export function subscriberOf(ip: string): string {
+  const mapped = withoutMapping(ip);
+  if (isIP(mapped) !== 6) return mapped;
+
+  // The URL parser writes every address in one way.
+  const { hostname } = new URL(`http://[${mapped.split("%")[0]}]`);
+  const [start, end] = hostname
+    .slice(1, -1)
+    .split("::")
+    .map((part) => (part === "" ? [] : part.split(":")));
+  const zeros = Array(8 - start.length - (end?.length ?? 0)).fill("0");
+  const network = [...start, ...(end ? [...zeros, ...end] : [])].slice(0, 4);
+  return `${network.join(":")}::/64`;
+}
+
+/** An IPv4 address as dual-stack servers write it, back to normal. */
+const withoutMapping = (ip: string) => ip.replace(/^::ffff:(?=\d+\.)/i, "");
+
+/**
  * Who a sign-in attempt is counted against: visitorIp(), prefixed with the
  * tenant when its server supplied it, so one tenant can't get an address
  * blocked for another. Null: nobody in particular.
  */
 export function signInSource(c: Context): string | null {
   const ip = visitorIp(c);
-  return ip !== null && c.get("isTenantServer")
-    ? `${c.get("tenantId")}:${ip}`
-    : ip;
+  if (ip === null) return null;
+  const source = subscriberOf(ip);
+  return c.get("isTenantServer") ? `${c.get("tenantId")}:${source}` : source;
 }
 
 /**
@@ -120,5 +141,22 @@ export function signInSource(c: Context): string | null {
  */
 export function dashboardSource(c: Context): string | null {
   const ip = clientIp(c);
-  return ip !== null ? `dashboard:${ip}` : null;
+  return ip !== null ? `dashboard:${subscriberOf(ip)}` : null;
+}
+
+/**
+ * Who an emailed or authenticator code is counted against. Apart from
+ * passwords: someone who tried too many of those has to be able to reset
+ * theirs, which takes a code.
+ */
+export const codesFrom =
+  (sourceOf: (c: Context) => string | null) =>
+  (c: Context): string | null => {
+    const source = sourceOf(c);
+    return source !== null ? `codes:${source}` : null;
+  };
+
+/** The browser's own name, cut: it is stored with every sign-in. */
+export function userAgent(c: Context): string | null {
+  return c.req.header("user-agent")?.slice(0, 512) ?? null;
 }

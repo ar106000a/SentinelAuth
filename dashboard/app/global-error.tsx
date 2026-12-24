@@ -10,12 +10,7 @@
  * specific failure mode, so this stays plain inline styles as a genuine
  * last resort rather than reusing the design system.
  */
-export default function GlobalError({
-  reset,
-}: {
-  error: Error & { digest?: string };
-  reset: () => void;
-}) {
+export default function GlobalError() {
   return (
     <html lang="en">
       <body
@@ -43,7 +38,9 @@ export default function GlobalError({
               The application hit an unexpected error. Try reloading the page.
             </p>
             <button
-              onClick={reset}
+              // Next's reset() only draws the same failed page again. Most errors
+              // here come from the server, so ask it for the page once more.
+              onClick={() => window.location.reload()}
               style={{
                 background: "#e7e9ea",
                 color: "#0b0d10",

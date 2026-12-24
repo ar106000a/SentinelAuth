@@ -44,10 +44,12 @@
   ],
   "license": "MIT",
   "devDependencies": {
+    "@types/node": "^22.10.5",
     "jsdom": "^29.1.1",
     "tsup": "^8.5.1",
     "typescript": "^5.4.0",
-    "vitest": "^2.1.9",
+    "vite": "^8.1.7",
+    "vitest": "^4.1.12",
     "@sentinelauth/types": "workspace:*"
   },
   "dependencies": {

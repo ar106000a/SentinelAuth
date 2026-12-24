@@ -8,6 +8,7 @@ import { CtaSection } from "@/components/marketing/CtaSection";
 
 export const metadata: Metadata = {
   title: "SentinelAuth · Authentication that scores every login",
+  alternates: { canonical: "/" },
 };
 
 export default function LandingPage() {

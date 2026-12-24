@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { buttonVariants } from "@/components/ui/Button";
+import { DASHBOARD_URL } from "@/lib/env";
 
 export function CtaSection() {
   return (
@@ -15,7 +16,7 @@ export function CtaSection() {
       </p>
       <div className="mt-8">
         <Link
-          href="/register"
+          href={`${DASHBOARD_URL}/register`}
           className={buttonVariants({ variant: "primary", size: "lg" })}
         >
           Create your tenant

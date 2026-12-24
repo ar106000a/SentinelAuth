@@ -1,6 +1,8 @@
 import { and, desc, eq, ilike, sql } from "drizzle-orm";
-import { otpTokens, riskLogs, sessions, users } from "../db/schema";
+import { riskLogs, users } from "../db/schema";
 import { adminDb } from "../db";
+import { resetLoginLimits } from "../lib/account-limits";
+import { escapeLike, isUuid } from "../utils/sql";
 import { NotFoundError } from "../utils/error";
 
 //List users
@@ -35,7 +37,7 @@ export async function listTenantUsers(
 
   const conditions = [eq(users.tenantId, tenantId)];
   if (search) {
-    conditions.push(ilike(users.email, `%${search}%`));
+    conditions.push(ilike(users.email, `%${escapeLike(search)}%`));
   }
   const where = and(...conditions);
   const entries = await adminDb
@@ -77,49 +79,54 @@ export async function gdprDeleteUser(
   tenantId: string,
   userId: string
 ): Promise<GdprDeleteResult> {
-  //verifying user belongs to this tenant
-  const [user] = await adminDb
-    .select({ userId: users.id })
-    .from(users)
-    .where(and(eq(users.tenantId, tenantId), eq(users.id, userId)))
-    .limit(1);
+  if (!isUuid(userId)) throw new NotFoundError("User");
 
-  if (!user) {
-    throw new NotFoundError("User");
-  }
+  const email = await adminDb.transaction(async (tx) => {
+    const belongsToUser = and(
+      eq(users.id, userId),
+      eq(users.tenantId, tenantId)
+    );
+    // Locked first: a sign-in that is being finished right now waits, and is
+    // then refused, so it can't leave anything behind.
+    const [user] = await tx
+      .select({ email: users.email })
+      .from(users)
+      .where(belongsToUser)
+      .limit(1)
+      .for("update");
+    if (!user) throw new NotFoundError("User");
 
-  await adminDb
-    .update(sessions)
-    .set({ isRevoked: true })
-    .where(and(eq(sessions.tenantId, tenantId), eq(sessions.userId, userId)));
+    // What happened stays in the tenant's security history. Who it was, from
+    // where and with which browser does not.
+    await tx
+      .update(riskLogs)
+      .set({
+        userId: null,
+        ipAddress: null,
+        userAgent: null,
+        fingerprint: null,
+        geoLat: null,
+        geoLng: null,
+        features: null,
+      })
+      .where(and(eq(riskLogs.userId, userId), eq(riskLogs.tenantId, tenantId)));
 
-  //Delete otp tokens(personal data)
-  await adminDb
-    .delete(otpTokens)
-    .where(and(eq(otpTokens.userId, userId), eq(otpTokens.tenantId, tenantId)));
+    // Sessions, codes, devices and linked Google accounts go with the user.
+    await tx.delete(users).where(belongsToUser);
 
-  //Nullify the user in risk logs, retain the information
-  await adminDb
-    .update(riskLogs)
-    .set({ userId: null })
-    .where(and(eq(riskLogs.userId, userId), eq(riskLogs.tenantId, tenantId)));
-
-  //deleting user record - cascades to sessions
-  await adminDb
-    .delete(users)
-    .where(and(eq(users.id, userId), eq(users.tenantId, tenantId)));
-
-  //Log the GDPR deleteion event
-
-  await adminDb.insert(riskLogs).values({
-    tenantId,
-    userId: null,
-    eventType: "gdpr_user_deleted",
-    mfaTriggered: false,
+    await tx.insert(riskLogs).values({
+      tenantId,
+      userId: null,
+      eventType: "gdpr_user_deleted",
+      mfaTriggered: false,
+    });
+    return user.email;
   });
+  // Where they signed in from.
+  await resetLoginLimits({ to: tenantId, email });
 
   return {
     userId,
-    message: "User data has been permanently deleted in compliance with GDPR.",
+    message: "The user and their personal data were permanently deleted.",
   };
 }

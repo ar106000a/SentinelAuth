@@ -1,12 +1,10 @@
 import { adminDb } from "../db";
 import { otpTokens, tenants, type Tenant } from "../db/schema";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import {
-  chargeAttempt,
-  revokeToken,
+  checkEmailedCode,
+  codeRefused,
   consumeToken,
-  timingSafeCompare,
-  MAX_ATTEMPTS,
 } from "../lib/otp-attempts";
 import {
   hashPassword,
@@ -23,16 +21,10 @@ import {
   takeSignupCode,
   waitForCode,
 } from "./signup-code.service";
-import {
-  AuthenticationError,
-  ConflictError,
-  NotFoundError,
-  ValidationError,
-} from "../utils/error";
+import { ConflictError } from "../utils/error";
 import { sendOtpEmail } from "./email.service";
 import { startTenantPlan } from "./billing.service";
 import { assertOwnBotCheck } from "./bot-check.service";
-import { sha256 } from "../utils/crypto";
 
 export interface RegisterTenantInput {
   name: string;
@@ -77,7 +69,7 @@ export async function registerTenant(
   const passwordHash = await hashPassword(password);
   const { secretKeyHash } = generateSecretKey();
 
-  const [tenant] = await adminDb
+  const [created] = await adminDb
     .insert(tenants)
     .values({
       name,
@@ -88,9 +80,12 @@ export async function registerTenant(
       isVerified: false,
       settings: { riskThreshold: 0.7, failOpen: true },
     })
+    .onConflictDoNothing({ target: tenants.adminEmail })
     .returning({ id: tenants.id });
+  // The same person clicked twice: the other request created the account.
+  if (!created) return registerTenant(input);
 
-  await issueTenantCode(tenant.id, adminEmail);
+  await issueTenantCode(created.id, adminEmail);
 
   return {
     message:
@@ -99,7 +94,7 @@ export async function registerTenant(
 }
 
 /**
- * Replaces any unused sign-up code with a new one and emails it. If sending
+ * Emails a new sign-up code, which then replaces any unused one. If sending
  * fails, the earlier code keeps working.
  */
 async function issueTenantCode(
@@ -107,6 +102,9 @@ async function issueTenantCode(
   adminEmail: string
 ): Promise<void> {
   const { rawOtp, otpHash } = generateOtp();
+  // Not inside the transaction: that would hold one of a few connections for
+  // as long as the email provider takes.
+  await sendOtpEmail(adminEmail, rawOtp, "email_verification");
   await adminDb.transaction(async (tx) => {
     await tx
       .update(otpTokens)
@@ -125,7 +123,6 @@ async function issueTenantCode(
       type: "email_verification",
       expiresAt: new Date(Date.now() + SIGNUP_CODE_MS),
     });
-    await sendOtpEmail(adminEmail, rawOtp, "email_verification");
   });
 }
 
@@ -186,15 +183,17 @@ export async function verifyTenantEmail(
     .where(eq(tenants.adminEmail, adminEmail))
     .limit(1);
 
-  if (!tenant) {
-    throw new NotFoundError("Tenant");
-  }
+  if (!tenant || tenant.isVerified) throw codeRefused();
 
-  if (tenant.isVerified) {
-    throw new ValidationError("Email already Verified");
-  }
+  const codeId = await checkEmailedCode({
+    tenantId: tenant.id,
+    userId: null,
+    type: "email_verification",
+    code: otp,
+  });
 
-  // Before the code is used up, so a refused password doesn't cost one.
+  // Only now, so that what is said about the password goes to the owner of
+  // the email. A refused password doesn't use the code up.
   let passwordHash = tenant.passwordHash;
   if (
     password !== undefined &&
@@ -203,49 +202,9 @@ export async function verifyTenantEmail(
     await assertPasswordAllowed(password, MIN_PASSWORD_LENGTH);
     passwordHash = await hashPassword(password);
   }
-  // retrieving active otp token (scoped to tenant, userId IS NULL, type = email_verification, active, newest first)
-  const [token] = await adminDb
-    .select()
-    .from(otpTokens)
-    .where(
-      and(
-        eq(otpTokens.tenantId, tenant.id),
-        isNull(otpTokens.userId),
-        eq(otpTokens.type, "email_verification"),
-        isNull(otpTokens.usedAt),
-        sql`expires_at > NOW()`
-      )
-    )
-    .orderBy(sql`created_at DESC`)
-    .limit(1);
+  if (!(await consumeToken(codeId))) throw codeRefused();
 
-  if (!token) {
-    throw new AuthenticationError("Invalid or expired verification code");
-  }
-
-  const attempts = await chargeAttempt(token.id);
-  if (attempts === null) {
-    throw new AuthenticationError("Invalid or expired verification code");
-  }
-
-  const otpHash = sha256(otp);
-  const isValid = timingSafeCompare(otpHash, token.tokenHash);
-
-  if (!isValid) {
-    if (attempts >= MAX_ATTEMPTS) {
-      await revokeToken(token.id);
-      throw new ValidationError(
-        "Submitted wrong code too many times. Request a new one."
-      );
-    }
-    throw new AuthenticationError("Invalid verification code");
-  }
-
-  const consumed = await consumeToken(token.id);
-  if (!consumed) {
-    throw new AuthenticationError("Invalid or expired verification code");
-  }
-  const { publicKey, privateKey } = generateRSAKeyPair();
+  const { publicKey, privateKey } = await generateRSAKeyPair();
   const { rawSecret, secretKeyHash } = generateSecretKey();
 
   const privateKeyEncrypted = encryptPrivateKey(privateKey);

@@ -1,8 +1,8 @@
 # Deploying SentinelAuth
 
-Host-agnostic: any Linux machine with Docker and a public IP (a VPS, an EC2 /
-Compute Engine / Azure VM, a home server). Caddy provides HTTPS with automatic
-Let's Encrypt certificates.
+Host-agnostic: any Linux machine with Docker 25 or newer and a public IP (a
+VPS, an EC2 / Compute Engine / Azure VM, a home server). Caddy provides HTTPS
+with automatic Let's Encrypt certificates.
 
 ## What runs
 
@@ -23,9 +23,10 @@ role, row-level security; all idempotent), then serves.
 1. **DNS.** Point A/AAAA records for `API_DOMAIN`, `DASHBOARD_DOMAIN` (and
    `DEMO_DOMAIN` if used) at the server. The dashboard calls the API through
    its own origin (`/_api`), so its session cookie stays on the dashboard host;
-   leave `COOKIE_DOMAIN` empty. To make the bare domain open the dashboard site,
-   point `example.com` and `www.example.com` at the server too and list them in
-   `SITE_DOMAINS`.
+   leave `COOKIE_DOMAIN` empty. To show the website (home, pricing, quickstart,
+   legal pages) on the bare domain, point `example.com` and `www.example.com` at
+   the server too and list them in `SITE_DOMAINS`, the main one first. Signing in
+   stays on `DASHBOARD_DOMAIN`.
 2. **Configure.**
 
    ```bash
@@ -84,9 +85,66 @@ role, row-level security; all idempotent), then serves.
 
 ## Operations
 
-- **Update:** `git pull`, then the same `up -d --build` command.
-- **Logs:** `docker compose -f deploy/docker-compose.prod.yml logs -f api`
-- **Backups:** `docker compose -f deploy/docker-compose.prod.yml exec postgres pg_dump -U sentinel sentinelauth > backup.sql`
+- **Update:** `git pull`, then the commands below (with `--profile demo` if you
+  run the demo). `pull` and `--pull` also fetch security fixes for Postgres,
+  Redis, Caddy, Node and Python, which `up -d --build` alone never does. The
+  site is away while `up -d` replaces the containers, usually for less than a
+  minute. The last command is for a changed `Caddyfile`, which `up -d` doesn't
+  notice.
+
+  ```bash
+  docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env pull --ignore-buildable
+  ```
+
+  ```bash
+  docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env build --pull
+  ```
+
+  ```bash
+  docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env up -d
+  ```
+
+  ```bash
+  docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env restart caddy
+  ```
+
+- **Disk space:** an update can add 4 GB. Once the new version works, remove what
+  the old one left behind:
+
+  ```bash
+  docker image prune -f && docker builder prune -f --filter until=24h
+  ```
+
+- **Logs:** `docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env logs -f api`
+- **Visits:** each time someone opens the website, it asks the API who is signed
+  in. This counts those requests per day, without signed-in customers and most
+  bots. An update clears the log, so count first:
+
+  ```bash
+  docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env logs -t --no-color --no-log-prefix api | grep -E -- "--> GET /dashboard/me .{0,6}401" | cut -c1-10 | sort | uniq -c
+  ```
+
+- **Backups:** keep them on another machine, and a copy of `deploy/.env` as well:
+  without its `MASTER_ENCRYPTION_KEY` a backup is worthless. Redis needs none, it
+  only holds counters and codes that expire within minutes.
+
+  ```bash
+  docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env exec -T postgres pg_dump -U sentinel -d sentinelauth -Fc > backup.dump
+  ```
+
+- **Restore:** on a new server, do steps 2 and 3 above with the old
+  `deploy/.env`, then put the backup in place of the empty database. The API
+  adds what a backup from an older version is missing when it starts.
+
+  ```bash
+  dc() { docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env "$@"; }
+  dc stop api
+  dc exec -T postgres dropdb -U sentinel --force sentinelauth
+  dc exec -T postgres createdb -U sentinel sentinelauth
+  dc exec -T postgres pg_restore -U sentinel -d sentinelauth -1 < backup.dump
+  dc start api
+  ```
+
 - **Retrain the model:** rebuild the `ai` image (`up -d --build ai`).
 - **Custom auth domains (cookie transport):** set `EDGE_SHARED_SECRET`
   (`openssl rand -hex 32`) and restart `api` and `caddy`. Tenants CNAME their
@@ -166,14 +224,14 @@ subscription up in Paddle and add the charge by hand if it is missing.
 Until `BETA_ENDS_AT` is set, usage is counted but nothing is limited or sold.
 
 1. Finish the Paddle setup above, or plan to upgrade tenants by hand.
-2. Check that email works, and that the Terms and Refund Policy say what you
-   want.
+2. Check that email works, and that the Terms, the Refund Policy and the Contact
+   page say what you want.
 3. Set `BETA_ENDS_AT=YYYY-MM-DD` in `deploy/.env`, at least 30 days ahead, and
    restart the API. **Within minutes every verified tenant is emailed their
    date. That can't be unsent.**
 4. On that date limits, Pro-only features and the upgrade button turn on by
    themselves. A tenant always gets 30 days from its email, even if the date is
-   sooner. The pricing page follows within a minute or two.
+   sooner. The pricing and About pages follow within a minute or two.
 
 Moving the date later emails tenants again. Emptying it puts everything back to
 the free beta. Tenants that sign up after the end start with limits on.

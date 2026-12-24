@@ -3,7 +3,7 @@ import { LogoMark } from "@/components/brand/LogoMark";
 import { buttonVariants } from "@/components/ui/Button";
 import { MobileNav } from "@/components/marketing/MobileNav";
 import { sessionCookieHeader } from "@/lib/session-cookie";
-import { API_URL } from "@/lib/env";
+import { API_URL, DASHBOARD_URL } from "@/lib/env";
 
 const NAV_LINKS = [
   { href: "/#features", label: "Features" },
@@ -55,13 +55,13 @@ export async function MarketingHeader() {
 
         <div className="hidden items-center gap-3 md:flex">
           <Link
-            href={authenticated ? "/app" : "/login"}
+            href={`${DASHBOARD_URL}${authenticated ? "/app" : "/login"}`}
             className="text-body text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]"
           >
             {authenticated ? "Dashboard" : "Sign in"}
           </Link>
           <Link
-            href="/register"
+            href={`${DASHBOARD_URL}/register`}
             className={buttonVariants({ variant: "primary", size: "sm" })}
           >
             Get started

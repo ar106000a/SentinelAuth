@@ -564,9 +564,8 @@ export async function exchangeOAuthCode(input: {
     throw new NotFoundError("Tenant");
   }
 
-  return withTenant(input.tenantId, async (client: PoolClient) => {
-    const tenantDb = drizzle(client, { schema });
-    const [user] = await tenantDb
+  const user = await withTenant(input.tenantId, async (client: PoolClient) => {
+    const [found] = await drizzle(client, { schema })
       .select()
       .from(schema.users)
       .where(
@@ -576,20 +575,19 @@ export async function exchangeOAuthCode(input: {
         )
       )
       .limit(1);
-    if (!user) throw invalid();
+    return found;
+  });
+  if (!user) throw invalid();
 
-    return completeLogin({
-      client,
-      tenantDb,
-      tenantId: input.tenantId,
-      tenant,
-      user,
-      ipAddress: input.ipAddress,
-      userAgent: input.userAgent,
-      fingerprint: input.fingerprint,
-      traceId: input.traceId,
-      authMethod: "google",
-    });
+  return completeLogin({
+    tenantId: input.tenantId,
+    tenant,
+    user,
+    ipAddress: input.ipAddress,
+    userAgent: input.userAgent,
+    fingerprint: input.fingerprint,
+    traceId: input.traceId,
+    authMethod: "google",
   });
 }
 

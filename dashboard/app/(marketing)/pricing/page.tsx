@@ -7,6 +7,7 @@ import { Card } from "@/components/ui/Card";
 import { PlanBadge } from "@/components/app/PlanBadge";
 import { cn } from "@/lib/cn";
 import { getPricingStatus, type PricingStatus } from "@/lib/beta";
+import { DASHBOARD_URL } from "@/lib/env";
 import { LEGAL } from "@/lib/legal";
 import { FOUNDING_USD_PER_MONTH, PRICING, usd } from "@/lib/pricing";
 import { SITE } from "@/lib/site";
@@ -14,6 +15,7 @@ import { SITE } from "@/lib/site";
 export const metadata: Metadata = {
   title: "Pricing · SentinelAuth",
   description: `Start free. Pro is ${usd(PRICING.PRO_USD_PER_MONTH)} a month, or run SentinelAuth on your own servers.`,
+  alternates: { canonical: "/pricing" },
 };
 
 // The copy follows the API's BETA_ENDS_AT switch.
@@ -51,7 +53,7 @@ const plansFor = (phase: Phase, foundingOpen: boolean): Plan[] => [
       "Audit log and analytics",
       "Community support on GitHub",
     ],
-    cta: { label: "Start free", href: "/register" },
+    cta: { label: "Start free", href: `${DASHBOARD_URL}/register` },
   },
   {
     name: "Pro",
@@ -85,7 +87,7 @@ const plansFor = (phase: Phase, foundingOpen: boolean): Plan[] => [
           : foundingOpen
             ? "Claim a founding place"
             : "Start free in the beta",
-      href: "/register",
+      href: `${DASHBOARD_URL}/register`,
     },
     highlighted: true,
   },

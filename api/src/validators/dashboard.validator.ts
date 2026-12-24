@@ -1,6 +1,7 @@
 import z from "zod";
+import { emailSchema, enteredPasswordSchema } from "./fields";
 
 export const loginSchema = z.object({
-  adminEmail: z.email().toLowerCase().trim(),
-  password: z.string().min(1, "Password required"),
+  adminEmail: emailSchema,
+  password: enteredPasswordSchema,
 });

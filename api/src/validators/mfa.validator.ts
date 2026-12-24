@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { enteredPasswordSchema, fingerprintSchema } from "./fields";
 
 export const mfaCodeSchema = z.object({
   code: z
@@ -10,7 +11,7 @@ export const mfaCodeSchema = z.object({
 export const mfaDisableSchema = z.object({
   // Checked by the service when the account has a password (accounts
   // created through Google have none).
-  password: z.string().optional(),
+  password: enteredPasswordSchema.optional(),
   code: z
     .string()
     .length(6, "Code must be exactly 6 digits")
@@ -22,7 +23,7 @@ export const mfaVerifySchema = z.object({
     .string()
     .length(6, "Code must be exactly 6 digits")
     .regex(/^\d+$/, "Code must be numeric"),
-  fingerprint: z.string().nullable().optional(),
+  fingerprint: fingerprintSchema,
 });
 
 export type MfaVerifyInput = z.infer<typeof mfaVerifySchema>;

@@ -28,7 +28,11 @@ vi.mock("@sentinelauth/sdk", () => {
       return { message: "ok" };
     }),
   };
-  return { SentinelAuth: vi.fn().mockImplementation(() => mockInstance) };
+  return {
+    SentinelAuth: vi.fn(function () {
+      return mockInstance;
+    }),
+  };
 });
 
 vi.mock("@sentinelauth/sdk/components", () => {

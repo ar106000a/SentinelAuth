@@ -7,6 +7,7 @@ export const metadata: Metadata = {
   title: "Privacy Policy · SentinelAuth",
   description:
     "What SentinelAuth collects, why, where it is stored, how long it is kept and your rights.",
+  alternates: { canonical: "/privacy" },
 };
 
 const mail = (
@@ -108,7 +109,9 @@ const sections: LegalSection[] = [
             <strong>Sign-in records:</strong> time, IP address, the
             browser&apos;s user-agent string, an approximate location
             (city-level coordinates looked up from the IP address in a database
-            on our own server, not sent to any outside service), a device
+            on our own server, not sent to any outside service; it includes
+            GeoLite data created by MaxMind, available from{" "}
+            <a href="https://www.maxmind.com">maxmind.com</a>), a device
             identifier, the risk score and the signals behind it, and the
             outcome (success, failure, extra check required, password reset and
             so on).
@@ -294,8 +297,8 @@ const sections: LegalSection[] = [
               </td>
             </tr>
             <tr>
-              <td>Google (Gmail)</td>
-              <td>Our support inbox</td>
+              <td>Google (Gmail) and Namecheap</td>
+              <td>Our support inbox, and passing mail on to it</td>
               <td>Your address and what you write to us</td>
             </tr>
             <tr>
@@ -343,6 +346,10 @@ const sections: LegalSection[] = [
               <td>Deleted after {LEGAL.SECURITY_LOG_RETENTION} unused</td>
             </tr>
             <tr>
+              <td>IP addresses you last signed in from</td>
+              <td>Deleted after 90 days unused</td>
+            </tr>
+            <tr>
               <td>Which users were active this month (for plan limits)</td>
               <td>Deleted when the month ends; only the total is kept</td>
             </tr>
@@ -365,10 +372,11 @@ const sections: LegalSection[] = [
           </tbody>
         </table>
         <p>
-          When a tenant deletes an end user, the account, its sessions, devices
-          and codes are deleted straight away. The user&apos;s sign-in records
-          are unlinked from the account, so the tenant&apos;s security history
-          stays complete, and are deleted when they reach{" "}
+          When a tenant deletes an end user, the account, its sessions, devices,
+          last sign-in addresses and codes are deleted straight away. The
+          user&apos;s sign-in records lose the link to the account, the IP
+          address, the browser and the location. What is left only shows the
+          tenant that a sign-in happened, and is deleted when it reaches{" "}
           {LEGAL.SECURITY_LOG_RETENTION}. Deleted data disappears from backups
           as they expire.
         </p>

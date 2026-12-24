@@ -4,7 +4,7 @@ import { useState, useEffect } from "react";
 import { Menu, X } from "lucide-react";
 import Link from "next/link";
 import { buttonVariants } from "@/components/ui/Button";
-import { API_URL } from "@/lib/env";
+import { API_URL, DASHBOARD_URL } from "@/lib/env";
 
 const NAV_LINKS = [
   { href: "/#features", label: "Features" },
@@ -30,11 +30,17 @@ export function MobileNav() {
 
   useEffect(() => {
     let mounted = true;
+    const onDashboard =
+      !DASHBOARD_URL || window.location.origin === DASHBOARD_URL;
     (async () => {
       try {
         const res = await fetch(`${API_URL}/dashboard/me`, {
           credentials: "include",
           cache: "no-store",
+          // The website's own address isn't told who is signed in: "Sign in"
+          // leads them on to the dashboard. It still asks, because visits are
+          // counted by this request ("Visits" in deploy/README.md).
+          mode: onDashboard ? "cors" : "no-cors",
         });
         const body = await res.json();
         if (mounted && body?.success) setAuthenticated(true);
@@ -75,7 +81,7 @@ export function MobileNav() {
           </nav>
           <div className="mt-3 flex flex-col gap-2 border-t border-[var(--color-border)] pt-3">
             <Link
-              href={authenticated ? "/app" : "/login"}
+              href={`${DASHBOARD_URL}${authenticated ? "/app" : "/login"}`}
               onClick={() => setOpen(false)}
               className={
                 buttonVariants({ variant: "outline", size: "md" }) + " w-full"
@@ -84,7 +90,7 @@ export function MobileNav() {
               {authenticated ? "Dashboard" : "Sign in"}
             </Link>
             <Link
-              href="/register"
+              href={`${DASHBOARD_URL}/register`}
               onClick={() => setOpen(false)}
               className={
                 buttonVariants({ variant: "primary", size: "md" }) + " w-full"

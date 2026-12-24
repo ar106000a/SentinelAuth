@@ -1,18 +1,20 @@
 import "./config/env"; // must be first — validates all env vars
+import type { Server } from "node:http";
 import { Hono } from "hono";
 import { serve } from "@hono/node-server";
 import { cors } from "hono/cors";
 import { logger } from "hono/logger";
 import { Context } from "hono";
-import { errorHandler } from "./middleware/error-handler";
+import { answerError } from "./middleware/error-handler";
 import { errorResponse, successResponse } from "./utils/response";
-import { AppError } from "./utils/error";
 import {
   apiPreAuthRateLimit,
   apiTenantRateLimit,
   preAuthRateLimit,
 } from "./middleware/rate-limit";
 import { requestId } from "./middleware/request-id";
+import { requestSizeLimit } from "./middleware/request-size";
+import { dashboardOriginGuard } from "./middleware/dashboard-origin";
 import {
   DEFAULT_RATE_LIMIT,
   AUTH_RATE_LIMIT,
@@ -35,7 +37,10 @@ import {
 } from "./middleware/tenant-origin";
 import authRoutes from "./routes/auth";
 import oauthRoutes from "./routes/oauth";
+import { adminPool, pool } from "./db";
 import { assertRlsEnabled } from "./db/assert-rls";
+import { redis } from "./lib/redis";
+import { finishWork } from "./lib/shutdown";
 import { startCleanupJob } from "./services/refresh-cleanup.service";
 import { startRetentionJob } from "./services/data-retention.service";
 import { startDomainRecheckJob } from "./services/domain-recheck.service";
@@ -46,19 +51,17 @@ import { setFlowTraceLogging } from "@sentinelauth/types";
 const app = new Hono();
 setFlowTraceLogging(process.env.SENTINEL_FLOW_TRACE === "1");
 
-// Global error handler for all thrown errors
-app.onError((err, c) => {
-  if (err instanceof AppError) {
-    return errorResponse(c, err.message, err.statusCode, err.code);
-  }
-  console.error("unhandled error:", err);
-  return errorResponse(c, "Internal server error", 500, "INTERNAL_ERROR");
-}); //We are using errorHandler Middleware but that doesnt make this onError() redundant, because it can catch errors occuring inside the errorHandler's errorResponse class or any error before the code reaches that middleware.
+// Every error thrown in a middleware or route ends up here.
+app.onError(answerError);
 
-// 2. Observability
-app.use("*", logger());
-// app.use('*',logger());
-// 3. CORS
+// Without what comes after the "?": Google's sign-in codes, searched emails.
+app.use(
+  "*",
+  // eslint-disable-next-line no-console -- the request log
+  logger((line) => console.log(line.replace(/\?\S*/, "")))
+);
+app.use("*", requestSizeLimit);
+
 const dashboardCors = cors({
   origin: env.DASHBOARD_ORIGINS,
   allowMethods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
@@ -110,9 +113,6 @@ app.use("*", async (c, next) => {
   return next();
 });
 
-// 1. Error handler middleware — catches errors from middleware chain
-app.use("*", errorHandler);
-
 app.use("*", requestId);
 
 // ─── Layer 3: IP rate-limiting (pre-auth) ─────────────────────────────────────
@@ -143,6 +143,8 @@ app.use("/tenants/*", preAuthRateLimit(DEFAULT_RATE_LIMIT));
 app.use("/dashboard/*", preAuthRateLimit(DEFAULT_RATE_LIMIT));
 app.use("/health/*", preAuthRateLimit(MAINT_RATE_LIMIT));
 app.use("/oauth/*", preAuthRateLimit(AUTH_RATE_LIMIT));
+
+app.use("/dashboard/*", dashboardOriginGuard);
 
 // ─── Tenant authentication ────────────────────────────────────────────────────
 // tenantContext verifies the Bearer API key and populates c.get("tenantId").
@@ -176,15 +178,6 @@ app.get("/pricing/status", async (c) =>
   })
 );
 
-//Test Protected Route. ll be replaced later by real routes in upcoming days
-app.get("/ping", (c) => {
-  return successResponse(c, {
-    message: "Authenticated Successfully",
-    tenantId: c.get("tenantId"),
-    tenantName: c.get("tenantName"),
-  });
-});
-
 // Catch-all 404
 app.notFound((c) => {
   return errorResponse(c, "Route not found", 404, "NOT_FOUND");
@@ -198,10 +191,19 @@ if (process.env.NODE_ENV !== "test") {
       startRetentionJob();
       startDomainRecheckJob();
       startBillingNoticesJob();
-      serve({
+      const server = serve({
         fetch: app.fetch,
         port: env.PORT,
-      });
+      }) as Server;
+      const stop = async () => {
+        // docker-compose.prod.yml allows 10 seconds.
+        setTimeout(() => process.exit(1), 8000);
+        await finishWork(server);
+        await Promise.all([pool.end(), adminPool.end(), redis.quit()]);
+        process.exit(0);
+      };
+      process.once("SIGTERM", () => void stop());
+      process.once("SIGINT", () => void stop());
       console.log(`SentinelAuth API running on http://localhost:${env.PORT}`);
     } catch (error) {
       console.error("FATAL: startup security validation failed", error);

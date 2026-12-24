@@ -9,18 +9,10 @@ import { Input } from "@/components/ui/Input";
 import { VerifyEmailFlow } from "@/components/auth/VerifyEmailFlow";
 import { dashboardLogin, fetchDomainState, ApiError } from "@/lib/api";
 
-// Copy tailored per error code rather than always showing the raw API
-// message — the API's message is written for API consumers, not
-// necessarily the friendliest thing to put in front of a human at a login
-// form. Falls back to the raw message for anything not called out here.
 function errorMessage(err: unknown): string {
-  if (err instanceof ApiError) {
-    if (err.code === "RATE_LIMITED") {
-      return "Too many wrong passwords. Wait 30 minutes, then try again.";
-    }
-    return err.message;
-  }
-  return "Something went wrong. Check your connection and try again.";
+  return err instanceof ApiError
+    ? err.message
+    : "Something went wrong. Check your connection and try again.";
 }
 
 export function LoginForm() {

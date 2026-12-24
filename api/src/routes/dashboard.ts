@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { AuthenticationError, ValidationError } from "../utils/error";
+import { ValidationError } from "../utils/error";
 import { loginTenant, logoutTenant } from "../services/tenant-auth.service";
 import { deleteCookie, setCookie } from "hono/cookie";
 import type { Context } from "hono";
@@ -22,6 +22,7 @@ import {
 } from "../services/google-signin.service";
 import {
   getTenantKeys,
+  revokePreviousSecretKey,
   rollPublishableKey,
   rollSecretKey,
   rotateSigningKey,
@@ -65,10 +66,8 @@ import {
 import { botCheckUpdateSchema } from "../validators/bot-check.validator";
 import { loginSchema } from "../validators/dashboard.validator";
 import { clientIp, dashboardSource } from "../lib/client-ip";
-import {
-  recordFailedAttempt,
-  recordSuccessfulLogin,
-} from "../lib/credential-stuffing";
+import { limitWrongPasswords } from "../lib/account-limits";
+import { countAttempt } from "../lib/credential-stuffing";
 import { dashboardLoginGuard } from "../middleware/credential-stuffing";
 import { tenantRateLimit } from "../middleware/rate-limit";
 import { DOMAIN_VERIFY_RATE_LIMIT } from "../lib/rate-limiter";
@@ -120,14 +119,12 @@ dashboard.post("/login", dashboardLoginGuard, async (c) => {
     );
   }
   const source = dashboardSource(c);
-  const { adminEmail } = parsed.data;
-  const result = await loginTenant(parsed.data).catch(async (error) => {
-    if (error instanceof AuthenticationError && source !== null) {
-      await recordFailedAttempt(source, adminEmail);
-    }
-    throw error;
-  });
-  if (source !== null) await recordSuccessfulLogin(source, adminEmail);
+  const email = parsed.data.adminEmail;
+  const result = await countAttempt(source, email, () =>
+    limitWrongPasswords({ to: "dashboard", email }, source, () =>
+      loginTenant(parsed.data)
+    )
+  );
 
   clearParentDomainCookie(c);
   setCookie(c, "dashboard_session", result.rawToken, {
@@ -339,6 +336,12 @@ dashboard.post("/keys/secret/roll", dashboardAuth, async (c) => {
     clientIp(c) ?? undefined
   );
   return successResponse(c, result, 200);
+});
+
+// For a key that leaked: without this it works for the rest of the 24 hours.
+dashboard.post("/keys/secret/revoke-previous", dashboardAuth, async (c) => {
+  await revokePreviousSecretKey(c.get("tenantId"), clientIp(c) ?? undefined);
+  return successResponse(c, { message: "The old secret key is off" }, 200);
 });
 
 dashboard.post("/keys/publishable/roll", dashboardAuth, async (c) => {
