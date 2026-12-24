@@ -1,10 +1,10 @@
-import { and, desc, eq, ilike, sql } from "drizzle-orm";
+import { and, desc, eq, ilike, inArray, sql } from "drizzle-orm";
 import { riskLogs, users } from "../db/schema";
 import { adminDb } from "../db";
 import { resetLoginLimits } from "../lib/account-limits";
 import { escapeLike, isUuid } from "../utils/sql";
 import { NotFoundError } from "../utils/error";
-import { findAccount, type Visitor } from "./account";
+import { findAccount, type Db, type Visitor } from "./account";
 import {
   proveOwner,
   requireAccount,
@@ -80,6 +80,25 @@ export async function listTenantUsers(
   };
 }
 
+/**
+ * For users who are being deleted. What happened stays in the tenant's security
+ * history. Who it was, from where and with which browser does not.
+ */
+export async function forgetInLogs(db: Db, userIds: string[]): Promise<void> {
+  await db
+    .update(riskLogs)
+    .set({
+      userId: null,
+      ipAddress: null,
+      userAgent: null,
+      fingerprint: null,
+      geoLat: null,
+      geoLng: null,
+      features: null,
+    })
+    .where(inArray(riskLogs.userId, userIds));
+}
+
 //Deleting user
 export interface GdprDeleteResult {
   userId: string;
@@ -106,20 +125,7 @@ export async function gdprDeleteUser(
       .for("update");
     if (!user) throw new NotFoundError("User");
 
-    // What happened stays in the tenant's security history. Who it was, from
-    // where and with which browser does not.
-    await tx
-      .update(riskLogs)
-      .set({
-        userId: null,
-        ipAddress: null,
-        userAgent: null,
-        fingerprint: null,
-        geoLat: null,
-        geoLng: null,
-        features: null,
-      })
-      .where(and(eq(riskLogs.userId, userId), eq(riskLogs.tenantId, tenantId)));
+    await forgetInLogs(tx, [userId]);
 
     // Sessions, codes, devices and linked Google accounts go with the user.
     await tx.delete(users).where(belongsToUser);

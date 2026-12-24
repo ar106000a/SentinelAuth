@@ -1,4 +1,5 @@
 import { MarketingHeader } from "@/components/marketing/MarketingHeader";
+import { CountVisit } from "@/components/marketing/CountVisit";
 import { MarketingFooter } from "@/components/marketing/MarketingFooter";
 
 export default function MarketingLayout({
@@ -14,6 +15,7 @@ export default function MarketingLayout({
       >
         Skip to main content
       </a>
+      <CountVisit />
       <MarketingHeader />
       <main id="main-content" className="flex-1">
         {children}

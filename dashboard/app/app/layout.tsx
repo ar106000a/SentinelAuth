@@ -19,10 +19,14 @@ export default async function DashboardShellLayout({
         Skip to main content
       </a>
       <div className="flex min-h-screen bg-[var(--color-base)]">
-        <Sidebar plan={session.plan} />
+        <Sidebar plan={session.plan} isOwner={session.isOwner} />
         {/* min-w-0 lets wide tables scroll inside the page, not stretch it. */}
         <div className="flex min-w-0 flex-1 flex-col">
-          <Topbar tenantName={session.tenantName} plan={session.plan} />
+          <Topbar
+            tenantName={session.tenantName}
+            plan={session.plan}
+            isOwner={session.isOwner}
+          />
           <main
             id="main-content"
             className="w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8"

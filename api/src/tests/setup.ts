@@ -19,7 +19,9 @@ vi.mock("../services/risk.service.js", async (importOriginal) => {
   return { ...actual, getRiskScore: vi.fn().mockResolvedValue(0.5) };
 });
 
-// A developer's own .env must not turn on the bot check for sign-ups in tests.
+// A developer's own .env must not turn on the bot check for sign-ups in tests,
+// or make someone the owner.
+env.OWNER_EMAIL = undefined;
 env.TURNSTILE_SITE_KEY = undefined;
 env.TURNSTILE_SECRET_KEY = undefined;
 

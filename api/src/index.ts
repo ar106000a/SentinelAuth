@@ -29,6 +29,7 @@ import tenantRoutes from "./routes/tenants";
 import dashboardRoutes from "./routes/dashboard";
 import internalRoutes from "./routes/internal";
 import webhookRoutes from "./routes/webhooks";
+import visitRoutes from "./routes/visits";
 import { tenantContext } from "./middleware/tenant-context";
 import { transportContext } from "./middleware/transport-context";
 import {
@@ -170,6 +171,8 @@ app.route("/webhooks", webhookRoutes);
 // Public: when the free beta ends, so the pricing page follows the switch,
 // and what the /pay page needs to open a Paddle checkout.
 app.use("/pricing/*", preAuthRateLimit(DEFAULT_RATE_LIMIT));
+app.use("/visits", preAuthRateLimit(DEFAULT_RATE_LIMIT));
+app.route("/visits", visitRoutes);
 app.get("/pricing/status", async (c) =>
   successResponse(c, {
     betaEndsAt: env.BETA_ENDS_AT?.toISOString() ?? null,

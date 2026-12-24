@@ -9,3 +9,4 @@ export * from "./refresh-token-history";
 export * from "./user-identities";
 export * from "./usage";
 export * from "./two-factor";
+export * from "./site-visits";

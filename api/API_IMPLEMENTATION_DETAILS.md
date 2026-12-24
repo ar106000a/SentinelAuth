@@ -865,6 +865,21 @@ https:// {
 
 ---
 
+### Owner Routes (`/dashboard/owner`)
+
+For the dashboard login named in `OWNER_EMAIL` only. Everyone else gets `404 NOT_FOUND`; the owner without two-factor gets `403 OWNER_NEEDS_TWO_FACTOR`. Every POST takes `{ "code": "123456" }`, a fresh code from the owner's authenticator app.
+
+- `GET /overview`: number of customers and users, and website visits of the last 30 days.
+- `GET /accounts?search=&status=active|unverified|suspended|closed&page=&limit=`: customers' accounts.
+- `POST /accounts/:id/suspend`, `/resume`, `/close`, `/reopen`: answers `{ deletesAt }`. `409` when it makes no sense, for the owner's own account, and (`PLAN_STILL_PAID`) when closing an account that still pays through Paddle.
+- `POST /accounts/:id/export`: the account's users, without passwords, secrets or addresses.
+
+While an account is suspended or closed, `/api/*` answers `403 APP_SUSPENDED`, and a dashboard login with the right password `403 ACCOUNT_SUSPENDED` or `ACCOUNT_CLOSED`.
+
+### Website Visits (`POST /visits`)
+
+Body `{ "page": "/pricing" }`, sent by our own website without cookies. Always answers 200; unknown pages and bots aren't counted.
+
 ### End-User Authentication Routes (`/api/auth`)
 
 _All routes under `/api/auth` require `tenantContext` middleware (Bearer Secret Key)._

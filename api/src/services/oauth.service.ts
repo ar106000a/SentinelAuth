@@ -17,6 +17,7 @@ import { and, eq, gt, or } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import type { PoolClient } from "pg";
 import { adminDb } from "../db";
+import { assertAppIsOn } from "./account-status";
 import { withTenant } from "../db/with-tenant";
 import * as schema from "../db/schema/index";
 import { tenants } from "../db/schema";
@@ -183,6 +184,8 @@ export async function startGoogleSignIn(input: {
       googleEnabled: tenants.googleEnabled,
       googleClientId: tenants.googleClientId,
       googleClientSecretEncrypted: tenants.googleClientSecretEncrypted,
+      suspendedAt: tenants.suspendedAt,
+      closedAt: tenants.closedAt,
     })
     .from(tenants)
     .where(
@@ -198,6 +201,7 @@ export async function startGoogleSignIn(input: {
   if (!tenant || !tenant.isVerified) {
     throw new AuthenticationError("Invalid API key");
   }
+  assertAppIsOn(tenant);
 
   // Only once the return URL is known good may we send the browser there.
   const allowedOrigins =

@@ -12,6 +12,7 @@ import { dashboardLogout, type PlanSummary } from "@/lib/api";
 interface TopbarProps {
   tenantName: string;
   plan: PlanSummary;
+  isOwner: boolean;
 }
 
 /** During the beta every app has everything, whatever its plan. */
@@ -24,7 +25,7 @@ const planLabel = (plan: PlanSummary) =>
         ? "Free"
         : "Free beta";
 
-export function Topbar({ tenantName, plan }: TopbarProps) {
+export function Topbar({ tenantName, plan, isOwner }: TopbarProps) {
   const { isPending, navigate } = useNavigation();
   const [loggingOut, setLoggingOut] = useState(false);
 
@@ -50,7 +51,7 @@ export function Topbar({ tenantName, plan }: TopbarProps) {
       />
       <div className="flex h-14 items-center justify-between gap-3 border-b border-[var(--color-border)] px-3 sm:px-5 lg:px-6">
         <div className="flex min-w-0 items-center gap-2">
-          <MobileNav plan={plan} />
+          <MobileNav plan={plan} isOwner={isOwner} />
           <span
             className="text-body truncate text-[var(--color-text-secondary)]"
             title={tenantName}

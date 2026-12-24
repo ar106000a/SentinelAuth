@@ -20,6 +20,8 @@ import {
   securityLinkSchema,
 } from "../validators/mfa.validator";
 import { noStore, readBody, twoFactorSettings } from "./two-factor";
+import ownerRoutes from "./owner";
+import { findOwner } from "../services/owner.service";
 import { deleteCookie, setCookie } from "hono/cookie";
 import type { Context } from "hono";
 import { getCookieValues, parentCookieDomain } from "../lib/cookies";
@@ -234,6 +236,8 @@ dashboard.route(
   twoFactorSettings(dashboardAuth, (c) => dashboardAccount(c.get("tenantId")))
 );
 
+dashboard.route("/owner", ownerRoutes);
+
 // The button behind a link in our emails ("This wasn't me"). The link is the
 // proof: whoever opens it needn't be signed in, or have a dashboard at all.
 dashboard.post("/security-link", async (c) => {
@@ -266,6 +270,7 @@ dashboard.get("/me", dashboardAuth, async (c) => {
       tenantName: c.get("tenantName"),
       settings: c.get("tenantSettings"),
       plan: await getPlanSummary(c.get("tenantId")),
+      isOwner: (await findOwner(c.get("tenantId"))) !== null,
     },
     200
   );

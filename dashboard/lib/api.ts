@@ -22,6 +22,7 @@ export type ApiErrorCode =
   | "BOT_CHECK_FAILED"
   | "ACCOUNT_FROZEN"
   | "MFA_CODE_USED"
+  | "OWNER_NEEDS_TWO_FACTOR"
   | "PAYMENT_PROVIDER_ERROR";
 
 export class ApiError extends Error {
@@ -111,6 +112,8 @@ export interface DashboardMe {
   tenantName: string;
   settings: { riskThreshold: number; failOpen: boolean };
   plan: PlanSummary;
+  /** Runs this SentinelAuth server: the menu shows the owner page. */
+  isOwner: boolean;
 }
 
 export function renameApp(name: string) {
@@ -784,3 +787,87 @@ export function updateBotCheck(update: BotCheckUpdate) {
     body: JSON.stringify(update),
   });
 }
+
+// ─── Owner page ───────────────────────────────────────────────────────────────
+
+export interface OwnerOverview {
+  customers: number;
+  newCustomers: number;
+  users: number;
+  visits: {
+    /** The last 30 days, oldest first. Days are UTC. */
+    days: { day: string; views: number; visitors: number }[];
+    pages: { page: string; views: number }[];
+  };
+}
+
+export type AccountState = "active" | "unverified" | "suspended" | "closed";
+
+export interface CustomerAccount {
+  id: string;
+  name: string;
+  adminEmail: string;
+  isVerified: boolean;
+  mfaEnabled: boolean;
+  plan: PlanSummary["id"];
+  paysWithPaddle: boolean;
+  userCount: number;
+  lastSignInAt: string | null;
+  createdAt: string;
+  suspendedAt: string | null;
+  closedAt: string | null;
+  deletesAt: string | null;
+  isOwner: boolean;
+}
+
+export interface PaginatedAccounts {
+  entries: CustomerAccount[];
+  page: number;
+  limit: number;
+  total: number;
+  totalPages: number;
+}
+
+export type AccountChange = "suspend" | "resume" | "close" | "reopen";
+
+export const fetchOwnerOverview = () =>
+  apiFetch<OwnerOverview>(
+    "/dashboard/owner/overview",
+    {},
+    { redirectOnAuthError: true }
+  );
+
+export function fetchAccounts(params: {
+  search: string;
+  status: AccountState | "";
+  page: number;
+}) {
+  const query = new URLSearchParams({ page: String(params.page) });
+  if (params.search) query.set("search", params.search);
+  if (params.status) query.set("status", params.status);
+  return apiFetch<PaginatedAccounts>(
+    `/dashboard/owner/accounts?${query}`,
+    {},
+    { redirectOnAuthError: true }
+  );
+}
+
+// A wrong code answers like an expired session, so no redirect here.
+const ownerPost = <T>(id: string, action: string, code: string) =>
+  apiFetch<T>(`/dashboard/owner/accounts/${id}/${action}`, {
+    method: "POST",
+    body: JSON.stringify({ code }),
+  });
+
+export const changeAccount = (
+  id: string,
+  change: AccountChange,
+  code: string
+) => ownerPost<{ deletesAt: string | null }>(id, change, code);
+
+export const exportAccountUsers = (id: string, code: string) =>
+  ownerPost<{ app: string; exportedAt: string; users: unknown[] }>(
+    id,
+    "export",
+    code
+  );

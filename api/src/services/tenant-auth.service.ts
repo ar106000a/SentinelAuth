@@ -28,6 +28,7 @@ import {
   type Db,
   type Visitor,
 } from "./account";
+import { assertDashboardIsOpen } from "./account-status";
 import { sendOtpEmail } from "./email.service";
 import {
   checkSecondStep,
@@ -72,6 +73,15 @@ export const dashboardAccount = (tenantId: string): Account => ({
   tenantId,
   userId: null,
 });
+
+/** Call with the account locked, so that suspending it has to wait. */
+async function assertMayEnter(db: Db, tenantId: string): Promise<void> {
+  const [status] = await db
+    .select({ suspendedAt: tenants.suspendedAt, closedAt: tenants.closedAt })
+    .from(tenants)
+    .where(eq(tenants.id, tenantId));
+  assertDashboardIsOpen(status);
+}
 
 async function startSession(db: Db, tenantId: string): Promise<string> {
   const rawToken = randomBytes(32).toString("hex");
@@ -127,6 +137,7 @@ export async function loginTenant(
     if (current?.passwordHash !== tenant.passwordHash) {
       throw new AuthenticationError("Invalid email or password.");
     }
+    await assertMayEnter(tx, tenant.id);
     if (current.frozenAt) throw accountFrozen(account);
     if (current.mfaEnabled) {
       const sessionChallenge = randomBytes(32).toString("hex");
@@ -196,6 +207,7 @@ async function completeLogin(
   return adminDb.transaction(async (tx) => {
     const state = await findAccount(tx, account, true);
     if (!state) throw invalidChallenge();
+    await assertMayEnter(tx, tenantId);
     if (state.frozenAt) throw accountFrozen(account);
     await useUp(tx, state);
 
@@ -335,13 +347,16 @@ export async function validateDashboardSession(
       name: tenants.name,
       settings: tenants.settings,
       isVerified: tenants.isVerified,
+      suspendedAt: tenants.suspendedAt,
+      closedAt: tenants.closedAt,
     })
     .from(tenants)
     .where(eq(tenants.id, session.tenantId))
     .limit(1);
   // console.log("Tenant from DB:", JSON.stringify(tenant)); // add this for debugging
 
-  if (!tenant) {
+  // Suspending or closing deletes the sessions; this is for one that slipped by.
+  if (!tenant || tenant.suspendedAt || tenant.closedAt) {
     throw new AuthenticationError("Tenant not found");
   }
 

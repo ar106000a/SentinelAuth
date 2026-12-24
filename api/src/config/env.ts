@@ -145,6 +145,15 @@ const envSchema = z.object({
       }
       return date;
     }),
+  // The admin email of your own dashboard account. That login, and no other,
+  // gets the owner page, once it has two-factor on. Empty: nobody does.
+  OWNER_EMAIL: optionalText(
+    z
+      .string()
+      .trim()
+      .toLowerCase()
+      .pipe(z.email("OWNER_EMAIL must be a valid email"))
+  ),
   // Where tenants open the dashboard; used in links in emails to them.
   DASHBOARD_URL: z
     .url()
@@ -366,6 +375,7 @@ export const env = data as {
   REFRESH_GRACE_SECONDS: number;
   RISK_LOG_RETENTION_DAYS: number;
   BETA_ENDS_AT?: Date;
+  OWNER_EMAIL?: string;
   DASHBOARD_URL: string;
   PADDLE_API_KEY?: string;
   PADDLE_WEBHOOK_SECRET?: string;

@@ -134,6 +134,13 @@
       "when": 1798135304381,
       "tag": "0018_two_factor_recovery",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1798143053118,
+      "tag": "0019_owner_page",
+      "breakpoints": true
     }
   ]
 }

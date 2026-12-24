@@ -138,10 +138,14 @@ const sections: LegalSection[] = [
 
         <h3>Website visitors</h3>
         <p>
-          We don&apos;t use analytics, advertising or social-media trackers.
-          Fonts are served from our own server. Like any web server, ours
-          records requests (IP address, page, time, browser) in technical logs
-          used for security and troubleshooting.
+          We don&apos;t use advertising or social-media trackers, or any outside
+          analytics service. We count how often each page of our website is
+          opened and by about how many people, without cookies: our server turns
+          your IP address and browser into a count that can&apos;t be turned
+          back into them. What we keep is totals per page and day. Fonts are
+          served from our own server. Like any web server, ours records requests
+          (IP address, page, time, browser) in technical logs used for security
+          and troubleshooting.
         </p>
       </>
     ),
@@ -337,6 +341,21 @@ const sections: LegalSection[] = [
             <tr>
               <td>Tenant accounts and end-user accounts</td>
               <td>Until deleted</td>
+            </tr>
+            <tr>
+              <td>Accounts whose email was never confirmed</td>
+              <td>{LEGAL.ACCOUNT_DELETION_DAYS} days</td>
+            </tr>
+            <tr>
+              <td>Closed tenant accounts, with their end users</td>
+              <td>Deleted {LEGAL.ACCOUNT_DELETION_DAYS} days after closing</td>
+            </tr>
+            <tr>
+              <td>Website visits</td>
+              <td>
+                The count that tells visitors apart: 2 days. Totals without
+                personal data: no limit
+              </td>
             </tr>
             <tr>
               <td>Sign-in records (the security log)</td>
