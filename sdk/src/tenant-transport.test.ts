@@ -930,7 +930,7 @@ describe("Phase 5 — SDK transport state, reconcile, forward & reverse migratio
     const signedOut = vi.fn();
     sdk.addEventListener("signed-out", signedOut);
 
-    await expect(sdk.logout()).rejects.toThrow("Network unavailable");
+    await expect(sdk.logout()).rejects.toThrow("Couldn't reach");
 
     const logoutCall = fetchMock.mock.calls.find(
       (call) => call[0] === `${HOST_URL}/api/auth/logout`

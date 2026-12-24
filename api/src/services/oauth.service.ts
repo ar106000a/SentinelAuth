@@ -38,6 +38,7 @@ import {
 import { completeLogin, type LoginOutput } from "./auth.service";
 import { getAppSiteKey } from "./bot-check.service";
 import { sendGoogleLinkedEmail } from "./email.service";
+import { jwksUrl } from "./key-rotation.service";
 import {
   assertSignupsOpen,
   sendCounted,
@@ -592,9 +593,11 @@ export async function exchangeOAuthCode(input: {
 }
 
 /** Whether "Continue with Google" should be offered for this tenant. */
-export async function getSignInProviders(
-  tenantId: string
-): Promise<{ google: boolean; turnstileSiteKey: string | null }> {
+export async function getSignInProviders(tenantId: string): Promise<{
+  google: boolean;
+  turnstileSiteKey: string | null;
+  jwksUrl: string;
+}> {
   const [tenant] = await adminDb
     .select({
       googleEnabled: tenants.googleEnabled,
@@ -607,5 +610,7 @@ export async function getSignInProviders(
   return {
     google: tenant ? isGoogleAvailable(tenant) : false,
     turnstileSiteKey: await getAppSiteKey(tenantId),
+    // For the set-up command: it only knows the publishable key.
+    jwksUrl: jwksUrl(tenantId),
   };
 }

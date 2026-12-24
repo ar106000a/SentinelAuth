@@ -1172,7 +1172,7 @@ SentinelAuth provides two refresh-token transport mechanisms:
 - Non-browser clients without an `Origin` header are permitted.
 - Browser requests validate `Origin` against `tenantSettings.allowedOrigins`.
 - Allowed origins receive uncredentialed CORS headers (`Access-Control-Allow-Origin: <origin>`, `Access-Control-Allow-Credentials` omitted).
-- Disallowed origins receive `403 Forbidden` before route handlers execute.
+- Disallowed origins receive `403 Forbidden` before route handlers execute. `tenantContext` first calls `letPageReadAnswer()`, so the page can read this and a wrong-key error (no credentials) and show the reason.
 - OPTIONS preflight on `/api/*` is handled prior to tenant authentication with `204 No Content`.
 
 ### 11.6 Maintenance Cleanup (`src/services/refresh-cleanup.service.ts`)

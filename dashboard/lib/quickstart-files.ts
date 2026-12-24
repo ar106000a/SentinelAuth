@@ -47,7 +47,7 @@ export default function LoginPage() {
   }, [isSignedIn, router]);
 
   return (
-    <main style={{ maxWidth: 400, margin: "4rem auto" }}>
+    <main style={{ width: "100%", maxWidth: 400, margin: "4rem auto" }}>
       <h1>Sign in</h1>
       <SentinelAuthLoginFlow
         onForgotPassword={() => router.push("/forgot-password")}
@@ -69,7 +69,7 @@ import { useRouter } from "next/navigation";
 export default function SignupPage() {
   const router = useRouter();
   return (
-    <main style={{ maxWidth: 400, margin: "4rem auto" }}>
+    <main style={{ width: "100%", maxWidth: 400, margin: "4rem auto" }}>
       <h1>Create an account</h1>
       <SentinelAuthRegisterFlow onSuccess={() => router.push("/login")} />
       <p>
@@ -89,7 +89,7 @@ import { useRouter } from "next/navigation";
 export default function ForgotPasswordPage() {
   const router = useRouter();
   return (
-    <main style={{ maxWidth: 400, margin: "4rem auto" }}>
+    <main style={{ width: "100%", maxWidth: 400, margin: "4rem auto" }}>
       <h1>Reset your password</h1>
       <SentinelAuthPasswordResetFlow onSuccess={() => router.push("/login")} />
       <p>
@@ -132,7 +132,7 @@ export default function Dashboard() {
   }
 
   return (
-    <main style={{ maxWidth: 400, margin: "4rem auto" }}>
+    <main style={{ width: "100%", maxWidth: 400, margin: "4rem auto" }}>
       <h1>Dashboard</h1>
       <p>Signed in as {user?.email}</p>
       <button onClick={loadProfile}>Load my profile</button>
@@ -168,7 +168,7 @@ export default function SecurityPage() {
   }, [getMfaStatus]);
 
   return (
-    <main style={{ maxWidth: 400, margin: "4rem auto" }}>
+    <main style={{ width: "100%", maxWidth: 400, margin: "4rem auto" }}>
       <h1>Two-factor authentication</h1>
       {mfa === "loading" && <p>Loading…</p>}
       {mfa === "error" && <p>Couldn&apos;t load this. Reload the page to try again.</p>}

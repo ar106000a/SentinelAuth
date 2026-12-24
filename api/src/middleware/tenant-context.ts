@@ -5,6 +5,7 @@ import { and, eq, gt, isNull, lt, or, sql } from "drizzle-orm";
 import { sha256 } from "../utils/crypto";
 import { AuthenticationError, ForbiddenError } from "../utils/error";
 import { apiKeyType } from "../lib/api-keys";
+import { letPageReadAnswer } from "./tenant-origin";
 
 /**
  * Authenticates the tenant from `Authorization: Bearer <key>`.
@@ -20,6 +21,7 @@ import { apiKeyType } from "../lib/api-keys";
  * After a key roll, the previous key keeps working until its expiry.
  */
 export async function tenantContext(c: Context, next: Next) {
+  letPageReadAnswer(c);
   const authHeader = c.req.header("Authorization");
 
   if (!authHeader || !authHeader?.startsWith("Bearer ")) {
@@ -66,7 +68,11 @@ export async function tenantContext(c: Context, next: Next) {
     .limit(1);
 
   if (!tenant) {
-    throw new AuthenticationError("Invalid API key");
+    throw new AuthenticationError(
+      keyType === "publishable"
+        ? "This publishable key doesn't work. Copy it again from API keys in the SentinelAuth dashboard."
+        : "Invalid API key"
+    );
   }
   if (!tenant.isVerified) {
     throw new ForbiddenError(

@@ -23,6 +23,7 @@ import {
   rotateSigningKey,
   type TenantKeys,
 } from "@/lib/api";
+import { SetupCommand } from "@/components/app/SetupCommand";
 import { Snippet } from "@/components/marketing/Snippet";
 import { useToast } from "@/lib/toast";
 
@@ -225,6 +226,8 @@ export function ApiKeysManager() {
     <>
       <div className="space-y-4">
         <LegacyBanner keys={keys} loadedAt={loadedAt} />
+
+        <SetupCommand publishableKey={keys.publishableKey} />
 
         <Card className="p-6">
           <KeyHeading

@@ -1,13 +1,21 @@
 # Changelog
 
-Published packages (`@sentinelauth/sdk`, `@sentinelauth/react`) are listed by
-version. Changes to the hosted platform (Core API, AI engine, dashboard,
+Published packages (`@sentinelauth/sdk`, `@sentinelauth/react`,
+`create-sentinelauth`) are listed by version. Changes to the hosted platform (Core API, AI engine, dashboard,
 deployment) are listed by release date.
 
 ## Unreleased
 
 ### Added
 
+- **Set up with one command:** `npm create sentinelauth@latest pk_your_key` (new
+  package `create-sentinelauth` 0.1.0). In an empty folder it creates a Next.js app
+  with every page of the quickstart. In an existing project it adds the package, the
+  settings and the missing pages without changing any code, and writes
+  `SENTINELAUTH.md`, instructions for the customer's own AI assistant. The dashboard
+  shows the command with the key filled in, and allows `http://localhost:3000` with
+  one button.
+- `GET /api/auth/providers` also returns `jwksUrl`.
 - **Recovery codes.** Turning on two-factor gives 10 codes. Each replaces the phone
   once at sign-in, next to the password. With one, a user can also set up a new
   phone, which ends the old phone, the old codes and every other session.
@@ -206,6 +214,9 @@ deployment) are listed by release date.
 
 ### Changed
 
+- **Setup mistakes say what is wrong.** A wrong key or an address that isn't allowed
+  showed as "Failed to fetch"; now the app shows the reason and where to fix it. SDK
+  0.5.0 also says when the server can't be reached, and gives up after 30 seconds.
 - Production hardening: Caddy sends security headers on every site (HSTS,
   `X-Frame-Options: DENY` and `frame-ancestors 'none'` against clickjacking,
   `nosniff`, a strict referrer policy) and drops `Server` and
