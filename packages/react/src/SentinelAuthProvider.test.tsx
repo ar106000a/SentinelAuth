@@ -15,7 +15,9 @@ vi.mock("@sentinelauth/sdk", () => {
     getAccessToken: vi.fn(),
   };
   return {
-    SentinelAuth: vi.fn().mockImplementation(() => mockInstance),
+    SentinelAuth: vi.fn(function () {
+      return mockInstance;
+    }),
   };
 });
 

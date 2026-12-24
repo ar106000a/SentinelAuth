@@ -5,6 +5,10 @@ on:
     branches: [main, staging]
   pull_request:
 
+# The checks only read the code.
+permissions:
+  contents: read
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true

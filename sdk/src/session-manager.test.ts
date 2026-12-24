@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, type Mock } from "vitest";
 import {
   SessionManager,
   InMemoryStorage,
@@ -40,7 +40,7 @@ function createSeededStorage(mode: "body" | "cookie" = "body") {
 }
 
 describe("SessionManager", () => {
-  let onSessionExpired: ReturnType<typeof vi.fn>;
+  let onSessionExpired: Mock<() => void>;
 
   beforeEach(() => {
     onSessionExpired = vi.fn();
