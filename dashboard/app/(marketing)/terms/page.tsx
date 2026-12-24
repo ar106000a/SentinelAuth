@@ -8,6 +8,7 @@ import { SITE } from "@/lib/site";
 export const metadata: Metadata = {
   title: "Terms of Service · SentinelAuth",
   description: "The terms for using the hosted SentinelAuth service.",
+  alternates: { canonical: "/terms" },
 };
 
 const mail = (

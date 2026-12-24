@@ -150,15 +150,16 @@ services:
       args:
         # Browser calls go through the dashboard's own origin (see Caddyfile).
         NEXT_PUBLIC_API_URL: https://${DASHBOARD_DOMAIN}/_api
-        NEXT_PUBLIC_SITE_URL: https://${DASHBOARD_DOMAIN}
-    restart: unless-stopped
+        # The website's own address is the first of SITE_DOMAINS, if there is one.
+        NEXT_PUBLIC_SITE_URL: https://${SITE_DOMAINS:-${DASHBOARD_DOMAIN}}
+        NEXT_PUBLIC_DASHBOARD_URL: https://${DASHBOARD_DOMAIN}
     environment:
       API_INTERNAL_URL: http://api:3000
     depends_on: [api]
 
   reference-app:
-    profiles: ["demo"]
     <<: *website
+    profiles: ["demo"]
     build:
       context: ..
       target: reference-app
@@ -172,8 +173,8 @@ services:
     depends_on: [api]
 
   caddy:
-    image: caddy:2-alpine
     <<: *service
+    image: caddy:2-alpine
     networks: [internet, web]
     ports:
       - "80:80"
@@ -195,7 +196,6 @@ services:
       - caddy_config:/config
     depends_on: [api, dashboard]
 
-volumes:
 networks:
   internet:
   web:
@@ -203,6 +203,7 @@ networks:
   data:
     internal: true
 
+volumes:
   postgres_data:
   redis_data:
   caddy_data:

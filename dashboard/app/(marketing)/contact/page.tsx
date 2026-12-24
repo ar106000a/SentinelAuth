@@ -7,6 +7,7 @@ export const metadata: Metadata = {
   title: "Contact · SentinelAuth",
   description:
     "How to get help with SentinelAuth, report a bug or a vulnerability.",
+  alternates: { canonical: "/contact" },
 };
 
 interface Channel {
@@ -52,8 +53,8 @@ export default function ContactPage() {
     <div className="mx-auto max-w-3xl px-6 py-16">
       <h1 className="text-display-xl">Contact</h1>
       <p className="text-body mt-4 max-w-xl text-[var(--color-text-secondary)]">
-        SentinelAuth is in public beta, built and run by an independent
-        developer. Pick the channel that fits and you&apos;ll get a reply.
+        Pick the channel that fits, and you&apos;ll get a reply from the
+        founder.
       </p>
 
       <div className="mt-10 grid gap-4 sm:grid-cols-2">

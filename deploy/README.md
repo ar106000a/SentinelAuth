@@ -23,9 +23,10 @@ role, row-level security; all idempotent), then serves.
 1. **DNS.** Point A/AAAA records for `API_DOMAIN`, `DASHBOARD_DOMAIN` (and
    `DEMO_DOMAIN` if used) at the server. The dashboard calls the API through
    its own origin (`/_api`), so its session cookie stays on the dashboard host;
-   leave `COOKIE_DOMAIN` empty. To make the bare domain open the dashboard site,
-   point `example.com` and `www.example.com` at the server too and list them in
-   `SITE_DOMAINS`.
+   leave `COOKIE_DOMAIN` empty. To show the website (home, pricing, quickstart,
+   legal pages) on the bare domain, point `example.com` and `www.example.com` at
+   the server too and list them in `SITE_DOMAINS`, the main one first. Signing in
+   stays on `DASHBOARD_DOMAIN`.
 2. **Configure.**
 
    ```bash
@@ -223,14 +224,14 @@ subscription up in Paddle and add the charge by hand if it is missing.
 Until `BETA_ENDS_AT` is set, usage is counted but nothing is limited or sold.
 
 1. Finish the Paddle setup above, or plan to upgrade tenants by hand.
-2. Check that email works, and that the Terms and Refund Policy say what you
-   want.
+2. Check that email works, and that the Terms, the Refund Policy and the Contact
+   page say what you want.
 3. Set `BETA_ENDS_AT=YYYY-MM-DD` in `deploy/.env`, at least 30 days ahead, and
    restart the API. **Within minutes every verified tenant is emailed their
    date. That can't be unsent.**
 4. On that date limits, Pro-only features and the upgrade button turn on by
    themselves. A tenant always gets 30 days from its email, even if the date is
-   sooner. The pricing page follows within a minute or two.
+   sooner. The pricing and About pages follow within a minute or two.
 
 Moving the date later emails tenants again. Emptying it puts everything back to
 the free beta. Tenants that sign up after the end start with limits on.

@@ -7,7 +7,7 @@
 export const LEGAL = {
   /** The person or company legally responsible for the service. */
   OPERATOR_NAME: "Ali Raza",
-  CONTACT_EMAIL: "ar1062000a@gmail.com",
+  CONTACT_EMAIL: "support@sentinelauth.org",
   /** Country whose law governs the Terms and where disputes are heard. */
   JURISDICTION: "Pakistan",
   HOSTING_REGION: "Mumbai, India (AWS ap-south-1)",

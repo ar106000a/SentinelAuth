@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { Snippet } from "@/components/marketing/Snippet";
+import { DASHBOARD_URL } from "@/lib/env";
 import { API_URL, NEXT_FILES, PLAIN_FILES } from "@/lib/quickstart-files";
 import { SITE } from "@/lib/site";
 
@@ -9,6 +10,7 @@ export const metadata: Metadata = {
   title: "Quickstart · SentinelAuth",
   description:
     "Add risk-aware sign-in to a React or Next.js app with hosted SentinelAuth in about ten minutes.",
+  alternates: { canonical: "/quickstart" },
 };
 
 function NextFile({ path }: { path: keyof typeof NEXT_FILES }) {
@@ -32,9 +34,10 @@ const steps: Step[] = [
     body: (
       <>
         <p>
-          <Link href="/register">Sign up</Link> and enter the code we email you.
-          If the dashboard then offers to set up a custom domain, press{" "}
-          <strong>Skip for now</strong>. You don&apos;t need one to start.
+          <Link href={`${DASHBOARD_URL}/register`}>Sign up</Link> and enter the
+          code we email you. If the dashboard then offers to set up a custom
+          domain, press <strong>Skip for now</strong>. You don&apos;t need one
+          to start.
         </p>
         <p>
           Open <strong>API keys</strong>. Under{" "}

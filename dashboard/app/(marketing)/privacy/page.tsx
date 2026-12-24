@@ -7,6 +7,7 @@ export const metadata: Metadata = {
   title: "Privacy Policy · SentinelAuth",
   description:
     "What SentinelAuth collects, why, where it is stored, how long it is kept and your rights.",
+  alternates: { canonical: "/privacy" },
 };
 
 const mail = (
@@ -296,8 +297,8 @@ const sections: LegalSection[] = [
               </td>
             </tr>
             <tr>
-              <td>Google (Gmail)</td>
-              <td>Our support inbox</td>
+              <td>Google (Gmail) and Namecheap</td>
+              <td>Our support inbox, and passing mail on to it</td>
               <td>Your address and what you write to us</td>
             </tr>
             <tr>
@@ -345,10 +346,10 @@ const sections: LegalSection[] = [
               <td>Deleted after {LEGAL.SECURITY_LOG_RETENTION} unused</td>
             </tr>
             <tr>
-            <tr>
               <td>IP addresses you last signed in from</td>
               <td>Deleted after 90 days unused</td>
             </tr>
+            <tr>
               <td>Which users were active this month (for plan limits)</td>
               <td>Deleted when the month ends; only the total is kept</td>
             </tr>

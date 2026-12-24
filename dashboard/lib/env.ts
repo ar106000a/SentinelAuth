@@ -17,8 +17,17 @@ export const API_URL: string =
     : PUBLIC_API_URL;
 
 /**
- * This site's own public address (inlined at build time). Link previews need
- * it, because they must give the full address of their image.
+ * The website's public address (inlined at build time), for link previews and
+ * search engines, which need full addresses. The first one, if there are
+ * several (SITE_DOMAINS in deploy/.env).
  */
-export const SITE_URL: string =
-  process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3001";
+export const SITE_URL: string = (
+  process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3001"
+).replace(/[\s,].*/, "");
+
+/**
+ * Where people sign in, for the website's links to it (inlined at build time).
+ * Empty when it has the same address as the website.
+ */
+export const DASHBOARD_URL: string =
+  process.env.NEXT_PUBLIC_DASHBOARD_URL ?? "";

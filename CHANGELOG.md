@@ -228,12 +228,12 @@ deployment) are listed by release date.
   and PNG, and in the dashboard: browser-tab and home-screen icons, and the
   mark beside the name in the site header, footer, sign-in page and app
   sidebar.
+- The About and Contact pages say who runs SentinelAuth now, and the contact
+  address is `support@sentinelauth.org`. The Privacy Policy names Namecheap, which
+  passes that mail on.
 
 ### Fixed
 
-- **Dashboard logins are blocked after repeated wrong passwords.** 20 wrong
-  passwords from one address within 10 minutes block its dashboard logins for 30
-  minutes, as sign-ins to apps already were. The two are counted apart. The owner
 - **One slow outside service no longer holds up everyone's sign-ins.** The risk
   engine, the email provider and the breached-password check are called without
   keeping a database connection busy.
@@ -251,6 +251,9 @@ deployment) are listed by release date.
 - Times are right when the database server is not set to UTC, and the security
   log stays fast with millions of rows (migration `0017`).
 - `/ping` is gone; use `/health`.
+- **Dashboard logins are blocked after repeated wrong passwords.** 20 wrong
+  passwords from one address within 10 minutes block its dashboard logins for 30
+  minutes, as sign-ins to apps already were. The two are counted apart. The owner
   can still sign in from another address.
 - **One script can no longer sign up thousands of people.** Every sign-up sends
   an email, and the only limit was two a second per address. One address can now
@@ -265,8 +268,9 @@ deployment) are listed by release date.
   instead of saying it isn't configured.
 - Privacy page: emails are sent through Amazon SES; Gmail is only our support
   inbox.
-- Self-hosting: `SITE_DOMAINS` makes the bare domain (and `www`) open the
-  dashboard site.
+- Self-hosting: `SITE_DOMAINS` shows the website (home, pricing, quickstart,
+  legal pages) on the bare domain (and `www`). Signing in stays on
+  `DASHBOARD_DOMAIN`.
 - A dashboard session cookie left on the parent domain (from an earlier
   `COOKIE_DOMAIN`) no longer locks the admin out. The API accepts the first
   valid one of several `dashboard_session` cookies, login deletes the

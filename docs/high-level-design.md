@@ -299,7 +299,7 @@ Ledgerline (`reference-app/`) is the full worked example.
 
 **Local:** `scripts/setup-local.sh`, or `docker compose up -d postgres redis` plus `pnpm dev`. The `app` profile builds every service as an image.
 
-**Production (single host):** `deploy/docker-compose.prod.yml` runs Postgres, Redis, AI, API, dashboard, optional reference app, and Caddy for automatic HTTPS on `api.`, `dashboard.` and `demo.` subdomains of one domain. The planned target is one AWS EC2 instance (about $40–70 a month).
+**Production (single host):** `deploy/docker-compose.prod.yml` runs Postgres, Redis, AI, API, dashboard, optional reference app, and Caddy for automatic HTTPS on `api.`, `dashboard.` and `demo.` subdomains of one domain, with the public website on the domain itself. The planned target is one AWS EC2 instance (about $40–70 a month).
 
 **CI** (`.github/workflows/ci.yml`) runs on every pull request and on pushes to `main` and `staging`. Four required jobs: lint and formatting, API typecheck and tests, SDK/React/apps typecheck, tests and builds, and AI train-then-test. Roughly 660 tests in total.
 
