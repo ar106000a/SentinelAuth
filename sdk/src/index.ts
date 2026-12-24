@@ -65,6 +65,8 @@ export interface SignInProviders {
    * with it and passes the answer to register().
    */
   turnstileSiteKey?: string | null;
+  /** Where your backend finds the keys to check access tokens with. */
+  jwksUrl?: string;
 }
 
 export interface RegisterOptions {

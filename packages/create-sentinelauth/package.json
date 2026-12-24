@@ -1,0 +1,53 @@
+{
+  "name": "create-sentinelauth",
+  "version": "0.1.0",
+  "description": "Add SentinelAuth sign-in to your app with one command: a new Next.js project, or your existing one.",
+  "type": "module",
+  "bin": {
+    "create-sentinelauth": "dist/index.js"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsup",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "prepublishOnly": "pnpm run build && pnpm run test"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "esbuild": "^0.27.0",
+    "tsup": "^8.5.1",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.12"
+  },
+  "keywords": [
+    "authentication",
+    "auth",
+    "nextjs",
+    "react",
+    "login",
+    "2fa",
+    "starter",
+    "sentinelauth"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ar106000a/SentinelAuth.git",
+    "directory": "packages/create-sentinelauth"
+  },
+  "homepage": "https://github.com/ar106000a/SentinelAuth/tree/main/packages/create-sentinelauth#readme",
+  "bugs": {
+    "url": "https://github.com/ar106000a/SentinelAuth/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

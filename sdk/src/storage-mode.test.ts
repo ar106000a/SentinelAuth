@@ -226,7 +226,7 @@ describe("SDK Storage Mode (tokenTransport: 'storage')", () => {
       (global.fetch as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
         new TypeError("Failed to fetch")
       );
-      await expect(sdk.refresh()).rejects.toThrow("Failed to fetch");
+      await expect(sdk.refresh()).rejects.toThrow("Couldn't reach");
 
       mockFetchJson(
         { success: false, error: { message: "Server unavailable" } },

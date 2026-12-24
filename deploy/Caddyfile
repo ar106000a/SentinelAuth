@@ -64,7 +64,7 @@
 {$SITE_DOMAINS} {
 	import security
 	encode gzip
-	@website path / /about* /contact* /pricing* /privacy* /quickstart* /refunds* /terms* /_next/* /icon.svg /apple-icon.png /opengraph-image.png
+	@website path / /about* /contact* /pricing* /privacy* /quickstart* /refunds* /terms* /_next/* /robots.txt /sitemap.xml /icon.svg /apple-icon.png /opengraph-image.png
 	handle @website {
 		reverse_proxy dashboard:3001
 	}

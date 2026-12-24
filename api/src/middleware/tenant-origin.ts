@@ -21,6 +21,26 @@ export function isSyntacticallyValidOrigin(origin: string): boolean {
 }
 
 /**
+ * Lets the page that made a request read its answer. Set before the key and the
+ * address are checked: otherwise a wrong key or a missing address only shows as
+ * "Failed to fetch". The refusal holds nothing secret, no handler has run, and
+ * without Allow-Credentials it never applies to requests with cookies.
+ */
+export function letPageReadAnswer(c: Context): void {
+  const origin = c.req.header("Origin");
+  c.header("Vary", "Origin");
+  if (origin && isSyntacticallyValidOrigin(origin)) {
+    c.header("Access-Control-Allow-Origin", origin);
+  }
+}
+
+const notAllowed = (origin: string) =>
+  new ForbiddenError(
+    `This app doesn't allow sign-ins from ${origin}. Add that address in the SentinelAuth dashboard, under Settings → Allowed origins.`,
+    "ORIGIN_NOT_ALLOWED"
+  );
+
+/**
  * Single shared Origin & CORS guard for /api/* routes (Section 7.7).
  * Runs AFTER tenantContext and transportContext.
  *
@@ -28,7 +48,7 @@ export function isSyntacticallyValidOrigin(origin: string): boolean {
  *   the `sentinel_refresh` cookie (403 ORIGIN_NOT_ALLOWED).
  * - Empty allowedOrigins: in production blocks all browser Origins; outside
  *   production accepts any syntactically valid Origin.
- * - Disallowed Origin: 403 ORIGIN_NOT_ALLOWED with NO CORS headers and no handler run.
+ * - Disallowed Origin: 403 ORIGIN_NOT_ALLOWED, readable by the page, no handler run.
  * - Allowed Origin: sets Access-Control-Allow-Origin, Vary: Origin, and
  *   Access-Control-Allow-Credentials: true iff transportContext.hostMatch.
  */
@@ -48,10 +68,7 @@ export async function tenantOriginGuard(c: Context, next: Next) {
   }
 
   if (!isSyntacticallyValidOrigin(origin)) {
-    throw new ForbiddenError(
-      `Origin ${origin} is not allowed for this tenant`,
-      "ORIGIN_NOT_ALLOWED"
-    );
+    throw notAllowed(origin);
   }
 
   const tenantSettings = c.get("tenantSettings") as
@@ -61,16 +78,10 @@ export async function tenantOriginGuard(c: Context, next: Next) {
 
   if (allowedOrigins.length === 0) {
     if (env.NODE_ENV === "production") {
-      throw new ForbiddenError(
-        `Origin ${origin} is not allowed for this tenant`,
-        "ORIGIN_NOT_ALLOWED"
-      );
+      throw notAllowed(origin);
     }
   } else if (!allowedOrigins.includes(origin.toLowerCase())) {
-    throw new ForbiddenError(
-      `Origin ${origin} is not allowed for this tenant`,
-      "ORIGIN_NOT_ALLOWED"
-    );
+    throw notAllowed(origin);
   }
 
   const tCtx = c.get("transportContext");

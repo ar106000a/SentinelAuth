@@ -163,7 +163,7 @@ describe("Phase 3 — CORS & allowedOrigins (Section 7.7)", () => {
     expect(invalidRes.headers.get("access-control-allow-origin")).toBeNull();
   });
 
-  it("disallowed origin gets 403 ORIGIN_NOT_ALLOWED with no CORS headers and no rotation", async () => {
+  it("disallowed origin gets a readable 403 ORIGIN_NOT_ALLOWED and no rotation", async () => {
     const loginRes = await app.fetch(
       new Request("http://localhost/api/auth/login", {
         method: "POST",
@@ -195,7 +195,10 @@ describe("Phase 3 — CORS & allowedOrigins (Section 7.7)", () => {
     expect(await blocked.json()).toMatchObject({
       error: { code: "ORIGIN_NOT_ALLOWED" },
     });
-    expect(blocked.headers.get("access-control-allow-origin")).toBeNull();
+    // The page may read why it was refused, and nothing else.
+    expect(blocked.headers.get("access-control-allow-origin")).toBe(
+      DISALLOWED_ORIGIN
+    );
     expect(blocked.headers.get("access-control-allow-credentials")).toBeNull();
 
     const historyAfter = await adminDb
@@ -418,5 +421,50 @@ describe("Phase 3 — CORS & allowedOrigins (Section 7.7)", () => {
       expect(res.status).toBe(204);
       expect(res.headers.get("access-control-allow-origin")).toBeNull();
     }
+  });
+
+  describe("what a developer sees when the setup is wrong", () => {
+    const signIn = (key: string, origin: string) =>
+      app.fetch(
+        new Request("http://localhost/api/auth/providers", {
+          headers: { Authorization: `Bearer ${key}`, Origin: origin },
+        })
+      );
+    const LOCAL = "http://localhost:5173";
+
+    it.each([
+      ["an address that isn't on the list", () => tenantPublishable, 403],
+      ["a mistyped key", () => `${tenantPublishable}x`, 401],
+      ["the secret key", () => tenantSecret, 403],
+    ])("can read the reason for %s", async (_what, key, status) => {
+      const res = await signIn(key(), LOCAL);
+      expect(res.status).toBe(status);
+      expect(res.headers.get("access-control-allow-origin")).toBe(LOCAL);
+      expect(res.headers.get("access-control-allow-credentials")).toBeNull();
+      expect(res.headers.get("vary")).toBe("Origin");
+    });
+
+    it("says which address to add, and where", async () => {
+      const { error } = await (await signIn(tenantPublishable, LOCAL)).json();
+      expect(error.code).toBe("ORIGIN_NOT_ALLOWED");
+      expect(error.message).toContain(LOCAL);
+      expect(error.message).toContain("Allowed origins");
+    });
+
+    it("says that the publishable key is wrong", async () => {
+      const res = await signIn(`${tenantPublishable}x`, LOCAL);
+      expect((await res.json()).error.message).toContain("publishable key");
+    });
+  });
+
+  it("tells an app where its token verification keys are", async () => {
+    const res = await app.fetch(
+      new Request("http://localhost/api/auth/providers", {
+        headers: apiHeaders({ Origin: ALLOWED_ORIGIN }),
+      })
+    );
+    expect((await res.json()).data.jwksUrl).toBe(
+      `${env.API_PUBLIC_URL}/tenants/${tenantId}/.well-known/jwks.json`
+    );
   });
 });
