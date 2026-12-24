@@ -13,4 +13,6 @@ export const TENANT_TABLES = [
   "device_fingerprints",
   "tenant_usage",
   "usage_active_users",
+  "recovery_codes",
+  "mfa_enrollments",
 ] as const;

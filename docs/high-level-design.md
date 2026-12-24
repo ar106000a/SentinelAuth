@@ -84,13 +84,13 @@ flowchart LR
   F -- "/internal/*" --> L[X-Edge-Secret] --> R4[edge routes]
 ```
 
-| Route group    | Who calls it               | Examples                                                                                                                                                                                   |
-| -------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `/api/auth/*`  | End users, through the SDK | `register`, `verify-email`, `login`, `mfa/verify`, `refresh`, `logout`, `forgot-password`, `reset-password`, `mfa/setup`, `mfa/enable`, `mfa/disable`, `transport-confirm`, `cookie-clear` |
-| `/tenants/*`   | New tenant admins          | `register`, `verify-email`, `forgot-password`, `reset-password`                                                                                                                            |
-| `/dashboard/*` | Dashboard                  | `login`, `me`, `settings`, `users`, `audit-logs`, `audit-logs/event-types`, `analytics/*` (overview, login volume, MFA rate, risk distribution), `keys/rotate`, `domain`, `domain/verify`  |
-| `/internal/*`  | Edge proxy                 | `domain-allowed` (on-demand TLS check)                                                                                                                                                     |
-| `/health`      | Monitoring                 | Postgres and Redis status                                                                                                                                                                  |
+| Route group    | Who calls it               | Examples                                                                                                                                                                                                                                       |
+| -------------- | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/api/auth/*`  | End users, through the SDK | `register`, `verify-email`, `login`, `mfa/verify`, `refresh`, `logout`, `forgot-password`, `reset-password`, `mfa/setup`, `mfa/confirm`, `mfa/enable`, `mfa/recovery-codes`, `mfa/recover`, `mfa/disable`, `transport-confirm`, `cookie-clear` |
+| `/tenants/*`   | New tenant admins          | `register`, `verify-email`, `forgot-password`, `reset-password`                                                                                                                                                                                |
+| `/dashboard/*` | Dashboard                  | `login`, `mfa/*`, `security-link`, `me`, `settings`, `users`, `audit-logs`, `audit-logs/event-types`, `analytics/*` (overview, login volume, MFA rate, risk distribution), `keys/rotate`, `domain`, `domain/verify`                            |
+| `/internal/*`  | Edge proxy                 | `domain-allowed` (on-demand TLS check)                                                                                                                                                                                                         |
+| `/health`      | Monitoring                 | Postgres and Redis status                                                                                                                                                                                                                      |
 
 Code layout inside the API: **routes** parse and validate (Zod), **services** hold business logic with no HTTP context, **lib** holds Redis-backed detectors and helpers, **db** holds the schema, migrations and the tenant-scoped connection.
 
@@ -237,16 +237,18 @@ erDiagram
 | `sessions`              | End-user sessions, revocation flag, refresh idle and absolute expiry                                                                                                     |
 | `refresh_token_history` | Refresh-token chain per session, with the encrypted successor for the grace window                                                                                       |
 | `otp_tokens`            | Hashed one-time codes: email verification, password reset, MFA challenge, MFA email fallback; attempt counter                                                            |
+| `recovery_codes`        | Recovery codes as keyed hashes, per user or (without a user) for the dashboard login                                                                                     |
+| `mfa_enrollments`       | Changes to two-factor that are not confirmed yet; deleted when they are or after 30 minutes                                                                              |
 | `device_fingerprints`   | Fingerprint hashes seen per user                                                                                                                                         |
 | `risk_logs`             | Append-only audit log: event type, score, MFA flag, IP, user agent, location, feature JSON                                                                               |
 
 **Audit event types:**
 
 - Sign-in: `login_success`, `login_failed` (reason: unknown email, email not verified or wrong password), `logout`
-- MFA: `mfa_triggered`, `mfa_success`, `mfa_failed`, `mfa_enabled`, `mfa_disabled`
+- MFA: `mfa_triggered`, `mfa_success`, `mfa_failed`, `mfa_enabled`, `mfa_disabled`, `mfa_recovery_code_used`, `mfa_recovery_codes_renewed`, `mfa_phone_replacement_started`, `mfa_phone_replaced`, `mfa_reset`, `account_frozen`, `account_unfrozen`
 - Account: `user_registered`, `email_verified`, `password_reset_requested`, `password_reset_completed`, `gdpr_user_deleted`
 - Threats: `credential_stuffing_detected`, `impossible_travel_detected`, `velocity_anomaly_detected`, `refresh_token_reuse_detected`
-- Tenant: `key_rotated`, `settings_updated`, `transport_changed`, `domain_changed`, `tenant_password_reset`
+- Tenant: `key_rotated`, `settings_updated`, `transport_changed`, `domain_changed`, `tenant_password_reset`, and the MFA events above with the prefix `tenant_` for the dashboard login
 
 **Isolation:**
 

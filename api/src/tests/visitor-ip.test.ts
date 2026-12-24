@@ -23,6 +23,7 @@ import { cleanupTenants, seedTenant } from "./utils/seed.js";
 
 vi.mock("../services/email.service.js", () => ({
   sendOtpEmail: vi.fn().mockResolvedValue(undefined),
+  sendSecurityNotice: vi.fn().mockResolvedValue(undefined),
 }));
 
 const APP_EMAIL = "visitor-ip@sentineltest.com";

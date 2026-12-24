@@ -47,12 +47,17 @@ function buildEmailRaw(to: string, subject: string, body: string): string {
 export async function sendOtpEmail(
   to: string,
   otp: string,
-  purpose: "email_verification" | "password_reset" | "mfa_challenge"
+  purpose:
+    | "email_verification"
+    | "password_reset"
+    | "mfa_challenge"
+    | "mfa_change"
 ): Promise<void> {
   const subjects: Record<typeof purpose, string> = {
     email_verification: "Verify your SentinelAuth account",
     password_reset: "Reset your SentinelAuth password",
     mfa_challenge: "Your SentinelAuth login code",
+    mfa_change: "Your code to change two-factor authentication",
   };
 
   const bodies: Record<typeof purpose, string> = {
@@ -76,6 +81,13 @@ export async function sendOtpEmail(
       <p>This code expires in 10 minutes.</p>
       <p>If you did not attempt to log in, contact your administrator immediately.</p>
     `,
+    mfa_change: `
+      <h2>Changing two-factor authentication</h2>
+      <p>Enter this code to confirm that it's you:</p>
+      <h1 style="letter-spacing:8px;font-size:36px">${otp}</h1>
+      <p>This code expires in 10 minutes.</p>
+      <p>If this wasn't you, someone is signed in to your account. Don't share the code, and contact the app's support.</p>
+    `,
   };
 
   await deliver(
@@ -83,6 +95,136 @@ export async function sendOtpEmail(
     subjects[purpose],
     bodies[purpose],
     `${purpose} code for ${to}: ${otp}`
+  );
+}
+
+export interface SecurityNotice {
+  kind:
+    | "two_factor_on"
+    | "two_factor_off"
+    | "codes_renewed"
+    | "recovery_code_used"
+    | "phone_replacing"
+    | "phone_replaced"
+    | "two_factor_reset"
+    | "reset_requested";
+  /** The app the account is in. Null: SentinelAuth's own dashboard. */
+  appName: string | null;
+  at: Date;
+  ipAddress: string | null;
+  /** The page with the "This wasn't me" (or "Cancel") button. */
+  link?: string;
+  codesLeft?: number;
+  /** two_factor_reset: the old password doesn't work any more either. */
+  needsNewPassword?: boolean;
+}
+
+/** Tells the owner of an account that something about its security changed. */
+export async function sendSecurityNotice(
+  to: string,
+  notice: SecurityNotice
+): Promise<void> {
+  const { kind, appName, at, ipAddress, link, codesLeft } = notice;
+  const account =
+    appName === null
+      ? "your SentinelAuth dashboard account"
+      : `your ${appName} account`;
+  const support =
+    appName === null
+      ? `contact us at ${env.DASHBOARD_URL}/contact`
+      : `contact ${appName}'s support`;
+  const resetPassword = `If this wasn't you, someone knows your password: reset it now with "Forgot password?", which also signs everyone out, and ${support}.`;
+  const freeze =
+    "If this wasn't you, use this link within 72 hours. It freezes the account for everyone until a person has checked who it belongs to.";
+
+  const left =
+    codesLeft === 0
+      ? "That was your last one. Make new ones in your account's security settings, or you can't sign in if you lose your phone."
+      : `You have ${codesLeft} left.`;
+
+  const texts: Record<
+    SecurityNotice["kind"],
+    { subject: string; text: string[]; button?: string }
+  > = {
+    two_factor_on: {
+      subject: "Two-factor authentication is on",
+      text: [
+        `Two-factor authentication was turned on for ${account}. Signing in now takes a code from your authenticator app.`,
+        "Keep your recovery codes somewhere safe, away from your phone: they let you in if you lose it.",
+        resetPassword,
+      ],
+    },
+    two_factor_off: {
+      subject: "Two-factor authentication is off",
+      text: [
+        `Two-factor authentication was turned off for ${account}. Your recovery codes don't work any more.`,
+        resetPassword,
+      ],
+    },
+    codes_renewed: {
+      subject: "You have new recovery codes",
+      text: [
+        `New recovery codes were made for ${account}. The old ones don't work any more.`,
+        resetPassword,
+      ],
+    },
+    recovery_code_used: {
+      subject: "A recovery code was used to sign in",
+      text: [
+        `Someone signed in to ${account} with the password and a recovery code. ${left}`,
+        resetPassword,
+      ],
+    },
+    phone_replacing: {
+      subject: "Someone is replacing the phone on your account",
+      text: [
+        `Someone gave the password and a recovery code for ${account}, to set up a new phone for two-factor authentication.`,
+        freeze,
+      ],
+      button: "This wasn't me",
+    },
+    phone_replaced: {
+      subject: "Your account has a new phone",
+      text: [
+        `A new phone now makes the two-factor codes for ${account}. The old phone and the old recovery codes don't work any more, and everyone else was signed out.`,
+        freeze,
+      ],
+      button: "This wasn't me",
+    },
+    two_factor_reset: {
+      subject: "Two-factor authentication was reset",
+      text: [
+        `${appName === null ? "We" : `The team behind ${appName}`} turned off two-factor authentication for ${account} and signed everyone out.`,
+        notice.needsNewPassword
+          ? 'Your old password doesn\'t work any more. Choose a new one with "Forgot password?", and then turn two-factor authentication on again.'
+          : "Sign in with your password, and then turn two-factor authentication on again.",
+        `If you didn't ask for this, ${support}.`,
+      ],
+    },
+    reset_requested: {
+      subject: "Someone asked us to turn off your two-factor authentication",
+      text: [
+        `We were asked to turn off two-factor authentication for ${account}, because the phone and the recovery codes are lost. That happens in 72 hours at the earliest.`,
+        "If you didn't ask for this, or you found them, use this link to stop it. Signing in with your phone or a recovery code stops it as well.",
+      ],
+      button: "Stop this request",
+    },
+  };
+
+  const { subject, text, button } = texts[kind];
+  const when = `${at.toISOString().slice(0, 16).replace("T", " ")} UTC`;
+  const paragraphs = [
+    ...text.map((t) => `<p>${escapeHtml(t)}</p>`),
+    ...(button && link
+      ? [`<p><a href="${escapeHtml(link)}">${escapeHtml(button)}</a></p>`]
+      : []),
+    `<p style="color:#6b7280;font-size:13px">${when}${ipAddress ? `, from ${escapeHtml(ipAddress)}` : ""}</p>`,
+  ];
+  await deliver(
+    to,
+    subject,
+    `<h2>${escapeHtml(subject)}</h2>${paragraphs.join("")}`,
+    `${kind} notice for ${to}${link ? `: ${link}` : ""}`
   );
 }
 

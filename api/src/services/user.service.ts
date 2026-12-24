@@ -1,3 +1,4 @@
+import { cancelOpenSteps, endSessions } from "./account";
 import { PoolClient } from "pg";
 import { ConflictError, ValidationError } from "../utils/error";
 import { isPasswordPwned } from "./hibp.service";
@@ -11,7 +12,7 @@ import {
 import * as schema from "../db/schema/index";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { withTenant } from "../db/with-tenant";
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { generateOtp, hashPassword, verifyPassword } from "../utils/crypto";
 import { assertAppBotCheck } from "./bot-check.service";
 import { sendOtpEmail } from "./email.service";
@@ -411,8 +412,6 @@ export async function userResetPassword(
       );
     if (!(await consumeToken(codeId, tenantDb))) throw codeRefused();
 
-    // Other reset codes, and sign-ins with the old password that still wait
-    // for their two-factor code.
     await tenantDb
       .update(schema.otpTokens)
       .set({ usedAt: new Date() })
@@ -420,25 +419,14 @@ export async function userResetPassword(
         and(
           eq(schema.otpTokens.userId, user.id),
           eq(schema.otpTokens.tenantId, tenantId),
-          inArray(schema.otpTokens.type, [
-            "password_reset",
-            "mfa_challenge",
-            "mfa_fallback",
-          ]),
+          eq(schema.otpTokens.type, "password_reset"),
           isNull(schema.otpTokens.usedAt)
         )
       );
-
-    //revoke all sessions
-    await tenantDb
-      .update(schema.sessions)
-      .set({ isRevoked: true })
-      .where(
-        and(
-          eq(schema.sessions.userId, user.id),
-          eq(schema.sessions.tenantId, tenantId)
-        )
-      );
+    // Sign-ins with the old password that still wait for their second step.
+    const account = { tenantId, userId: user.id };
+    await cancelOpenSteps(tenantDb, account);
+    await endSessions(tenantDb, account);
 
     await tenantDb.insert(schema.riskLogs).values({
       tenantId,

@@ -111,6 +111,13 @@ export interface MfaVerifyResponse {
   refreshToken?: string;
   userId: string;
   transport?: TransportWire;
+  /** Only after signing in with a recovery code or replacing the phone. */
+  recoveryCodesLeft?: number;
+}
+
+/** Shown once: 10 codes, each signs its owner in once without their phone. */
+export interface RecoveryCodesResponse {
+  recoveryCodes: string[];
 }
 
 export interface RefreshResponse {
@@ -118,7 +125,9 @@ export interface RefreshResponse {
   refreshToken?: string;
   transport?: TransportWire;
 }
+/** With two-factor on, /dashboard/login answers with a challenge instead. */
 export interface TenantLoginResponse {
+  mfaRequired: false;
   tenantId: string;
   tenantName: string;
   message: string;
@@ -197,6 +206,8 @@ export interface UserListEntry {
   email: string;
   isVerified: boolean;
   mfaEnabled: boolean;
+  /** Someone reported a change that wasn't theirs: nobody can sign in. */
+  frozen: boolean;
   lastLoginAt: string | null;
   lastLoginIp: string | null;
   createdAt: string;
@@ -226,9 +237,13 @@ export interface MfaStatusResponse {
   mfaEnabled: boolean;
   /** False for accounts created through Google sign-in (no password yet). */
   hasPassword: boolean;
+  /** Unused recovery codes. Absent: an API from before they existed. */
+  recoveryCodesLeft?: number;
 }
 
 export interface MfaSetupResponse {
+  /** Goes with the next two steps, confirm and enable. */
+  setupToken: string;
   secret: string;
   qrCodeDataUri: string;
 }

@@ -14,8 +14,13 @@ import { redis } from "./redis";
 
 export interface Account {
   tenantId: string;
-  userId: string;
+  /** Null: the customer's own dashboard login. */
+  userId: string | null;
 }
+
+/** One string per account: for limits, hashes and used codes. */
+export const accountKey = ({ tenantId, userId }: Account): string =>
+  `${tenantId}:${userId ?? "dashboard"}`;
 
 /**
  * What someone types to sign in. There may be no such account: if only real
@@ -44,15 +49,15 @@ function layers(
 
 // 30 guesses a day, three codes right at any time: about 1 in 30 for someone
 // who keeps at it for a whole year.
-const wrongAnswers = ({ tenantId, userId }: Account) =>
-  layers("wrong-answers", `${tenantId}:${userId}`, {
+const wrongAnswers = (account: Account) =>
+  layers("wrong-answers", accountKey(account), {
     atOnce: 10,
     perHour: 10,
     perDay: 30,
   });
 
-const signInCodes = ({ tenantId, userId }: Account) =>
-  layers("sign-in-codes", `${tenantId}:${userId}`, {
+const signInCodes = (account: Account) =>
+  layers("sign-in-codes", accountKey(account), {
     atOnce: 5,
     perHour: 10,
     perDay: 30,

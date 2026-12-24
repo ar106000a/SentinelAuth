@@ -8,7 +8,8 @@
  *   - device_fingerprints not seen for RISK_LOG_RETENTION_DAYS;
  *   - end-user sessions a day past their last possible expiry;
  *   - dashboard sessions past expiry;
- *   - one-time codes a day past expiry.
+ *   - one-time codes a day past expiry;
+ *   - changes to two-factor that were never finished.
  * Each table is purged in batches so a large backlog never holds long locks.
  */
 import { adminPool } from "../db";
@@ -24,6 +25,7 @@ const PURGES = {
   sessions: `COALESCE(refresh_absolute_expires_at, expires_at) < NOW() - INTERVAL '1 day'`,
   tenant_sessions: `expires_at < NOW()`,
   otp_tokens: `expires_at < NOW() - INTERVAL '1 day'`,
+  mfa_enrollments: `expires_at < NOW()`,
 } as const;
 
 export type RetentionResult = Record<keyof typeof PURGES, number>;

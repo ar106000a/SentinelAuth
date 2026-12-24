@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "crypto";
 import { generate, generateSecret } from "otplib";
-import { verifyTotpCode } from "../services/mfa.service.js";
+import { verifyTotpCode } from "../services/two-factor.service.js";
 import { encryptMfaSecret } from "../utils/crypto.js";
 
 // The last second of a 30-second step, when a typed code is about to change.
