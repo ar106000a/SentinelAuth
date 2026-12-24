@@ -11,9 +11,13 @@
 	}
 }
 
-# Response headers for every site. HSTS keeps browsers on HTTPS; the
-# frame rule stops other sites from embedding these pages (clickjacking).
+# For every site. HSTS keeps browsers on HTTPS; the frame rule stops other
+# sites from embedding these pages (clickjacking). No page or API call needs
+# to send more than the size limit.
 (security) {
+	request_body {
+		max_size 1MB
+	}
 	header {
 		Strict-Transport-Security "max-age=31536000"
 		X-Content-Type-Options "nosniff"

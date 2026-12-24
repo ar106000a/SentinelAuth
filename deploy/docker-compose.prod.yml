@@ -4,10 +4,49 @@
 #   docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env up -d --build
 #
 # Caddy terminates HTTPS (automatic Let's Encrypt certificates) for the
-# three public hostnames. Only Caddy publishes ports; Postgres, Redis, the
-# AI engine and the apps are reachable only on the internal network.
+# three public hostnames. Only Caddy publishes ports. Three networks keep the
+# rest apart, so that a hole in one service doesn't open the others:
+#
+#   internet  Caddy and the API, the only ones that need it.
+#   web       Caddy, the two websites and the API.
+#   data      The API with Postgres, Redis and the AI engine.
+#
+# `web` and `data` are internal: what runs only there can't reach the internet
+# or the cloud's metadata service, which hands out the server's AWS rights.
 
 name: sentinelauth
+
+x-service: &service
+  restart: unless-stopped
+  # Time to finish requests before it is killed. Without this it depends on the
+  # machine: some give only 3 seconds.
+  stop_grace_period: 10s
+  security_opt: ["no-new-privileges:true"]
+  # Without a limit the logs grow until the disk is full.
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "5" }
+
+# Our own images run as an ordinary user and need no special rights.
+x-app: &app
+  <<: *service
+  cap_drop: [ALL]
+
+# Next.js doesn't stop while Caddy has requests for it, and the API stays away
+# until it does.
+x-website: &website
+  <<: *app
+  networks: [web]
+  stop_grace_period: 3s
+
+# Asked every second until the first yes: the API waits for it, and the site is
+# away until the API is back.
+x-healthcheck: &healthcheck
+  interval: 10s
+  timeout: 5s
+  retries: 10
+  start_period: 60s
+  start_interval: 1s
 
 x-api-env: &api-env
   NODE_ENV: production
@@ -57,8 +96,10 @@ x-api-env: &api-env
 
 services:
   postgres:
+    <<: *service
     image: postgres:15-alpine
-    restart: unless-stopped
+    networks: [data]
+    stop_grace_period: 1m # to write everything to disk
     environment:
       POSTGRES_USER: sentinel
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
@@ -67,31 +108,31 @@ services:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U sentinel -d sentinelauth"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
+      <<: *healthcheck
 
   redis:
+    <<: *service
     image: redis:7-alpine
-    restart: unless-stopped
+    networks: [data]
+    stop_grace_period: 1m
     command: ["redis-server", "--appendonly", "yes"]
     volumes:
       - redis_data:/data
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
+      <<: *healthcheck
 
   ai:
+    <<: *app
     build: ../ai
-    restart: unless-stopped
+    networks: [data]
 
   api:
+    <<: *app
     build:
       context: ..
       target: api
-    restart: unless-stopped
+    networks: [internet, web, data]
     environment: *api-env
     depends_on:
       postgres:
@@ -102,6 +143,7 @@ services:
         condition: service_healthy
 
   dashboard:
+    <<: *website
     build:
       context: ..
       target: dashboard
@@ -116,6 +158,7 @@ services:
 
   reference-app:
     profiles: ["demo"]
+    <<: *website
     build:
       context: ..
       target: reference-app
@@ -126,12 +169,12 @@ services:
         # once REFERENCE_APP_PUBLISHABLE_KEY is set.
         NEXT_PUBLIC_SENTINEL_API_KEY: ${REFERENCE_APP_API_KEY:-}
         NEXT_PUBLIC_PRIVACY_URL: https://${DASHBOARD_DOMAIN}/privacy
-    restart: unless-stopped
     depends_on: [api]
 
   caddy:
     image: caddy:2-alpine
-    restart: unless-stopped
+    <<: *service
+    networks: [internet, web]
     ports:
       - "80:80"
       - "443:443"
@@ -153,6 +196,13 @@ services:
     depends_on: [api, dashboard]
 
 volumes:
+networks:
+  internet:
+  web:
+    internal: true
+  data:
+    internal: true
+
   postgres_data:
   redis_data:
   caddy_data:
