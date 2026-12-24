@@ -212,7 +212,7 @@ describe.each(sides)("unverified account of $side", (s) => {
 
     expect((await s.register(email, OWNER)).status).toBe(409);
     expect((await s.login(email, OWNER)).status).toBe(401);
-    expect((await s.verify(email, "123456", OWNER)).status).toBe(400);
+    expect((await s.verify(email, "123456", OWNER)).status).toBe(401);
     expect(mail.sendOtpEmail).not.toHaveBeenCalled();
     expect((await s.login(email, STRANGER)).status).toBe(200);
   });

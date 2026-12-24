@@ -365,8 +365,8 @@ describe("POST /tenants/verify-email", () => {
       })
     );
 
-    // Already verified — should get validation error not auth error
-    expect(res.status).toBe(400);
+    // Already verified — same answer as any other code that doesn't work
+    expect(res.status).toBe(401);
   });
 
   it("rejects OTP for nonexistent tenant", async () => {
@@ -381,6 +381,6 @@ describe("POST /tenants/verify-email", () => {
       })
     );
 
-    expect(res.status).toBe(404);
+    expect(res.status).toBe(401);
   });
 });

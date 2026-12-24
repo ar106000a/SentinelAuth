@@ -24,12 +24,8 @@ export function RegisterForm() {
   const botCheckRef = useRef<HTMLDivElement>(null);
   const botCheck = useBotCheck(botCheckRef);
 
-  /** Copy for the refusals this form can explain better than the API. */
   const errorMessage = (err: unknown): string => {
     if (!(err instanceof ApiError)) return "Something went wrong. Try again.";
-    if (err.code === "RATE_LIMITED") {
-      return "Too many sign-ups from your network. Try again in a few minutes.";
-    }
     if (err.code === "BOT_CHECK_FAILED" && botCheck.state() === "not_loaded") {
       return "The bot check couldn't load. Turn off any ad blocker for this page, then reload it.";
     }

@@ -31,6 +31,7 @@ const EVENT_LABELS: Record<string, string> = {
   tenant_password_reset: "Admin password reset",
   key_rotated: "API keys rotated",
   secret_key_rolled: "Secret key rolled",
+  previous_secret_key_revoked: "Old secret key turned off",
   publishable_key_rolled: "Publishable key rolled",
   signing_key_rotated: "Signing key rotated",
   transport_changed: "Token transport changed",
@@ -91,6 +92,7 @@ export const EVENT_GROUPS: { label: string; all: string; types: string[] }[] = [
     all: "All admin events",
     types: [
       "secret_key_rolled",
+      "previous_secret_key_revoked",
       "publishable_key_rolled",
       "signing_key_rotated",
       "key_rotated",

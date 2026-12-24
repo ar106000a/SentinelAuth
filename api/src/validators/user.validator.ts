@@ -1,14 +1,19 @@
 import { z } from "zod";
 import { botCheckTokenSchema } from "./bot-check.validator";
+import {
+  emailSchema,
+  enteredPasswordSchema,
+  fingerprintSchema,
+} from "./fields";
 
 export const registerUserSchema = z.object({
-  email: z.email().toLowerCase().trim(),
+  email: emailSchema,
   password: z.string().min(8).max(128),
   botCheckToken: botCheckTokenSchema,
 });
 
 export const verifyUserEmailSchema = z.object({
-  email: z.email().toLowerCase().trim(),
+  email: emailSchema,
   otp: z
     .string()
     .length(6, "OTP must be exactly 6 digits")
@@ -18,17 +23,17 @@ export const verifyUserEmailSchema = z.object({
   password: z.string().max(128).optional(),
 });
 export const loginUserSchema = z.object({
-  email: z.email().toLowerCase().trim(),
-  password: z.string().min(1, "Password is required"),
-  fingerprint: z.string().nullable().optional(),
+  email: emailSchema,
+  password: enteredPasswordSchema,
+  fingerprint: fingerprintSchema,
 });
 
 export const userForgotPasswordSchema = z.object({
-  email: z.string().toLowerCase().trim(),
+  email: emailSchema,
 });
 
 export const userResetPasswordSchema = z.object({
-  email: z.string().toLowerCase().trim(),
+  email: emailSchema,
   otp: z
     .string()
     .length(6, "OTP must be exactly 6 digits")

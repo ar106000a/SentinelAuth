@@ -72,17 +72,30 @@ afterAll(async () => {
 
 describe("Phase 4 — Domain endpoints, settings, /health, and transport_changed audit", () => {
   it("blocks benchmark and private probe address ranges, including IPv6", () => {
-    expect(isDisallowedProbeAddress("198.18.0.1", 4)).toBe(true);
-    expect(isDisallowedProbeAddress("198.19.255.255", 4)).toBe(true);
-    expect(isDisallowedProbeAddress("93.184.216.34", 4)).toBe(false);
-    expect(isDisallowedProbeAddress("127.0.0.1", 4)).toBe(true);
-    expect(isDisallowedProbeAddress("::", 6)).toBe(true);
-    expect(isDisallowedProbeAddress("::1", 6)).toBe(true);
-    expect(isDisallowedProbeAddress("fc00::1", 6)).toBe(true);
-    expect(isDisallowedProbeAddress("fe80::1", 6)).toBe(true);
-    expect(isDisallowedProbeAddress("::ffff:127.0.0.1", 6)).toBe(true);
-    expect(isDisallowedProbeAddress("::ffff:7f00:1", 6)).toBe(true);
-    expect(isDisallowedProbeAddress("2606:4700:4700::1111", 6)).toBe(false);
+    expect(isDisallowedProbeAddress("198.18.0.1")).toBe(true);
+    expect(isDisallowedProbeAddress("198.19.255.255")).toBe(true);
+    expect(isDisallowedProbeAddress("93.184.216.34")).toBe(false);
+    expect(isDisallowedProbeAddress("127.0.0.1")).toBe(true);
+    expect(isDisallowedProbeAddress("::")).toBe(true);
+    expect(isDisallowedProbeAddress("::1")).toBe(true);
+    expect(isDisallowedProbeAddress("fc00::1")).toBe(true);
+    expect(isDisallowedProbeAddress("fe80::1")).toBe(true);
+    expect(isDisallowedProbeAddress("::ffff:127.0.0.1")).toBe(true);
+    expect(isDisallowedProbeAddress("::ffff:7f00:1")).toBe(true);
+    expect(isDisallowedProbeAddress("2606:4700:4700::1111")).toBe(false);
+  });
+
+  it.each([
+    ["192.0.0.170", "set aside for protocols"],
+    ["224.0.0.1", "multicast"],
+    ["255.255.255.255", "broadcast"],
+    ["::7f00:1", "an old way to write 127.0.0.1"],
+    ["64:ff9b::a9fe:a9fe", "169.254.169.254 behind NAT64"],
+    ["2002:7f00:1::", "127.0.0.1 behind 6to4"],
+    ["fec0::1", "site-local"],
+    ["ff02::1", "multicast"],
+  ])("blocks %s, which is no public address", (address) => {
+    expect(isDisallowedProbeAddress(address)).toBe(true);
   });
 
   it.each([

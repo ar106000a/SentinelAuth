@@ -129,30 +129,19 @@ export async function getRiskDistribution(
   if (fromDate) conditions.push(gte(riskLogs.createdAt, fromDate));
   if (toDate) conditions.push(lte(riskLogs.createdAt, toDate));
 
-  // Fetch all relevant risk scores in one query and bucket client-side
-  // (avoids complex CASE WHEN SQL while keeping a single round-trip)
+  // Which band (1 to 5) a score is in; between two bands, the lower one.
+  const band = sql<number>`greatest(ceil(${riskLogs.riskScore}::numeric * 5), 1)::int`;
   const rows = await adminDb
-    .select({ riskScore: riskLogs.riskScore })
+    .select({ band, count: sql<number>`count(*)::int` })
     .from(riskLogs)
-    .where(and(...conditions));
-
-  const counts = new Map<number, number>(RISK_BANDS.map((b) => [b.min, 0]));
-
-  for (const { riskScore } of rows) {
-    if (riskScore === null) continue;
-    const band = RISK_BANDS.find(
-      (b) => riskScore >= b.min && riskScore <= b.max
-    );
-    if (band) {
-      counts.set(band.min, (counts.get(band.min) ?? 0) + 1);
-    }
-  }
+    .where(and(...conditions))
+    .groupBy(band);
 
   return {
-    buckets: RISK_BANDS.map((b) => ({
+    buckets: RISK_BANDS.map((b, i) => ({
       min: b.min,
       max: b.max,
-      count: counts.get(b.min) ?? 0,
+      count: rows.find((r) => r.band === i + 1)?.count ?? 0,
     })),
   };
 }

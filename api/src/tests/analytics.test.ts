@@ -311,6 +311,26 @@ describe("GET /dashboard/analytics/mfa-rate", () => {
 // ─── GET /dashboard/analytics/risk-distribution ───────────────────────────────
 
 describe("GET /dashboard/analytics/risk-distribution", () => {
+  it("counts each score once, one between two bands in the lower", async () => {
+    const day = new Date("2001-06-15T12:00:00Z");
+    await adminDb.insert(riskLogs).values(
+      [0, 0.1, 0.2, 0.21, 0.55, 0.8, 0.95, 1].map((riskScore) => ({
+        tenantId: dashboardTenantId,
+        eventType: "login_success",
+        riskScore,
+        createdAt: day,
+      }))
+    );
+    const res = await app.request(
+      "/dashboard/analytics/risk-distribution?fromDate=2001-06-15&toDate=2001-06-16",
+      { headers: dashboardHeaders() }
+    );
+    const { data } = (await res.json()) as ApiSuccessResponse<{
+      buckets: { count: number }[];
+    }>;
+    expect(data.buckets.map((b) => b.count)).toEqual([3, 1, 1, 1, 2]);
+  });
+
   it("returns 200 with exactly 5 buckets", async () => {
     const res = await app.fetch(
       new Request("http://localhost/dashboard/analytics/risk-distribution", {

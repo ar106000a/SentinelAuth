@@ -1,12 +1,11 @@
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import {
-  chargeAttempt,
-  revokeToken,
+  checkEmailedCode,
+  codeRefused,
   consumeToken,
-  timingSafeCompare,
-  revokeUnusedTokens,
-  MAX_ATTEMPTS,
 } from "../lib/otp-attempts";
+import { resetLoginLimits } from "../lib/account-limits";
+import { inBackground } from "../lib/background";
 import { adminDb } from "../db";
 import { otpTokens, riskLogs, tenants, tenantSessions } from "../db/schema";
 import { AuthenticationError, ValidationError } from "../utils/error";
@@ -74,10 +73,26 @@ export async function loginTenant(
   const rawToken = randomBytes(32).toString("hex");
   const tokenHash = sha256(rawToken);
   const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
-  await adminDb.insert(tenantSessions).values({
-    tenantId: tenant.id,
-    tokenHash,
-    expiresAt,
+  await adminDb.transaction(async (tx) => {
+    // Checking the password takes a moment. If it was reset meanwhile, this
+    // login is refused; a reset that comes later waits, and ends the session.
+    const [unchanged] = await tx
+      .select({ id: tenants.id })
+      .from(tenants)
+      .where(
+        and(
+          eq(tenants.id, tenant.id),
+          eq(tenants.passwordHash, tenant.passwordHash)
+        )
+      )
+      .limit(1)
+      .for("share");
+    if (!unchanged) throw new AuthenticationError("Invalid email or password.");
+    await tx.insert(tenantSessions).values({
+      tenantId: tenant.id,
+      tokenHash,
+      expiresAt,
+    });
   });
 
   return {
@@ -192,41 +207,45 @@ export async function tenantForgotPassword(adminEmail: string): Promise<void> {
     }
   }
 
-  //Retrieving the tenant from db
+  // After the answer: looking the customer up and sending the email take time
+  // that would show whether there is an account.
+  inBackground("customer_password_reset_code", () =>
+    sendResetCode(normalizedEmail)
+  );
+}
+
+async function sendResetCode(adminEmail: string): Promise<void> {
   const [tenant] = await adminDb
     .select({ id: tenants.id, isVerified: tenants.isVerified })
     .from(tenants)
-    .where(eq(tenants.adminEmail, normalizedEmail))
+    .where(eq(tenants.adminEmail, adminEmail))
     .limit(1);
+  if (!tenant || !tenant.isVerified) return;
 
-  if (!tenant || !tenant.isVerified) {
-    return;
-  }
-
-  await adminDb
-    .update(otpTokens)
-    .set({ usedAt: new Date() })
-    .where(
-      and(
-        eq(otpTokens.tenantId, tenant.id),
-        eq(otpTokens.type, "password_reset"),
-        sql`used_at IS null`
-      )
-    );
-
+  // Sent before it is stored: if that fails, the earlier code keeps working.
   const { rawOtp, otpHash } = generateOtp();
-  const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
-
-  await adminDb.insert(otpTokens).values({
-    tenantId: tenant.id,
-    userId: null,
-    tokenHash: otpHash,
-    type: "password_reset",
-    expiresAt,
+  await sendOtpEmail(adminEmail, rawOtp, "password_reset");
+  await adminDb.transaction(async (tx) => {
+    await tx
+      .update(otpTokens)
+      .set({ usedAt: new Date() })
+      .where(
+        and(
+          eq(otpTokens.tenantId, tenant.id),
+          // Not the codes of the customer's own users.
+          isNull(otpTokens.userId),
+          eq(otpTokens.type, "password_reset"),
+          isNull(otpTokens.usedAt)
+        )
+      );
+    await tx.insert(otpTokens).values({
+      tenantId: tenant.id,
+      userId: null,
+      tokenHash: otpHash,
+      type: "password_reset",
+      expiresAt: new Date(Date.now() + 10 * 60 * 1000),
+    });
   });
-
-  await sendOtpEmail(normalizedEmail, rawOtp, "password_reset");
-  return;
 }
 
 export interface TenantResetPasswordInput {
@@ -240,93 +259,59 @@ export async function tenantResetPassword(
   ipAddress?: string
 ): Promise<void> {
   const { adminEmail, otp, newPassword } = input;
-  const [tenant] = await adminDb
-    .select({ id: tenants.id, isVerified: tenants.isVerified })
-    .from(tenants)
-    .where(eq(tenants.adminEmail, adminEmail))
-    .limit(1);
-
-  if (!tenant || !tenant.isVerified) {
-    throw new AuthenticationError("Invalid or expired reset code");
-  }
-
-  const [token] = await adminDb
-    .select()
-    .from(otpTokens)
-    .where(
-      and(
-        eq(otpTokens.tenantId, tenant.id),
-        isNull(otpTokens.userId),
-        eq(otpTokens.type, "password_reset"),
-        isNull(otpTokens.usedAt),
-        sql`expires_at > NOW()`
-      )
-    )
-    .orderBy(sql`created_at DESC`)
-    .limit(1);
-
-  if (!token) {
-    throw new AuthenticationError("Invalid or expired reset code");
-  }
-
-  const attempts = await chargeAttempt(token.id);
-  if (attempts === null) {
-    throw new AuthenticationError("Invalid or expired reset code");
-  }
-
-  const otpHash = sha256(otp);
-  const isValid = timingSafeCompare(otpHash, token.tokenHash);
-
-  if (!isValid) {
-    if (attempts >= MAX_ATTEMPTS) {
-      await revokeToken(token.id);
-      throw new ValidationError(
-        "Submitted wrong code too many times. Request a new one."
-      );
-    }
-    throw new AuthenticationError("Invalid or expired reset code");
-  }
-
-  const consumed = await consumeToken(token.id);
-  if (!consumed) {
-    throw new AuthenticationError("Invalid or expired reset code");
-  }
-
-  // HIBP check on new password
-  const isPwned = await isPasswordPwned(newPassword);
-  if (isPwned) {
+  // Before the code is used up, so a refused password doesn't cost one.
+  if (await isPasswordPwned(newPassword)) {
     throw new ValidationError(
       "This password has appeared in a known data breach. Please choose a different password."
     );
   }
 
-  // Hash new password
-  const passwordHash = await hashPassword(newPassword);
+  const [tenant] = await adminDb
+    .select({ id: tenants.id, isVerified: tenants.isVerified })
+    .from(tenants)
+    .where(eq(tenants.adminEmail, adminEmail))
+    .limit(1);
+  if (!tenant || !tenant.isVerified) throw codeRefused();
 
-  // Update password
-  await adminDb
-    .update(tenants)
-    .set({ passwordHash, updatedAt: new Date() })
-    .where(eq(tenants.id, tenant.id));
-
-  // Invalidate all dashboard sessions — password changed
-  await adminDb
-    .delete(tenantSessions)
-    .where(eq(tenantSessions.tenantId, tenant.id));
-
-  // Revoke other unused password_reset tokens for this tenant
-  await revokeUnusedTokens({
+  const codeId = await checkEmailedCode({
     tenantId: tenant.id,
     userId: null,
     type: "password_reset",
+    code: otp,
   });
+  const passwordHash = await hashPassword(newPassword);
 
-  // Log risk event
-  await adminDb.insert(riskLogs).values({
-    tenantId: tenant.id,
-    userId: null,
-    eventType: "tenant_password_reset",
-    mfaTriggered: false,
-    ipAddress: ipAddress ?? null,
+  await adminDb.transaction(async (tx) => {
+    // First, because it locks the customer: a login that is being finished
+    // right now either waits and is refused, or its session is deleted below.
+    await tx
+      .update(tenants)
+      .set({ passwordHash, updatedAt: new Date() })
+      .where(eq(tenants.id, tenant.id));
+    if (!(await consumeToken(codeId, tx))) throw codeRefused();
+
+    await tx
+      .update(otpTokens)
+      .set({ usedAt: new Date() })
+      .where(
+        and(
+          eq(otpTokens.tenantId, tenant.id),
+          isNull(otpTokens.userId),
+          eq(otpTokens.type, "password_reset"),
+          isNull(otpTokens.usedAt)
+        )
+      );
+    // Invalidate all dashboard sessions — password changed
+    await tx
+      .delete(tenantSessions)
+      .where(eq(tenantSessions.tenantId, tenant.id));
+    await tx.insert(riskLogs).values({
+      tenantId: tenant.id,
+      userId: null,
+      eventType: "tenant_password_reset",
+      mfaTriggered: false,
+      ipAddress: ipAddress ?? null,
+    });
   });
+  await resetLoginLimits({ to: "dashboard", email: adminEmail });
 }

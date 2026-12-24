@@ -325,6 +325,14 @@ export function rollSecretKey() {
   );
 }
 
+/** Turns the key that a roll replaced off before its 24 hours are over. */
+export function revokePreviousSecretKey() {
+  return apiFetch<{ message: string }>(
+    "/dashboard/keys/secret/revoke-previous",
+    { method: "POST" }
+  );
+}
+
 export function rollPublishableKey() {
   return apiFetch<{ publishableKey: string; previousKeyExpiresAt: string }>(
     "/dashboard/keys/publishable/roll",

@@ -8,7 +8,7 @@
  *     signed with the old key can no longer be verified, so every session is
  *     revoked and users sign in again.
  */
-import { eq, sql } from "drizzle-orm";
+import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { adminDb } from "../db/index";
 import { riskLogs, sessions, tenants } from "../db/schema";
 import { NotFoundError } from "../utils/error";
@@ -20,9 +20,7 @@ import {
 import { generatePublishableKey } from "../lib/api-keys";
 import { rsaPublicJwk, type RsaSigningJwk } from "../lib/jwk";
 import { env } from "../config/env";
-
-const UUID_PATTERN =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+import { isUuid } from "../utils/sql";
 
 /** Where a tenant's public signing keys are published (JWKS, RFC 7517). */
 export function jwksUrl(tenantId: string): string {
@@ -37,7 +35,7 @@ export function jwksUrl(tenantId: string): string {
 export async function getTenantJwks(
   tenantId: string
 ): Promise<{ keys: RsaSigningJwk[] }> {
-  if (!UUID_PATTERN.test(tenantId)) throw new NotFoundError("Tenant");
+  if (!isUuid(tenantId)) throw new NotFoundError("Tenant");
   const [t] = await adminDb
     .select({ publicKey: tenants.publicKey, isVerified: tenants.isVerified })
     .from(tenants)
@@ -139,6 +137,25 @@ export async function rollSecretKey(
   };
 }
 
+/** Ends the overlap of a roll early, for an old secret key that leaked. */
+export async function revokePreviousSecretKey(
+  tenantId: string,
+  ipAddress?: string
+): Promise<void> {
+  const [row] = await adminDb
+    .update(tenants)
+    .set({
+      previousSecretKeyHash: null,
+      previousSecretKeyExpiresAt: null,
+      updatedAt: new Date(),
+    })
+    .where(
+      and(eq(tenants.id, tenantId), isNotNull(tenants.previousSecretKeyHash))
+    )
+    .returning({ id: tenants.id });
+  if (row) await audit(tenantId, "previous_secret_key_revoked", ipAddress);
+}
+
 export interface PublishableKeyRollOutput {
   publishableKey: string;
   previousKeyExpiresAt: string;
@@ -176,7 +193,7 @@ export async function rotateSigningKey(
   tenantId: string,
   ipAddress?: string
 ): Promise<SigningKeyRotationOutput> {
-  const { publicKey, privateKey } = generateRSAKeyPair();
+  const { publicKey, privateKey } = await generateRSAKeyPair();
 
   const [row] = await adminDb
     .update(tenants)

@@ -219,6 +219,9 @@ vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
 
 [MIT](LICENSE)
 
+This product includes GeoLite data created by MaxMind, available from
+<https://www.maxmind.com>.
+
 ---
 
 <div align="center">

@@ -1,5 +1,6 @@
 import { ForbiddenError, ValidationError } from "../utils/error";
 import { isRateLimitDisabled, limit, otpLayer } from "../lib/rate-limiter";
+import { waitText } from "../utils/wait";
 import { isPasswordPwned } from "./hibp.service";
 
 /*
@@ -73,13 +74,7 @@ export const NEW_CODE_SENT =
 
 /** What to tell someone who has to wait `seconds` for their next code. */
 export function waitForCode(seconds: number): string {
-  const wait =
-    seconds <= 60
-      ? "a minute"
-      : seconds < 3600
-        ? `${Math.ceil(seconds / 60)} minutes`
-        : `${Math.ceil(seconds / 3600)} hours`;
-  return `Enter the last code we emailed you, or ask for another in ${wait}.`;
+  return `Enter the last code we emailed you, or ask for another in ${waitText(seconds)}.`;
 }
 
 /** The answer to signing in before the email is confirmed. */

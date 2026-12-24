@@ -120,6 +120,13 @@
       "when": 1798033101712,
       "tag": "0016_bot_check",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1798056082021,
+      "tag": "0017_sign_in_indexes",
+      "breakpoints": true
     }
   ]
 }

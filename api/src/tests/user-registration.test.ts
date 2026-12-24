@@ -296,11 +296,7 @@ describe("POST /api/auth/verify-email", () => {
         }),
       })
     );
-    expect(lockoutResponse.status).toBe(400);
-    const lockoutBody = (await lockoutResponse.json()) as {
-      error: { message: string };
-    };
-    expect(lockoutBody.error.message).toContain("too many times");
+    expect(lockoutResponse.status).toBe(401);
 
     const [lockedToken] = await adminDb
       .select({
@@ -363,7 +359,7 @@ describe("POST /api/auth/verify-email", () => {
     expect(res.status).toBe(401);
   });
 
-  it("rejects already verified user with 400", async () => {
+  it("rejects already verified user with 401", async () => {
     const res = await app.fetch(
       new Request("http://localhost/api/auth/verify-email", {
         method: "POST",
@@ -375,10 +371,10 @@ describe("POST /api/auth/verify-email", () => {
       })
     );
 
-    expect(res.status).toBe(400);
+    expect(res.status).toBe(401);
   });
 
-  it("rejects nonexistent user with 404", async () => {
+  it("rejects nonexistent user with 401", async () => {
     const res = await app.fetch(
       new Request("http://localhost/api/auth/verify-email", {
         method: "POST",
@@ -390,7 +386,7 @@ describe("POST /api/auth/verify-email", () => {
       })
     );
 
-    expect(res.status).toBe(404);
+    expect(res.status).toBe(401);
   });
 
   it("rejects expired OTP with 401", async () => {

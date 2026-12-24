@@ -1,5 +1,5 @@
 import { describe, it, expect, afterAll, beforeAll } from "vitest";
-import { db, adminDb } from "../db";
+import { db, adminDb, adminPool, pool } from "../db";
 import {
   tenants,
   users,
@@ -12,6 +12,7 @@ import { withTenant } from "../db/with-tenant";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { eq, sql } from "drizzle-orm";
 import * as schema from "../db/schema";
+import { env } from "../config/env";
 import { PoolClient } from "pg";
 
 // Test tenant data
@@ -106,5 +107,51 @@ describe("RLS tenant isolation", () => {
     for (const table of tables) {
       await expect(db.select().from(table)).resolves.toHaveLength(0);
     }
+  });
+});
+
+describe("rights of the app's database user", () => {
+  const appUser = new URL(env.DATABASE_APP_URL).username;
+
+  it("reaches only tables whose row rules can't be switched off", async () => {
+    const { rows } = await adminPool.query(
+      `SELECT relname FROM pg_class
+       WHERE relkind = 'r' AND relnamespace = 'public'::regnamespace
+         AND NOT (relrowsecurity AND relforcerowsecurity)
+         AND has_table_privilege($1, oid, 'SELECT, INSERT, UPDATE, DELETE')`,
+      [appUser]
+    );
+    expect(rows).toEqual([]);
+  });
+
+  it("can't read the tenants with their keys", async () => {
+    await expect(db.select().from(tenants)).rejects.toMatchObject({
+      cause: { message: "permission denied for table tenants" },
+    });
+  });
+
+  it("gets no rights on a new table by itself", async () => {
+    const client = await adminPool.connect();
+    try {
+      await client.query("BEGIN; CREATE TABLE new_table (id int)");
+      const { rows } = await client.query(
+        "SELECT has_table_privilege($1, 'new_table', 'SELECT') AS readable",
+        [appUser]
+      );
+      expect(rows).toEqual([{ readable: false }]);
+    } finally {
+      await client.query("ROLLBACK");
+      client.release();
+    }
+  });
+});
+
+describe("time zone", () => {
+  it.each([
+    ["admin", adminPool],
+    ["app", pool],
+  ])("is UTC on the %s connection", async (_name, connections) => {
+    const { rows } = await connections.query("SHOW timezone");
+    expect(rows).toEqual([{ TimeZone: "UTC" }]);
   });
 });

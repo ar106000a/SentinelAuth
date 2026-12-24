@@ -84,6 +84,34 @@ deployment) are listed by release date.
 
 ### Security
 
+- **Limits on guessing now follow the account, not just the address.** Wrong
+  passwords are limited to 100 at once, then 50 an hour and 300 a day for each
+  account; wrong two-factor codes to 10 at once and 30 a day; emailed sign-in
+  codes to 5 at once and 30 a day. An address the owner signed in from before is
+  not held up by a stranger's guesses, and a password reset clears the limits.
+- **An authenticator code works once**, and an emailed sign-in code only for the
+  sign-in it was sent for.
+- **"Turn off old key"** on the API keys page ends a rolled secret key at once
+  instead of after 24 hours (`POST /dashboard/keys/secret/revoke-previous`).
+- **Deleting a user also clears their traces in the security log:** address,
+  browser, device and location. The events stay, without saying whose they were.
+- **A password reset or deletion also stops sign-ins that are being finished** at
+  that moment.
+- Wrong, expired and used codes, and addresses without an account, all get the
+  same answer.
+- Changes in the dashboard are only accepted from its own pages
+  (`ORIGIN_NOT_ALLOWED`).
+- If the risk engine's answer holds no usable score, the app's setting for an
+  unreachable engine applies.
+- Requests are limited to 64 KB (webhooks 1 MB), and every field has a maximum
+  length. Emailed codes are stored as keyed hashes. An IPv6 network counts as one
+  visitor. The request log leaves out query strings.
+- The API's database user can only reach the tables that hold tenants' own data.
+- Every package was brought up to date; `pnpm audit --prod` reports nothing.
+- Self-hosting: the containers sit on separate networks with fewer rights and
+  capped logs, and Caddy limits request sizes. The local `docker-compose.yml`
+  listens on this computer only. See the new update commands in
+  `deploy/README.md`.
 - **A new browser after several wrong passwords always needs a code.** With 4 or
   more wrong passwords on an account in the last hour, a sign-in from a browser
   that account has not used before is asked for a code, whatever its risk score,
@@ -206,6 +234,23 @@ deployment) are listed by release date.
 - **Dashboard logins are blocked after repeated wrong passwords.** 20 wrong
   passwords from one address within 10 minutes block its dashboard logins for 30
   minutes, as sign-ins to apps already were. The two are counted apart. The owner
+- **One slow outside service no longer holds up everyone's sign-ins.** The risk
+  engine, the email provider and the breached-password check are called without
+  keeping a database connection busy.
+- "Too many requests" answers say how long to wait, in the same shape as every
+  other error, and the dashboard shows that text.
+- The dashboard shows an error page when the API can't be reached, instead of
+  sending people to the sign-in page, and its "Try again" button works.
+- Restarting the API finishes running requests and unsent emails first.
+- The API no longer goes down when its database restarts or a connection to it
+  breaks. Only the requests waiting for the database at that moment fail.
+- Self-hosting: replacing the containers takes a few seconds instead of about 20,
+  and the database always gets the time it needs to stop. Needs Docker 25 or
+  newer. `deploy/README.md` now also covers restoring a backup, a changed
+  `Caddyfile` and disk space.
+- Times are right when the database server is not set to UTC, and the security
+  log stays fast with millions of rows (migration `0017`).
+- `/ping` is gone; use `/health`.
   can still sign in from another address.
 - **One script can no longer sign up thousands of people.** Every sign-up sends
   an email, and the only limit was two a second per address. One address can now
@@ -256,7 +301,7 @@ deployment) are listed by release date.
 - The dashboard site shows its own fonts (Space Grotesk, Inter, JetBrains Mono)
   instead of the visitor's system font.
 
-## @sentinelauth/sdk and @sentinelauth/react 0.4.0 — not published yet
+## @sentinelauth/sdk and @sentinelauth/react 0.4.0 — 2026-12-23
 
 ### Added
 

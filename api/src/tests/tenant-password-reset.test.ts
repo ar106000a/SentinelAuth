@@ -4,6 +4,7 @@ import { adminDb } from "../db/index.js";
 import { tenants, otpTokens } from "../db/schema/index.js";
 import { eq, and, sql } from "drizzle-orm";
 import { cleanupTenants } from "./utils/seed.js";
+import { backgroundWorkDone } from "../lib/background.js";
 import { generateOtp } from "../utils/crypto.js";
 import type {
   ApiSuccessResponse,
@@ -65,6 +66,7 @@ describe("POST /tenants/forgot-password", () => {
         body: JSON.stringify({ adminEmail: TENANT_EMAIL }),
       })
     );
+    await backgroundWorkDone();
 
     const body =
       (await res.json()) as ApiSuccessResponse<ForgotPasswordResponse>;
@@ -81,6 +83,7 @@ describe("POST /tenants/forgot-password", () => {
         body: JSON.stringify({ adminEmail: "ghost@sentineltest.com" }),
       })
     );
+    await backgroundWorkDone();
 
     // Same response as registered email
     expect(res.status).toBe(200);
@@ -97,6 +100,7 @@ describe("POST /tenants/forgot-password", () => {
         body: JSON.stringify({ adminEmail: "not-an-email" }),
       })
     );
+    await backgroundWorkDone();
 
     expect(res.status).toBe(400);
   });
@@ -110,6 +114,7 @@ describe("POST /tenants/forgot-password", () => {
         body: JSON.stringify({ adminEmail: TENANT_EMAIL }),
       })
     );
+    await backgroundWorkDone();
 
     await app.fetch(
       new Request("http://localhost/tenants/forgot-password", {
@@ -118,6 +123,7 @@ describe("POST /tenants/forgot-password", () => {
         body: JSON.stringify({ adminEmail: TENANT_EMAIL }),
       })
     );
+    await backgroundWorkDone();
 
     // Only one unused token should exist
     const unusedTokens = await adminDb
@@ -145,6 +151,7 @@ describe("POST /tenants/reset-password", () => {
         body: JSON.stringify({ adminEmail: TENANT_EMAIL }),
       })
     );
+    await backgroundWorkDone();
 
     // Inject known OTP
     const { rawOtp, otpHash } = generateOtp();
@@ -215,6 +222,7 @@ describe("POST /tenants/reset-password", () => {
         body: JSON.stringify({ adminEmail: TENANT_EMAIL }),
       })
     );
+    await backgroundWorkDone();
 
     const res = await app.fetch(
       new Request("http://localhost/tenants/reset-password", {
@@ -313,6 +321,7 @@ describe("POST /tenants/reset-password", () => {
         body: JSON.stringify({ adminEmail: TENANT_EMAIL }),
       })
     );
+    await backgroundWorkDone();
 
     const { rawOtp, otpHash } = generateOtp();
     await adminDb

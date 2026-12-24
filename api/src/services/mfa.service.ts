@@ -8,9 +8,10 @@ import {
   chargeAttempt,
   revokeToken,
   consumeToken,
-  timingSafeCompare,
   MAX_ATTEMPTS,
 } from "../lib/otp-attempts";
+import { limitWrongAnswers } from "../lib/account-limits";
+import { redis } from "../lib/redis";
 import { generateSecret, generateURI, verify } from "otplib";
 import QRCode from "qrcode";
 import {
@@ -21,6 +22,7 @@ import {
 import {
   decryptMfaSecret,
   encryptMfaSecret,
+  hashOtp,
   sha256,
   verifyPassword,
 } from "../utils/crypto";
@@ -134,7 +136,7 @@ export async function enableMfa(
         "MFA has not been initiated. Call /mfa/setup first."
       );
     }
-    const isValid = await verifyTotpCode(user.mfaSecret, code);
+    const isValid = await verifyTotpCode(userId, user.mfaSecret, code);
 
     if (!isValid) {
       throw new AuthenticationError("Invalid authentication code");
@@ -161,10 +163,8 @@ export interface DisableMfaInput {
 }
 export async function disableMfa(input: DisableMfaInput): Promise<void> {
   const { tenantId, userId, password, code } = input;
-  await withTenant(tenantId, async (client: PoolClient) => {
-    const tenantDb = drizzle(client, { schema });
-
-    const [user] = await tenantDb
+  const user = await withTenant(tenantId, async (client: PoolClient) => {
+    const [found] = await drizzle(client, { schema })
       .select({
         passwordHash: users.passwordHash,
         mfaEnabled: users.mfaEnabled,
@@ -173,29 +173,35 @@ export async function disableMfa(input: DisableMfaInput): Promise<void> {
       .from(users)
       .where(and(eq(users.id, userId), eq(users.tenantId, tenantId)))
       .limit(1);
+    return found;
+  });
 
-    if (!user) {
-      throw new NotFoundError("User");
-    }
-    if (!user.mfaEnabled || !user.mfaSecret) {
-      throw new ValidationError("MFA is not enabled.");
-    }
+  if (!user) {
+    throw new NotFoundError("User");
+  }
+  const { passwordHash, mfaEnabled, mfaSecret } = user;
+  if (!mfaEnabled || !mfaSecret) {
+    throw new ValidationError("MFA is not enabled.");
+  }
+
+  // Limited: a stolen access token gets this far, and must not be a way to
+  // find out the password.
+  await limitWrongAnswers({ tenantId, userId }, async () => {
     // Accounts created through Google have no password; for them the
     // authenticator code below (plus the signed-in session) is the proof.
-    if (user.passwordHash) {
-      const passwordValid = password
-        ? await verifyPassword(user.passwordHash, password)
-        : false;
-      if (!passwordValid) {
-        throw new AuthenticationError("Invalid Password!");
-      }
+    if (
+      passwordHash &&
+      !(password && (await verifyPassword(passwordHash, password)))
+    ) {
+      throw new AuthenticationError("Invalid Password!");
     }
-
-    const isValid = await verifyTotpCode(user.mfaSecret, code);
-
-    if (!isValid) {
+    if (!(await verifyTotpCode(userId, mfaSecret, code))) {
       throw new AuthenticationError("Invalid authentication code!");
     }
+  });
+
+  await withTenant(tenantId, async (client: PoolClient) => {
+    const tenantDb = drizzle(client, { schema });
     await tenantDb
       .update(users)
       .set({
@@ -220,18 +226,63 @@ const TOTP_STEP_SECONDS = 30;
 /**
  * Accepts the current code and the ones just before and after it, so a code
  * typed as it changes, or from a phone whose clock is a little off, still
- * works. RFC 6238 (section 5.2) recommends allowing no more than one step.
+ * works. RFC 6238 (section 5.2) recommends allowing no more than one step, and
+ * requires that each code works once: someone who sees a code being typed must
+ * not be able to use it as well.
  */
 export async function verifyTotpCode(
+  userId: string,
   encryptedSecret: string,
   code: string
 ): Promise<boolean> {
-  const { valid } = await verify({
+  const result = await verify({
     token: code,
     secret: decryptMfaSecret(encryptedSecret),
     epochTolerance: TOTP_STEP_SECONDS,
   });
-  return valid;
+  if (!result.valid || !("timeStep" in result)) return false;
+
+  // Remembered for longer than the 90 seconds a code can be accepted for.
+  const firstUse = await redis.set(
+    `totp-used:${userId}:${result.timeStep}`,
+    "1",
+    "EX",
+    4 * TOTP_STEP_SECONDS,
+    "NX"
+  );
+  if (firstUse === null) {
+    throw new AuthenticationError(
+      "This code was already used. Wait until your app shows the next one.",
+      "MFA_CODE_USED"
+    );
+  }
+  return true;
+}
+
+/** Whether this is the code emailed for this sign-in. Returns its id. */
+async function findEmailedCode(
+  tenantId: string,
+  userId: string,
+  challengeId: string,
+  code: string
+): Promise<string | null> {
+  return withTenant(tenantId, async (client: PoolClient) => {
+    const [found] = await drizzle(client, { schema })
+      .select({ id: otpTokens.id })
+      .from(otpTokens)
+      .where(
+        and(
+          eq(otpTokens.tenantId, tenantId),
+          eq(otpTokens.userId, userId),
+          eq(otpTokens.type, "mfa_fallback"),
+          eq(otpTokens.tokenHash, hashOtp(code, challengeId)),
+          isNull(otpTokens.usedAt),
+          sql`expires_at > NOW()`
+        )
+      )
+      .limit(1);
+    return found?.id ?? null;
+  });
 }
 
 export interface MfaVerifyInput {
@@ -271,85 +322,54 @@ export async function verifyMfaChallenge(
   if (!tenant?.privateKeyEncrypted) {
     throw new AuthenticationError("Tenant configuration error.");
   }
+  const { privateKeyEncrypted } = tenant;
 
-  let accessToken!: string;
-  let refreshToken!: string;
-  let cookieMaxAgeSeconds!: number;
-  let userId!: string;
+  const invalidChallenge = () =>
+    new AuthenticationError("Invalid or expired session challenge!");
 
-  await withTenant(tenantId, async (client: PoolClient) => {
-    const tenantDb = drizzle(client, { schema });
-
-    const challengeHash = sha256(sessionChallenge);
-
-    const [token] = await tenantDb
-      .select()
+  const found = await withTenant(tenantId, async (client: PoolClient) => {
+    const [row] = await drizzle(client, { schema })
+      .select({
+        challengeId: otpTokens.id,
+        userId: users.id,
+        mfaEnabled: users.mfaEnabled,
+        mfaSecret: users.mfaSecret,
+      })
       .from(otpTokens)
+      .innerJoin(users, eq(users.id, otpTokens.userId))
       .where(
         and(
           eq(otpTokens.tenantId, tenantId),
           eq(otpTokens.type, "mfa_challenge"),
-          eq(otpTokens.tokenHash, challengeHash),
+          eq(otpTokens.tokenHash, sha256(sessionChallenge)),
           isNull(otpTokens.usedAt),
           sql`expires_at > NOW()`
         )
       )
-      .orderBy(sql`created_at DESC`)
       .limit(1);
+    return row;
+  });
+  if (!found) throw invalidChallenge();
+  const { challengeId, userId, mfaEnabled, mfaSecret } = found;
 
-    if (!token) {
-      throw new AuthenticationError("Invalid or expired session challenge!");
-    }
+  const attempts = await chargeAttempt(challengeId);
+  if (attempts === null) throw invalidChallenge();
 
-    const attempts = await chargeAttempt(token.id);
-    if (attempts === null) {
-      throw new AuthenticationError("Invalid or expired session challenge!");
-    }
+  const emailedCodeId = await limitWrongAnswers(
+    { tenantId, userId },
+    async () => {
+      const usesApp = mfaEnabled && mfaSecret;
+      const emailed = usesApp
+        ? null
+        : await findEmailedCode(tenantId, userId, challengeId, code);
+      const isValid = usesApp
+        ? await verifyTotpCode(userId, mfaSecret, code)
+        : emailed !== null;
+      if (isValid) return emailed;
 
-    const [user] = await tenantDb
-      .select()
-      .from(users)
-      .where(eq(users.id, token.userId!))
-      .limit(1);
-
-    if (!user) {
-      throw new AuthenticationError("User not found");
-    }
-
-    let isValid = false;
-    let fallbackTokenId: string | null = null;
-
-    if (user.mfaEnabled && user.mfaSecret) {
-      isValid = await verifyTotpCode(user.mfaSecret, code);
-    } else {
-      // Check email OTP fallback
-      const codeHash = sha256(code);
-      const [fallbackToken] = await tenantDb
-        .select()
-        .from(otpTokens)
-        .where(
-          and(
-            eq(otpTokens.tenantId, tenantId),
-            eq(otpTokens.userId, user.id),
-            eq(otpTokens.type, "mfa_fallback"),
-            isNull(otpTokens.usedAt),
-            sql`expires_at > NOW()`
-          )
-        )
-        .orderBy(sql`created_at DESC`)
-        .limit(1);
-
-      if (fallbackToken) {
-        isValid = timingSafeCompare(codeHash, fallbackToken.tokenHash);
-        if (isValid) {
-          fallbackTokenId = fallbackToken.id;
-        }
-      }
-    }
-    if (!isValid) {
       await schema.adminDb.insert(riskLogs).values({
         tenantId,
-        userId: user.id,
+        userId,
         eventType: "mfa_failed",
         mfaTriggered: true,
         ipAddress: ipAddress ?? null,
@@ -358,28 +378,36 @@ export async function verifyMfaChallenge(
       });
 
       if (attempts >= MAX_ATTEMPTS) {
-        await revokeToken(token.id);
-        throw new ValidationError(
+        await revokeToken(challengeId);
+        throw new AuthenticationError(
           "Submitted wrong code too many times. Request a new one."
         );
       }
-
       throw new AuthenticationError("Invalid authentication code.");
     }
+  );
 
-    const consumed = await consumeToken(token.id);
-    if (!consumed) {
-      throw new AuthenticationError("Invalid or expired session challenge!");
-    }
-    if (fallbackTokenId) {
-      await consumeToken(fallbackTokenId);
-    }
+  const currentLocation = lookupIp(ipAddress ?? null);
+  const loginHour = new Date().getUTCHours();
 
-    const currentLocation = lookupIp(ipAddress ?? null);
+  const issued = await withTenant(tenantId, async (client: PoolClient) => {
+    const tenantDb = drizzle(client, { schema });
+
+    // Locked before the challenge is used up. A password reset cancels open
+    // challenges: it has either done so by now, or waits for this sign-in and
+    // then ends the session made below.
+    const [user] = await tenantDb
+      .select()
+      .from(users)
+      .where(eq(users.id, userId))
+      .limit(1)
+      .for("no key update");
+    if (!user) throw invalidChallenge();
+    if (!(await consumeToken(challengeId, tenantDb))) throw invalidChallenge();
+    if (emailedCodeId) await consumeToken(emailedCodeId, tenantDb);
 
     const currentProfile =
       (user.loginHourProfile as number[] | null) ?? new Array(24).fill(0);
-    const loginHour = new Date().getUTCHours();
     currentProfile[loginHour] = (currentProfile[loginHour] ?? 0) + 1;
 
     // The sign-in this code was for. Matched by challenge, because someone
@@ -392,7 +420,7 @@ export async function verifyMfaChallenge(
           eq(riskLogs.userId, user.id),
           eq(riskLogs.eventType, "mfa_triggered"),
           gte(riskLogs.createdAt, new Date(Date.now() - 30 * 60 * 1000)),
-          sql`${riskLogs.features}->>'challenge_id' = ${token.id}`
+          sql`${riskLogs.features}->>'challenge_id' = ${challengeId}`
         )
       )
       .limit(1);
@@ -413,7 +441,7 @@ export async function verifyMfaChallenge(
     );
     //Issuing tokens
     const sessionId = randomUUID();
-    accessToken = signJwt(
+    const accessToken = signJwt(
       {
         sub: user.id,
         tenantId,
@@ -421,33 +449,25 @@ export async function verifyMfaChallenge(
         isVerified: user.isVerified,
         sessionId,
       },
-      tenant.privateKeyEncrypted
+      privateKeyEncrypted
     );
 
-    const tokenHash = hashToken(accessToken);
-    const expiresAt = new Date(
-      Date.now() + parseExpiryMs(env.JWT_ACCESS_EXPIRY)
-    );
-    const [session] = await tenantDb
-      .insert(sessions)
-      .values({
-        id: sessionId,
-        tenantId,
-        userId: user.id,
-        tokenHash,
-        isRevoked: false,
-        expiresAt,
-      })
-      .returning({ id: sessions.id });
-
-    const issued = await issueInitialRefreshToken({
-      client,
+    await tenantDb.insert(sessions).values({
+      id: sessionId,
       tenantId,
       userId: user.id,
-      sessionId: session.id,
+      tokenHash: hashToken(accessToken),
+      isRevoked: false,
+      expiresAt: new Date(Date.now() + parseExpiryMs(env.JWT_ACCESS_EXPIRY)),
     });
-    refreshToken = issued.refreshToken;
-    cookieMaxAgeSeconds = issued.cookieMaxAgeSeconds;
+
+    const { refreshToken, cookieMaxAgeSeconds } =
+      await issueInitialRefreshToken({
+        client,
+        tenantId,
+        userId: user.id,
+        sessionId,
+      });
 
     await tenantDb
       .update(users)
@@ -486,12 +506,12 @@ export async function verifyMfaChallenge(
       } as unknown as Record<string, number>,
     });
 
-    userId = user.id;
+    return { accessToken, refreshToken, cookieMaxAgeSeconds };
   });
 
   await recordActiveUser(tenantId, userId);
 
-  return { accessToken, refreshToken, cookieMaxAgeSeconds, userId };
+  return { ...issued, userId };
 }
 // Helper — duplicated from auth.service.ts for now
 function parseExpiryMs(expiry: string): number {

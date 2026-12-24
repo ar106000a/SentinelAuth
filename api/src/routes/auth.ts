@@ -48,15 +48,17 @@ import {
   mfaDisableSchema,
   mfaVerifySchema,
 } from "../validators/mfa.validator";
-import { credentialStuffingGuard } from "../middleware/credential-stuffing";
-import { signUpRateLimit } from "../middleware/rate-limit";
 import {
-  recordFailedAttempt,
-  recordSuccessfulLogin,
-} from "../lib/credential-stuffing";
+  appCodeGuard,
+  appCodeSource,
+  credentialStuffingGuard,
+} from "../middleware/credential-stuffing";
+import { signUpRateLimit } from "../middleware/rate-limit";
+import { limitWrongPasswords } from "../lib/account-limits";
+import { countAttempt } from "../lib/credential-stuffing";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { env } from "../config/env";
-import { signInSource, visitorIp } from "../lib/client-ip";
+import { signInSource, userAgent, visitorIp } from "../lib/client-ip";
 import { verifyRefreshToken } from "../utils/jwt";
 
 import {
@@ -123,7 +125,7 @@ async function readOptionalRefreshBodyToken(
 
 const logoutMeta = (c: Context) => ({
   ipAddress: visitorIp(c),
-  userAgent: c.req.header("user-agent") ?? null,
+  userAgent: userAgent(c),
 });
 
 /**
@@ -196,7 +198,7 @@ auth.post("/register", signUpRateLimit, noteSdk, async (c) => {
   return successResponse(c, result, 201);
 });
 
-auth.post("/verify-email", async (c) => {
+auth.post("/verify-email", appCodeGuard, async (c) => {
   const tenantId = c.get("tenantId");
 
   const body = await c.req.json().catch(() => {
@@ -210,12 +212,10 @@ auth.post("/verify-email", async (c) => {
     );
   }
 
-  const result = await verifyUserEmail({
-    tenantId,
-    email: parsed.data.email,
-    otp: parsed.data.otp,
-    password: parsed.data.password,
-  });
+  const { email, otp, password } = parsed.data;
+  const result = await countAttempt(appCodeSource(c), email, () =>
+    verifyUserEmail({ tenantId, email, otp, password })
+  );
   return successResponse(c, result, 200);
 });
 
@@ -223,8 +223,6 @@ auth.post("/verify-email", async (c) => {
 auth.post("/login", credentialStuffingGuard, noteSdk, async (c) => {
   const tenantId = c.get("tenantId");
   const ip = visitorIp(c);
-  const source = signInSource(c);
-  const userAgent = c.req.header("user-agent") ?? "unknown";
   const body = await c.req.json().catch(() => {
     throw new ValidationError("Request body must be a valid json.");
   });
@@ -235,33 +233,28 @@ auth.post("/login", credentialStuffingGuard, noteSdk, async (c) => {
       parsed.error.issues.map((i) => i.message).join(", ")
     );
   }
-  try {
-    const { refreshToken, cookieMaxAgeSeconds, ...result } = await loginUser({
-      tenantId,
-      email: parsed.data.email,
-      password: parsed.data.password,
-      ipAddress: ip,
-      userAgent,
-      fingerprint: parsed.data.fingerprint ?? null,
-      traceId: c.get("requestId"),
-    });
-    if (source !== null) {
-      await recordSuccessfulLogin(source, parsed.data.email);
-    }
-    return loginResponse(c, { refreshToken, cookieMaxAgeSeconds, ...result });
-  } catch (error) {
-    //log failed attempt before re-throwing
-    if (
-      error instanceof AuthenticationError ||
-      error instanceof ForbiddenError
-    ) {
-      // The audit row (with user, IP and reason) is written by loginUser.
-      if (source !== null) {
-        await recordFailedAttempt(source, parsed.data.email);
-      }
-    }
-    throw error;
-  }
+  const { email, password, fingerprint } = parsed.data;
+  const source = signInSource(c);
+  const output = await countAttempt(
+    source,
+    email,
+    () =>
+      limitWrongPasswords({ to: tenantId, email }, source, () =>
+        loginUser({
+          tenantId,
+          email,
+          password,
+          ipAddress: ip,
+          userAgent: userAgent(c) ?? "unknown",
+          fingerprint: fingerprint ?? null,
+          traceId: c.get("requestId"),
+        })
+      ),
+    // Also "confirm your email first": it shows that there is an account.
+    (error) =>
+      error instanceof AuthenticationError || error instanceof ForbiddenError
+  );
+  return loginResponse(c, output);
 });
 
 // Which extra sign-in methods this app offers (drives the login component).
@@ -286,7 +279,7 @@ auth.post("/oauth/exchange", async (c) => {
     code: parsed.data.code,
     codeVerifier: parsed.data.codeVerifier,
     ipAddress: visitorIp(c),
-    userAgent: c.req.header("user-agent") ?? "unknown",
+    userAgent: userAgent(c) ?? "unknown",
     fingerprint: parsed.data.fingerprint ?? null,
     traceId: c.get("requestId"),
   });
@@ -518,7 +511,7 @@ auth.post("/forgot-password", async (c) => {
   );
 });
 
-auth.post("/reset-password", async (c) => {
+auth.post("/reset-password", appCodeGuard, async (c) => {
   const tenantId = c.get("tenantId");
   const ip = visitorIp(c);
 
@@ -533,13 +526,9 @@ auth.post("/reset-password", async (c) => {
     );
   }
 
-  await userResetPassword({
-    tenantId,
-    email: parsed.data.email,
-    otp: parsed.data.otp,
-    newPassword: parsed.data.newPassword,
-    ipAddress: ip ?? undefined,
-  });
+  await countAttempt(appCodeSource(c), parsed.data.email, () =>
+    userResetPassword({ tenantId, ...parsed.data, ipAddress: ip ?? undefined })
+  );
 
   return successResponse(
     c,
@@ -630,7 +619,7 @@ auth.post("/mfa/disable", userAuth, async (c) => {
 });
 
 // Note: NOT behind userAuth — user isn't authenticated yet at this point
-auth.post("/mfa/verify", async (c) => {
+auth.post("/mfa/verify", appCodeGuard, async (c) => {
   const tenantId = c.get("tenantId");
   const ip = visitorIp(c);
   const body = await c.req.json().catch(() => {
@@ -644,15 +633,20 @@ auth.post("/mfa/verify", async (c) => {
     );
   }
 
-  const { refreshToken, cookieMaxAgeSeconds, ...result } =
-    await verifyMfaChallenge({
-      tenantId,
-      sessionChallenge: parsed.data.sessionChallenge,
-      code: parsed.data.code,
-      ipAddress: ip ?? undefined,
-      userAgent: c.req.header("user-agent") ?? null,
-      fingerprint: parsed.data.fingerprint ?? null,
-    });
+  const { sessionChallenge } = parsed.data;
+  const { refreshToken, cookieMaxAgeSeconds, ...result } = await countAttempt(
+    appCodeSource(c),
+    sessionChallenge,
+    () =>
+      verifyMfaChallenge({
+        tenantId,
+        sessionChallenge,
+        code: parsed.data.code,
+        ipAddress: ip ?? undefined,
+        userAgent: userAgent(c),
+        fingerprint: parsed.data.fingerprint ?? null,
+      })
+  );
 
   const tCtx = c.get("transportContext");
   const originHeader = c.req.header("Origin");

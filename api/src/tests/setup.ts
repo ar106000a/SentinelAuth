@@ -2,6 +2,7 @@
 import { vi } from "vitest";
 import { env } from "../config/env";
 import { pool, adminPool } from "../db";
+import { backgroundWorkDone } from "../lib/background";
 import { redis } from "../lib/redis";
 
 vi.mock("../services/hibp.service.js", () => ({
@@ -27,6 +28,7 @@ env.TURNSTILE_SECRET_KEY = undefined;
 process.env.TRUSTED_PROXY_HOPS = "1";
 
 afterAll(async () => {
+  await backgroundWorkDone();
   await pool.end();
   await adminPool.end();
   redis.disconnect();

@@ -1,13 +1,16 @@
 import argon2 from "argon2";
-import forge from "node-forge";
 import {
   randomBytes,
   createHash,
+  createHmac,
+  generateKeyPair,
+  hkdfSync,
   randomInt,
   createCipheriv,
   createDecipheriv,
   timingSafeEqual as cryptoTimingSafeEqual,
 } from "crypto";
+import { promisify } from "util";
 import { env } from "../config/env";
 import { SECRET_KEY_PREFIX } from "../lib/api-keys";
 
@@ -43,17 +46,20 @@ export async function verifyPassword(
   }
 }
 
-export function generateRSAKeyPair(): {
+/**
+ * A tenant's signing keys: the private one signs access tokens, the public one
+ * verifies them. Made on another thread, because it takes long enough to hold
+ * up every other request.
+ */
+export async function generateRSAKeyPair(): Promise<{
   publicKey: string;
   privateKey: string;
-} {
-  //generate pair of keys..One for signing, one for verifying, (the bits param is the size of generated key, and the e is a start exponent for generation, a seed)
-  const keypair = forge.pki.rsa.generateKeyPair({ bits: 2048, e: 0x10001 }); //e:0x10001 is 65537 in decimel(the standard exponent)
-
-  //converting the keypair into distinct, human readable format PEM(Privacy-Enhanced-Mail)
-  const publicKey = forge.pki.publicKeyToPem(keypair.publicKey);
-  const privateKey = forge.pki.privateKeyToPem(keypair.privateKey);
-  return { publicKey, privateKey };
+}> {
+  return promisify(generateKeyPair)("rsa", {
+    modulusLength: 2048,
+    publicKeyEncoding: { type: "spki", format: "pem" },
+    privateKeyEncoding: { type: "pkcs1", format: "pem" },
+  });
 }
 
 /**
@@ -75,18 +81,37 @@ export function sha256(value: string): string {
   return createHash("sha256").update(value).digest("hex");
 }
 
-// console.log(generateRSAKeyPair()); //use this for testing the key-generation
+let otpKey: Buffer | null = null;
 
-export function generateOtp(): {
+/**
+ * How a one-time code is stored. The plain hash of six digits can be undone by
+ * trying all of them, so someone who can read the database could use the codes
+ * in it; this takes the server's key as well. A code hashed with `boundTo`
+ * only fits together with that same value.
+ */
+export function hashOtp(code: string, boundTo: string = ""): string {
+  otpKey ??= Buffer.from(
+    hkdfSync(
+      "sha256",
+      Buffer.from(env.MASTER_ENCRYPTION_KEY, "hex"),
+      "",
+      "one-time codes",
+      32
+    )
+  );
+  return createHmac("sha256", otpKey)
+    .update(`${boundTo}:${code}`)
+    .digest("hex");
+}
+
+export function generateOtp(boundTo?: string): {
   rawOtp: string;
   otpHash: string;
 } {
   // 6-digit cryptographically secure OTP , upper bound is exclusive
   const rawOtp = String(randomInt(100000, 1000000)).padStart(6, "0");
 
-  const otpHash = createHash("sha256").update(rawOtp).digest("hex");
-
-  return { rawOtp, otpHash };
+  return { rawOtp, otpHash: hashOtp(rawOtp, boundTo) };
 }
 
 export function encryptPrivateKey(privateKey: string): string {
@@ -143,13 +168,11 @@ export function decryptMfaSecret(stored: string): string {
 
 /**
  * Encrypt the successor refresh token for grace-window idempotency storage.
- * Uses AES-256-GCM with the REFRESH_SUCCESSOR_ENC_KEY env var (64 hex chars).
+ * Uses AES-256-GCM with REFRESH_SUCCESSOR_ENC_KEY (64 hex chars).
  * Returns "<ivHex>:<ciphertextHex>:<tagHex>".
  */
 export function encryptSuccessor(plaintext: string): string {
-  //TODO: do not use this in production, at least review it once before deployment
-  const keyHex = process.env.REFRESH_SUCCESSOR_ENC_KEY ?? "a".repeat(64);
-  const key = Buffer.from(keyHex, "hex");
+  const key = Buffer.from(env.REFRESH_SUCCESSOR_ENC_KEY, "hex");
   const iv = randomBytes(12); // 12-byte IV for GCM
   const cipher = createCipheriv("aes-256-gcm", key, iv);
   const encrypted = Buffer.concat([
@@ -170,8 +193,7 @@ export function decryptSuccessor(stored: string): string {
     throw new Error("Invalid successor ciphertext format");
   }
   const [ivHex, ciphertextHex, tagHex] = parts;
-  const keyHex = process.env.REFRESH_SUCCESSOR_ENC_KEY ?? "a".repeat(64);
-  const key = Buffer.from(keyHex, "hex");
+  const key = Buffer.from(env.REFRESH_SUCCESSOR_ENC_KEY, "hex");
   const iv = Buffer.from(ivHex, "hex");
   const ciphertext = Buffer.from(ciphertextHex, "hex");
   const tag = Buffer.from(tagHex, "hex");
@@ -190,52 +212,3 @@ export function timingSafeEqual(a: string, b: string): boolean {
   if (aBuf.length !== bBuf.length) return false;
   return cryptoTimingSafeEqual(aBuf, bBuf);
 }
-
-/**
- * ============================================================
- * TODO: SECURITY ENHANCEMENTS BEFORE PRODUCTION DEPLOYMENT
- * ============================================================
- *
- * 1. ENCRYPTION KEY MANAGEMENT
- *    - Remove the hardcoded fallback for REFRESH_SUCCESSOR_ENC_KEY.
- *    - Enforce strict startup validation for all encryption keys:
- *      correct length, valid hexadecimal format, and mandatory presence.
- *    - Use separate encryption keys for RSA private keys, MFA
- *      secrets, and refresh token successors.
- *    - Implement encryption key versioning and a key rotation
- *      mechanism without losing access to existing ciphertexts.
- *
- * 2. ENCRYPTION HARDENING
- *    - Evaluate standardizing authenticated encryption on AES-256-GCM.
- *    - Ensure nonce/IV uniqueness for every encryption under
- *      the same key.
- *    - Validate IV, ciphertext, and authentication tag formats
- *      before attempting decryption.
- *
- * 3. OTP SECURITY
- *    - Consider using HMAC-SHA256 with a server-side pepper
- *      instead of plain SHA-256 for OTP storage.
- *    - Enforce OTP expiration, maximum verification attempts,
- *      one-time use, and rate limiting.
- *
- * 4. RSA KEY MANAGEMENT
- *    - Evaluate upgrading RSA key generation from 2048 to 3072 bits.
- *    - Ensure private keys are always encrypted at rest.
- *    - Never expose private keys through API responses or logs.
- *
- * 5. ERROR HANDLING & TESTING
- *    - Add tests for malformed ciphertexts, incorrect encryption
- *      keys, invalid authentication tags, and tampered data.
- *    - Ensure cryptographic failures never expose plaintext,
- *      secrets, or sensitive internal information.
- *    - Review timing-safe comparisons wherever sensitive values
- *      are compared manually.
- *
- * 6. PRODUCTION VALIDATION
- *    - Benchmark Argon2id parameters under production-like load.
- *    - Audit cryptographic dependencies and keep them updated.
- *    - Verify that all encryption keys are managed securely
- *      outside the database and source control.
- *
- * ============================================================
- */

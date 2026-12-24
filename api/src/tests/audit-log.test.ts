@@ -33,7 +33,7 @@ beforeAll(async () => {
   const { generateRSAKeyPair, generateSecretKey, encryptPrivateKey } =
     await import("../utils/crypto.js");
 
-  const { publicKey, privateKey } = generateRSAKeyPair();
+  const { publicKey, privateKey } = await generateRSAKeyPair();
   const { secretKeyHash } = generateSecretKey();
   const privateKeyEncrypted = encryptPrivateKey(privateKey);
 
