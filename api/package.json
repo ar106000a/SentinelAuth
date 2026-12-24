@@ -19,6 +19,7 @@
     "db:setup": "tsx src/scripts/db-setup.ts",
     "db:seed-demo": "tsx src/scripts/seed-demo.ts",
     "plan": "tsx src/scripts/plan.ts",
+    "customer-2fa": "tsx src/scripts/customer-2fa.ts",
     "start": "node dist/index.js"
   },
   "dependencies": {

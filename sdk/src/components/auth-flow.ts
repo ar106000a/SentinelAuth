@@ -1,6 +1,9 @@
 import { defineCustomElement, HTMLElementBase } from "./platform.js";
 import type { SentinelAuth } from "../index.js";
 import type { LoginResponse, MfaVerifyResponse } from "@sentinelauth/types";
+import { messageOf, MFA_STYLES } from "./mfa-styles.js";
+import "./new-phone.js";
+import type { SentinelAuthNewPhoneElement } from "./new-phone.js";
 import "./login-form.js";
 import "./otp-input.js";
 import "./verify-email.js";
@@ -9,16 +12,10 @@ import type { SentinelAuthOtpElement } from "./otp-input.js";
 import type { SentinelAuthVerifyEmailElement } from "./verify-email.js";
 
 const TEMPLATE = /* html */ `
-<style>
-  :host {
-    display: block;
-  }
-  .step {
-    display: none;
-  }
-  .step.active {
-    display: block;
-  }
+<style>${MFA_STYLES}
+  .step.active { display: block; }
+  .recovery-link { margin-top: 1rem; }
+  .recovery-input { font-family: ui-monospace, monospace; }
   .mfa-heading {
     font-family: var(--sentinel-font-family, system-ui, -apple-system, sans-serif);
     color: var(--sentinel-text-color, #1f2937);
@@ -33,6 +30,24 @@ const TEMPLATE = /* html */ `
 <div class="step mfa-step">
   <p class="mfa-heading">Enter your 6-digit verification code.</p>
   <sentinel-auth-otp></sentinel-auth-otp>
+  <button type="button" class="link recovery-link" hidden>Can't use your phone? Use a recovery code</button>
+</div>
+<div class="step recovery-step">
+  <form class="container">
+    <p class="strong">Use a recovery code</p>
+    <p>Enter one of the codes you saved when you turned on two-factor. It works once.</p>
+    <div class="field">
+      <label for="recovery-code">Recovery code</label>
+      <input id="recovery-code" class="recovery-input" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false">
+    </div>
+    <div class="error recovery-error" role="alert"></div>
+    <button type="submit" class="primary once-btn">Sign in once</button>
+    <button type="button" class="lost-btn">I lost my phone: set up a new one</button>
+    <button type="button" class="link back-link">Back to the authenticator app</button>
+  </form>
+</div>
+<div class="step phone-step">
+  <div class="container"><sentinel-auth-new-phone></sentinel-auth-new-phone></div>
 </div>
 <div class="step verify-step">
   <sentinel-auth-verify-email></sentinel-auth-verify-email>
@@ -54,6 +69,11 @@ export class SentinelAuthFlowElement extends HTMLElementBase {
   private loginStep: HTMLElement;
   private mfaStep: HTMLElement;
   private verifyStep: HTMLElement;
+  private recoveryStep: HTMLElement;
+  private phoneStep: HTMLElement;
+  private phoneEl: SentinelAuthNewPhoneElement;
+  private recoveryInput: HTMLInputElement;
+  private recoveryLink: HTMLButtonElement;
   private loginEl: SentinelAuthLoginElement;
   private otpEl: SentinelAuthOtpElement;
   private verifyEl: SentinelAuthVerifyEmailElement;
@@ -71,6 +91,11 @@ export class SentinelAuthFlowElement extends HTMLElementBase {
     this.loginEl = shadow.querySelector("sentinel-auth-login")!;
     this.otpEl = shadow.querySelector("sentinel-auth-otp")!;
     this.verifyStep = shadow.querySelector(".verify-step")!;
+    this.recoveryStep = shadow.querySelector(".recovery-step")!;
+    this.phoneStep = shadow.querySelector(".phone-step")!;
+    this.phoneEl = shadow.querySelector("sentinel-auth-new-phone")!;
+    this.recoveryInput = shadow.querySelector(".recovery-input")!;
+    this.recoveryLink = shadow.querySelector(".recovery-link")!;
     this.verifyEl = shadow.querySelector("sentinel-auth-verify-email")!;
 
     this.loginEl.addEventListener(
@@ -86,6 +111,26 @@ export class SentinelAuthFlowElement extends HTMLElementBase {
       this.showStep("login");
       void this.loginEl.submit();
     });
+    this.recoveryLink.addEventListener("click", () =>
+      this.showStep("recovery")
+    );
+    shadow
+      .querySelector(".back-link")!
+      .addEventListener("click", () => this.showStep("mfa"));
+    shadow
+      .querySelector(".recovery-step form")!
+      .addEventListener("submit", (e) => {
+        e.preventDefault();
+        void this.withRecoveryCode(async (sdk, challenge, code) =>
+          this.complete(await sdk.verifyRecoveryCode(challenge, code))
+        );
+      });
+    shadow
+      .querySelector(".lost-btn")!
+      .addEventListener(
+        "click",
+        () => void this.withRecoveryCode(this.replacePhone)
+      );
     this.otpEl.addEventListener(
       "sentinel-otp-submit",
       this.handleOtpSubmit as EventListener
@@ -104,6 +149,8 @@ export class SentinelAuthFlowElement extends HTMLElementBase {
       // Login succeeded but MFA challenge is required — swap to OTP step
       this.currentSessionChallenge = result.sessionChallenge;
       this.mfaHeading.textContent = mfaPrompt(result.mfaMethod);
+      // A person without an authenticator app has no recovery codes either.
+      this.recoveryLink.hidden = result.mfaMethod !== "totp";
       this.showStep("mfa");
       return;
     }
@@ -147,13 +194,7 @@ export class SentinelAuthFlowElement extends HTMLElementBase {
         code
       );
 
-      this.dispatchEvent(
-        new CustomEvent<MfaVerifyResponse>("sentinel-auth-complete", {
-          detail: result,
-          bubbles: true,
-          composed: true,
-        })
-      );
+      this.complete(result);
     } catch (err) {
       const message =
         err instanceof Error ? err.message : "Verification failed";
@@ -163,7 +204,73 @@ export class SentinelAuthFlowElement extends HTMLElementBase {
     }
   };
 
-  private showStep(step: "login" | "mfa" | "verify") {
+  private complete(result: MfaVerifyResponse) {
+    this.clearRecovery();
+    this.dispatchEvent(
+      new CustomEvent<MfaVerifyResponse>("sentinel-auth-complete", {
+        detail: result,
+        bubbles: true,
+        composed: true,
+      })
+    );
+  }
+
+  /** Runs what a button on the recovery step does, with the code entered. */
+  private async withRecoveryCode(
+    action: (
+      sdk: SentinelAuth,
+      sessionChallenge: string,
+      recoveryCode: string
+    ) => Promise<void>
+  ) {
+    const errorEl = this.recoveryStep.querySelector(".recovery-error")!;
+    const buttons = this.recoveryStep.querySelectorAll("button");
+    const code = this.recoveryInput.value.trim();
+    if (!this.sdk || !this.currentSessionChallenge || !code) {
+      errorEl.textContent = "Enter a recovery code.";
+      return;
+    }
+    errorEl.textContent = "";
+    buttons.forEach((button) => (button.disabled = true));
+    try {
+      await action(this.sdk, this.currentSessionChallenge, code);
+    } catch (err) {
+      errorEl.textContent = messageOf(err);
+    } finally {
+      buttons.forEach((button) => (button.disabled = false));
+    }
+  }
+
+  private replacePhone = async (
+    sdk: SentinelAuth,
+    sessionChallenge: string,
+    recoveryCode: string
+  ) => {
+    const phone = await sdk.startPhoneReplacement(
+      sessionChallenge,
+      recoveryCode
+    );
+    const { setupToken } = phone;
+    this.phoneEl.start(phone, {
+      finishLabel: "Use the new phone and sign in",
+      confirm: async (code) =>
+        (await sdk.confirmPhoneReplacement(setupToken, code)).recoveryCodes,
+      finish: async () =>
+        this.complete(await sdk.finishPhoneReplacement(setupToken)),
+    });
+    this.showStep("phone");
+  };
+
+  private clearRecovery() {
+    this.recoveryInput.value = "";
+    this.recoveryStep.querySelector(".recovery-error")!.textContent = "";
+    this.phoneEl.reset();
+  }
+
+  private showStep(step: "login" | "mfa" | "verify" | "recovery" | "phone") {
+    this.recoveryStep.classList.toggle("active", step === "recovery");
+    this.phoneStep.classList.toggle("active", step === "phone");
+    if (step === "recovery") this.recoveryInput.focus();
     this.loginStep.classList.toggle("active", step === "login");
     this.mfaStep.classList.toggle("active", step === "mfa");
     this.verifyStep.classList.toggle("active", step === "verify");
@@ -183,6 +290,7 @@ export class SentinelAuthFlowElement extends HTMLElementBase {
     this.currentSessionChallenge = null;
     this.otpEl.reset();
     this.verifyEl.clear();
+    this.clearRecovery();
     this.showStep("login");
   }
 }

@@ -28,6 +28,7 @@ import { getAnalyticsOverview } from "../services/analytics-overview.service.js"
 
 vi.mock("../services/email.service.js", () => ({
   sendOtpEmail: vi.fn().mockResolvedValue(undefined),
+  sendSecurityNotice: vi.fn().mockResolvedValue(undefined),
 }));
 
 const TENANT_EMAIL = "new-browser-rule@sentineltest.com";

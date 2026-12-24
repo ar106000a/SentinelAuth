@@ -368,3 +368,99 @@ describe("sentinel-auth-flow", () => {
     });
   });
 });
+
+describe("sentinel-auth-flow without the phone", () => {
+  async function atSecondStep(
+    mfaMethod: "totp" | "email",
+    overrides: Partial<SentinelAuth> = {}
+  ) {
+    document.body.innerHTML = "";
+    const sdk = createMockSdk({
+      login: vi.fn().mockResolvedValue({
+        mfaRequired: true,
+        sessionChallenge: "challenge",
+        mfaMethod,
+        userId: "u1",
+      }),
+      ...overrides,
+    });
+    const el = document.createElement("sentinel-auth-flow") as any;
+    document.body.appendChild(el);
+    el.setSdk(sdk);
+    const complete = vi.fn();
+    el.addEventListener("sentinel-auth-complete", complete);
+    submitLogin(el, "user@example.com", "password123");
+    await tick();
+    const q = (selector: string) => el.shadowRoot.querySelector(selector);
+    const step = () => q(".step.active").className;
+    return { el, sdk, complete, q, step };
+  }
+
+  it("offers recovery codes only to people with an authenticator app", async () => {
+    expect((await atSecondStep("email")).q(".recovery-link").hidden).toBe(true);
+    expect((await atSecondStep("totp")).q(".recovery-link").hidden).toBe(false);
+  });
+
+  it("signs in once with a recovery code", async () => {
+    const signedIn = { accessToken: "jwt", userId: "u1", recoveryCodesLeft: 9 };
+    const { sdk, complete, q, step } = await atSecondStep("totp", {
+      verifyRecoveryCode: vi
+        .fn()
+        .mockRejectedValueOnce(new Error("Wrong code"))
+        .mockResolvedValue(signedIn),
+    });
+    q(".recovery-link").click();
+    expect(step()).toContain("recovery-step");
+
+    q(".once-btn").click();
+    await tick();
+    expect(sdk.verifyRecoveryCode).not.toHaveBeenCalled();
+
+    q(".recovery-input").value = " AAAA-BBBB ";
+    q(".once-btn").click();
+    await tick();
+    expect(q(".recovery-error").textContent).toBe("Wrong code");
+    q(".once-btn").click();
+    await tick();
+    expect(sdk.verifyRecoveryCode).toHaveBeenCalledWith(
+      "challenge",
+      "AAAA-BBBB"
+    );
+    expect(complete.mock.calls[0][0].detail).toEqual(signedIn);
+    expect(q(".recovery-input").value).toBe("");
+  });
+
+  it("sets up a new phone and signs in at the end", async () => {
+    const { sdk, complete, q, step } = await atSecondStep("totp", {
+      startPhoneReplacement: vi.fn().mockResolvedValue({
+        setupToken: "s1",
+        secret: "SECRET",
+        qrCodeDataUri: "data:image/png;base64,x",
+      }),
+      confirmPhoneReplacement: vi
+        .fn()
+        .mockResolvedValue({ recoveryCodes: ["NEW-1"] }),
+      finishPhoneReplacement: vi
+        .fn()
+        .mockResolvedValue({ accessToken: "jwt", userId: "u1" }),
+    });
+    q(".recovery-link").click();
+    q(".recovery-input").value = "AAAA";
+    q(".lost-btn").click();
+    await tick();
+    expect(step()).toContain("phone-step");
+
+    const phone = q("sentinel-auth-new-phone").shadowRoot;
+    phone.querySelector(".continue-btn").click();
+    submitOtp(q("sentinel-auth-new-phone"), "123456");
+    await tick();
+    expect(sdk.confirmPhoneReplacement).toHaveBeenCalledWith("s1", "123456");
+    expect(complete).not.toHaveBeenCalled();
+
+    phone.querySelector(".saved").click();
+    phone.querySelector(".finish-btn").click();
+    await tick();
+    expect(sdk.finishPhoneReplacement).toHaveBeenCalledWith("s1");
+    expect(complete).toHaveBeenCalledTimes(1);
+  });
+});

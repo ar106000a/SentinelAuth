@@ -33,21 +33,20 @@ import { oauthExchangeSchema } from "../validators/oauth.validator";
 import { noteSdkVersion, sdkVersion } from "../services/sdk-version.service";
 import { successResponse } from "../utils/response";
 import { userAuth } from "../middleware/user-auth";
-import { adminDb } from "../db";
-import { tenants, users } from "../db/schema";
-import { and, eq } from "drizzle-orm";
 import {
-  disableMfa,
-  enableMfa,
-  getMfaStatus,
-  setupMfa,
+  confirmPhoneReplacement,
+  finishPhoneReplacement,
+  startPhoneReplacement,
   verifyMfaChallenge,
+  type MfaVerifyOutput,
 } from "../services/mfa.service";
 import {
-  mfaCodeSchema,
-  mfaDisableSchema,
+  mfaConfirmSchema,
+  mfaFinishSchema,
+  mfaRecoverSchema,
   mfaVerifySchema,
 } from "../validators/mfa.validator";
+import { noStore, readBody, twoFactorSettings } from "./two-factor";
 import {
   appCodeGuard,
   appCodeSource,
@@ -540,114 +539,17 @@ auth.post("/reset-password", appCodeGuard, async (c) => {
   );
 });
 
-// The access token doesn't carry the MFA flag, so apps ask for it here.
-auth.get("/mfa/status", userAuth, async (c) => {
-  const result = await getMfaStatus(c.get("tenantId"), c.get("userId"));
-  return successResponse(c, result, 200);
+// Two-factor. Everything that isn't here is for someone signed in.
+auth.use("/mfa/*", noStore);
+
+const signInMeta = (c: Context) => ({
+  ipAddress: visitorIp(c),
+  userAgent: userAgent(c),
 });
 
-auth.post("/mfa/setup", userAuth, async (c) => {
-  const tenantId = c.get("tenantId");
-  const userId = c.get("userId");
-
-  // Fetch tenant name and user email for QR code labeling
-  const [tenant] = await adminDb
-    .select({ name: tenants.name })
-    .from(tenants)
-    .where(eq(tenants.id, tenantId))
-    .limit(1);
-
-  const [user] = await adminDb
-    .select({ email: users.email })
-    .from(users)
-    .where(and(eq(users.id, userId), eq(users.tenantId, tenantId)))
-    .limit(1);
-
-  const result = await setupMfa(
-    userId,
-    tenantId,
-    tenant?.name ?? "SentinelAuth",
-    user?.email ?? ""
-  );
-
-  return successResponse(c, result, 200);
-});
-
-auth.post("/mfa/enable", userAuth, async (c) => {
-  const tenantId = c.get("tenantId");
-  const userId = c.get("userId");
-
-  const body = await c.req.json().catch(() => {
-    throw new ValidationError("Request body must be valid JSON");
-  });
-
-  const parsed = mfaCodeSchema.safeParse(body);
-  if (!parsed.success) {
-    throw new ValidationError(
-      parsed.error.issues.map((i) => i.message).join(", ")
-    );
-  }
-
-  await enableMfa(tenantId, userId, parsed.data.code);
-
-  return successResponse(c, { message: "MFA enabled successfully" }, 200);
-});
-
-auth.post("/mfa/disable", userAuth, async (c) => {
-  const tenantId = c.get("tenantId");
-  const userId = c.get("userId")!;
-
-  const body = await c.req.json().catch(() => {
-    throw new ValidationError("Request body must be valid JSON");
-  });
-
-  const parsed = mfaDisableSchema.safeParse(body);
-  if (!parsed.success) {
-    throw new ValidationError(
-      parsed.error.issues.map((i) => i.message).join(", ")
-    );
-  }
-
-  await disableMfa({
-    tenantId,
-    userId,
-    password: parsed.data.password,
-    code: parsed.data.code,
-  });
-
-  return successResponse(c, { message: "MFA disabled successfully" }, 200);
-});
-
-// Note: NOT behind userAuth — user isn't authenticated yet at this point
-auth.post("/mfa/verify", appCodeGuard, async (c) => {
-  const tenantId = c.get("tenantId");
-  const ip = visitorIp(c);
-  const body = await c.req.json().catch(() => {
-    throw new ValidationError("Request body must be valid JSON");
-  });
-
-  const parsed = mfaVerifySchema.safeParse(body);
-  if (!parsed.success) {
-    throw new ValidationError(
-      parsed.error.issues.map((i) => i.message).join(", ")
-    );
-  }
-
-  const { sessionChallenge } = parsed.data;
-  const { refreshToken, cookieMaxAgeSeconds, ...result } = await countAttempt(
-    appCodeSource(c),
-    sessionChallenge,
-    () =>
-      verifyMfaChallenge({
-        tenantId,
-        sessionChallenge,
-        code: parsed.data.code,
-        ipAddress: ip ?? undefined,
-        userAgent: userAgent(c),
-        fingerprint: parsed.data.fingerprint ?? null,
-      })
-  );
-
+/** Tokens for a finished second step, the refresh token as the app wants it. */
+function signedInResponse(c: Context, output: MfaVerifyOutput) {
+  const { refreshToken, cookieMaxAgeSeconds, ...result } = output;
   const tCtx = c.get("transportContext");
   const originHeader = c.req.header("Origin");
   const carrier = tCtx.cookieAllowed ? "cookie" : "body";
@@ -663,5 +565,66 @@ auth.post("/mfa/verify", appCodeGuard, async (c) => {
   }
 
   return successResponse(c, { ...result, refreshToken, transport }, 200);
+}
+
+auth.post("/mfa/verify", appCodeGuard, async (c) => {
+  const input = await readBody(c, mfaVerifySchema);
+  const output = await countAttempt(
+    appCodeSource(c),
+    input.sessionChallenge,
+    () =>
+      verifyMfaChallenge({
+        ...input,
+        ...signInMeta(c),
+        tenantId: c.get("tenantId"),
+      })
+  );
+  return signedInResponse(c, output);
 });
+
+// A lost phone: a recovery code, the new phone's first code, and then the
+// confirmation that the new recovery codes are saved.
+auth.post("/mfa/recover", appCodeGuard, async (c) => {
+  const input = await readBody(c, mfaRecoverSchema);
+  const phone = await countAttempt(
+    appCodeSource(c),
+    input.sessionChallenge,
+    () =>
+      startPhoneReplacement({
+        ...input,
+        ...signInMeta(c),
+        tenantId: c.get("tenantId"),
+      })
+  );
+  return successResponse(c, phone, 200);
+});
+
+auth.post("/mfa/recover/confirm", appCodeGuard, async (c) => {
+  const { setupToken, code } = await readBody(c, mfaConfirmSchema);
+  const recoveryCodes = await confirmPhoneReplacement(
+    c.get("tenantId"),
+    setupToken,
+    code
+  );
+  return successResponse(c, { recoveryCodes }, 200);
+});
+
+auth.post("/mfa/recover/finish", appCodeGuard, async (c) => {
+  const input = await readBody(c, mfaFinishSchema);
+  const output = await finishPhoneReplacement({
+    ...input,
+    ...signInMeta(c),
+    tenantId: c.get("tenantId"),
+  });
+  return signedInResponse(c, output);
+});
+
+auth.route(
+  "/mfa",
+  twoFactorSettings(userAuth, (c) => ({
+    tenantId: c.get("tenantId"),
+    userId: c.get("userId"),
+  }))
+);
+
 export default auth;

@@ -1,35 +1,39 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import "./mfa-setup.js";
 import type { SentinelAuth } from "../index.js";
+import {
+  createMfaSdk,
+  enterCode,
+  inside,
+  PHONE,
+  tick,
+} from "./mfa.fixtures.js";
 
-function createMockSdk(overrides: Partial<SentinelAuth> = {}): SentinelAuth {
-  const sdk = {
-    setupMfa: vi.fn(),
-    enableMfa: vi.fn(),
-    getAccessToken: vi.fn().mockReturnValue(null), // ADDED default null
+const CODES = ["AAAA-1", "BBBB-2"];
+
+async function mount(overrides: Partial<SentinelAuth> = {}) {
+  const sdk = createMfaSdk({
+    setupMfa: vi.fn().mockResolvedValue(PHONE),
+    confirmMfa: vi.fn().mockResolvedValue({ recoveryCodes: CODES }),
+    enableMfa: vi.fn().mockResolvedValue({ message: "on" }),
     ...overrides,
-  } as Record<string, unknown>;
-  // Components ask for a fresh token; mirror whatever getAccessToken returns.
-  sdk.getValidAccessToken = vi.fn(async () =>
-    (sdk.getAccessToken as () => string | null)()
-  );
-  return sdk as unknown as SentinelAuth;
-}
-
-function fillOtp(el: any, code: string) {
-  const otpEl = el.shadowRoot.querySelector("sentinel-auth-otp");
-  const inputs = Array.from(
-    otpEl.shadowRoot.querySelectorAll("input.digit")
-  ) as HTMLInputElement[];
-  code.split("").forEach((digit, i) => {
-    inputs[i].value = digit;
-    inputs[i].dispatchEvent(new Event("input", { bubbles: true }));
   });
-  otpEl.shadowRoot.querySelector("button").click();
-}
-
-async function tick() {
-  await new Promise((r) => setTimeout(r, 0));
+  const el = document.createElement("sentinel-auth-mfa-setup") as any;
+  document.body.appendChild(el);
+  el.setSdk(sdk);
+  await tick();
+  const complete = vi.fn();
+  el.addEventListener("sentinel-mfa-setup-complete", complete);
+  const step = () =>
+    el.shadowRoot.querySelector(".step.active").dataset.step as string;
+  const phone = (selector: string) =>
+    inside(el, "sentinel-auth-new-phone", selector);
+  const prove = async (password: string) => {
+    inside(el, "sentinel-auth-proof", ".password-input").value = password;
+    el.shadowRoot.querySelector(".prove-btn").click();
+    await tick();
+  };
+  return { el, sdk, complete, step, phone, prove };
 }
 
 describe("sentinel-auth-mfa-setup", () => {
@@ -37,201 +41,114 @@ describe("sentinel-auth-mfa-setup", () => {
     document.body.innerHTML = "";
   });
 
-  it("does not call setupMfa until start() is invoked", () => {
-    const mockSetup = vi.fn();
-    // ADDED: getAccessToken mock
-    const sdk = createMockSdk({
-      setupMfa: mockSetup,
-      getAccessToken: vi.fn().mockReturnValue("token123"),
-    });
-
-    const el = document.createElement("sentinel-auth-mfa-setup") as any;
-    document.body.appendChild(el);
-    el.setSdk(sdk);
-    // REMOVED: el.setAccessToken("token123");
-
-    expect(mockSetup).not.toHaveBeenCalled();
+  it("starts with a button and asks the API for nothing yet", async () => {
+    const { el, sdk, step } = await mount();
+    expect(step()).toBe("idle");
+    el.shadowRoot.querySelector(".start-btn").click();
+    await tick();
+    expect(step()).toBe("prove");
+    expect(sdk.setupMfa).not.toHaveBeenCalled();
   });
 
-  it("start() calls setupMfa with the access token and renders QR + secret", async () => {
-    // ADDED: getAccessToken mock
-    const sdk = createMockSdk({
-      setupMfa: vi.fn().mockResolvedValue({
-        secret: "JBSWY3DPEHPK3PXP",
-        qrCodeDataUri: "data:image/png;base64,abc123",
-      }),
-      getAccessToken: vi.fn().mockReturnValue("token123"),
+  it("asks people to sign in again without a session", async () => {
+    const { el, step } = await mount({
+      getValidAccessToken: vi.fn().mockResolvedValue(null),
     });
-
-    const el = document.createElement("sentinel-auth-mfa-setup") as any;
-    document.body.appendChild(el);
-    el.setSdk(sdk);
-    // REMOVED: el.setAccessToken("token123");
     await el.start();
-
-    expect(sdk.setupMfa).toHaveBeenCalledWith("token123");
-    expect(el.shadowRoot.querySelector(".qr-wrap img").src).toBe(
-      "data:image/png;base64,abc123"
-    );
-    expect(el.shadowRoot.querySelector(".secret").textContent).toBe(
-      "JBSWY3DPEHPK3PXP"
-    );
-  });
-
-  it("shows an error if start() is called without an access token", async () => {
-    const sdk = createMockSdk(); // defaults to returning null for getAccessToken
-    const el = document.createElement("sentinel-auth-mfa-setup") as any;
-    document.body.appendChild(el);
-    el.setSdk(sdk);
-    // no setAccessToken call
-
-    await el.start();
-
+    expect(step()).toBe("idle");
     expect(el.shadowRoot.querySelector(".form-error").textContent).toContain(
       "sign in again"
     );
   });
 
-  it("switches to the confirm step when continue is clicked", async () => {
-    // ADDED: getAccessToken mock
-    const sdk = createMockSdk({
-      setupMfa: vi.fn().mockResolvedValue({
-        secret: "SECRET",
-        qrCodeDataUri: "data:image/png;base64,x",
-      }),
-      getAccessToken: vi.fn().mockReturnValue("token123"),
-    });
-
-    const el = document.createElement("sentinel-auth-mfa-setup") as any;
-    document.body.appendChild(el);
-    el.setSdk(sdk);
-    // REMOVED: el.setAccessToken("token123");
+  it("turns two-factor on only after the codes are saved", async () => {
+    const { el, sdk, complete, step, phone, prove } = await mount();
     await el.start();
+    await prove("");
+    expect(sdk.setupMfa).not.toHaveBeenCalled();
 
-    el.shadowRoot.querySelector(".continue-btn").click();
-
-    expect(
-      el.shadowRoot.querySelector(".confirm-step").classList.contains("active")
-    ).toBe(true);
-    expect(
-      el.shadowRoot.querySelector(".qr-step").classList.contains("active")
-    ).toBe(false);
-  });
-
-  it("calls enableMfa with the access token and code, dispatches complete on success", async () => {
-    const mockEnable = vi
-      .fn()
-      .mockResolvedValue({ message: "MFA enabled successfully" });
-    // ADDED: getAccessToken mock
-    const sdk = createMockSdk({
-      setupMfa: vi.fn().mockResolvedValue({
-        secret: "SECRET",
-        qrCodeDataUri: "data:image/png;base64,x",
-      }),
-      enableMfa: mockEnable,
-      getAccessToken: vi.fn().mockReturnValue("token123"),
+    await prove("MyPassword!1");
+    expect(sdk.setupMfa).toHaveBeenCalledWith("token123", {
+      password: "MyPassword!1",
     });
+    expect(step()).toBe("phone");
+    expect(phone(".qr-wrap img").src).toBe(PHONE.qrCodeDataUri);
+    expect(phone(".secret").textContent).toBe(PHONE.secret);
 
-    const el = document.createElement("sentinel-auth-mfa-setup") as any;
-    document.body.appendChild(el);
-    el.setSdk(sdk);
-    // REMOVED: el.setAccessToken("token123");
-    await el.start();
-    el.shadowRoot.querySelector(".continue-btn").click();
-
-    const completeHandler = vi.fn();
-    el.addEventListener("sentinel-mfa-setup-complete", completeHandler);
-
-    fillOtp(el, "123456");
+    phone(".continue-btn").click();
+    enterCode(phone("sentinel-auth-otp"), "123456");
     await tick();
-
-    expect(mockEnable).toHaveBeenCalledWith("token123", "123456");
-    expect(completeHandler).toHaveBeenCalledTimes(1);
-  });
-
-  it("shows error on OTP widget and stays on confirm step when enableMfa rejects", async () => {
-    // ADDED: getAccessToken mock
-    const sdk = createMockSdk({
-      setupMfa: vi.fn().mockResolvedValue({
-        secret: "SECRET",
-        qrCodeDataUri: "data:image/png;base64,x",
-      }),
-      enableMfa: vi
-        .fn()
-        .mockRejectedValue(new Error("Invalid authentication code")),
-      getAccessToken: vi.fn().mockReturnValue("token123"),
-    });
-
-    const el = document.createElement("sentinel-auth-mfa-setup") as any;
-    document.body.appendChild(el);
-    el.setSdk(sdk);
-    // REMOVED: el.setAccessToken("token123");
-    await el.start();
-    el.shadowRoot.querySelector(".continue-btn").click();
-
-    fillOtp(el, "000000");
-    await tick();
-
-    const otpEl = el.shadowRoot.querySelector("sentinel-auth-otp");
-    expect(otpEl.shadowRoot.querySelector(".error-message").textContent).toBe(
-      "Invalid authentication code"
+    expect(sdk.confirmMfa).toHaveBeenCalledWith(
+      "token123",
+      PHONE.setupToken,
+      "123456"
     );
-    expect(
-      el.shadowRoot.querySelector(".confirm-step").classList.contains("active")
-    ).toBe(true);
+    expect(phone(".codes").textContent).toContain("AAAA-1");
+    expect(phone(".finish-btn").disabled).toBe(true);
+    expect(sdk.enableMfa).not.toHaveBeenCalled();
+    expect(complete).not.toHaveBeenCalled();
+
+    phone(".saved").click();
+    phone(".finish-btn").click();
+    await tick();
+    expect(sdk.enableMfa).toHaveBeenCalledWith("token123", PHONE.setupToken);
+    expect(complete).toHaveBeenCalledTimes(1);
+    // Nothing secret stays in the page.
+    expect(phone(".codes").textContent).toBe("");
+    expect(phone(".secret").textContent).toBe("");
   });
 
-  it("reset() clears QR, secret, and returns to the idle step", async () => {
-    // ADDED: getAccessToken mock
-    const sdk = createMockSdk({
-      setupMfa: vi.fn().mockResolvedValue({
-        secret: "SECRET",
-        qrCodeDataUri: "data:image/png;base64,x",
-      }),
-      getAccessToken: vi.fn().mockReturnValue("token123"),
+  it("uses an emailed code for accounts without a password", async () => {
+    const { el, sdk } = await mount({
+      getMfaStatus: vi
+        .fn()
+        .mockResolvedValue({ mfaEnabled: false, hasPassword: false }),
+      sendMfaEmailCode: vi.fn().mockResolvedValue({ message: "sent" }),
     });
-
-    const el = document.createElement("sentinel-auth-mfa-setup") as any;
-    document.body.appendChild(el);
-    el.setSdk(sdk);
-    // REMOVED: el.setAccessToken("token123");
     await el.start();
-    el.shadowRoot.querySelector(".continue-btn").click();
-
-    el.reset();
-
-    expect(el.shadowRoot.querySelector(".secret").textContent).toBe("");
-    expect(
-      el.shadowRoot.querySelector(".idle-step").classList.contains("active")
-    ).toBe(true);
+    inside(el, "sentinel-auth-proof", ".send-btn").click();
+    await tick();
+    expect(sdk.sendMfaEmailCode).toHaveBeenCalled();
+    inside(el, "sentinel-auth-proof", ".email-code-input").value = " 654321";
+    el.shadowRoot.querySelector(".prove-btn").click();
+    await tick();
+    expect(sdk.setupMfa).toHaveBeenCalledWith("token123", {
+      emailCode: "654321",
+    });
   });
 
-  it("starts on an idle step with no empty QR code, and its button runs start()", async () => {
-    const sdk = createMockSdk({
-      setupMfa: vi.fn().mockResolvedValue({
-        secret: "SECRET",
-        qrCodeDataUri: "data:image/png;base64,x",
-      }),
-      getAccessToken: vi.fn().mockReturnValue("token123"),
+  it("shows what went wrong where it went wrong", async () => {
+    const { el, phone, prove, step, sdk } = await mount({
+      setupMfa: vi
+        .fn()
+        .mockRejectedValueOnce(new Error("Invalid password!"))
+        .mockResolvedValue(PHONE),
+      confirmMfa: vi.fn().mockRejectedValue(new Error("Wrong code")),
     });
-    const el = document.createElement("sentinel-auth-mfa-setup") as any;
-    document.body.appendChild(el);
-    el.setSdk(sdk);
-
+    await el.start();
+    await prove("wrong");
+    expect(step()).toBe("prove");
+    expect(inside(el, "sentinel-auth-proof", ".error").textContent).toBe(
+      "Invalid password!"
+    );
+    await prove("right");
+    phone(".continue-btn").click();
+    enterCode(phone("sentinel-auth-otp"), "000000");
+    await tick();
     expect(
-      el.shadowRoot.querySelector(".idle-step").classList.contains("active")
-    ).toBe(true);
-    expect(
-      el.shadowRoot.querySelector(".qr-step").classList.contains("active")
-    ).toBe(false);
+      phone("sentinel-auth-otp").shadowRoot.querySelector(".error-message")
+        .textContent
+    ).toBe("Wrong code");
+    expect(sdk.enableMfa).not.toHaveBeenCalled();
+  });
 
-    el.shadowRoot.querySelector(".start-btn").click();
-    await new Promise((r) => setTimeout(r, 0));
-    await new Promise((r) => setTimeout(r, 0));
-
-    expect(sdk.setupMfa).toHaveBeenCalledWith("token123");
-    expect(
-      el.shadowRoot.querySelector(".qr-step").classList.contains("active")
-    ).toBe(true);
+  it("reset() starts over and forgets the key", async () => {
+    const { el, phone, prove, step } = await mount();
+    await el.start();
+    await prove("MyPassword!1");
+    el.reset();
+    expect(step()).toBe("idle");
+    expect(phone(".secret").textContent).toBe("");
+    expect(inside(el, "sentinel-auth-proof", ".password-input").value).toBe("");
   });
 });

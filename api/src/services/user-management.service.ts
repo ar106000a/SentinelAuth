@@ -4,6 +4,13 @@ import { adminDb } from "../db";
 import { resetLoginLimits } from "../lib/account-limits";
 import { escapeLike, isUuid } from "../utils/sql";
 import { NotFoundError } from "../utils/error";
+import { findAccount, type Visitor } from "./account";
+import {
+  proveOwner,
+  requireAccount,
+  resetTwoFactor,
+  type Proof,
+} from "./two-factor.service";
 
 //List users
 export interface UserListFeatures {
@@ -16,6 +23,8 @@ export interface UserListEntry {
   email: string;
   isVerified: boolean;
   mfaEnabled: boolean;
+  /** "This wasn't me": nobody can sign in until the app's owner helps. */
+  frozen: boolean;
   lastLoginAt: Date | null;
   lastLoginIp: string | null;
   createdAt: Date;
@@ -46,6 +55,7 @@ export async function listTenantUsers(
       email: users.email,
       isVerified: users.isVerified,
       mfaEnabled: users.mfaEnabled,
+      frozen: sql<boolean>`${users.frozenAt} IS NOT NULL`,
       lastLoginAt: users.lastLoginAt,
       lastLoginIp: users.lastLoginIp,
       createdAt: users.createdAt,
@@ -129,4 +139,24 @@ export async function gdprDeleteUser(
     userId,
     message: "The user and their personal data were permanently deleted.",
   };
+}
+
+/**
+ * For a user who lost their phone and recovery codes, or whose account is
+ * frozen. The customer has checked who is asking; `proof` shows that this is
+ * the customer, and not just someone at their open dashboard.
+ */
+export async function resetUserTwoFactor(
+  tenantId: string,
+  userId: string,
+  proof: Proof,
+  visitor: Visitor
+): Promise<{ wasFrozen: boolean }> {
+  const user = { tenantId, userId };
+  if (!isUuid(userId) || !(await findAccount(adminDb, user))) {
+    throw new NotFoundError("User");
+  }
+  const customer = { tenantId, userId: null };
+  await proveOwner(customer, await requireAccount(customer), proof);
+  return resetTwoFactor(user, { visitor });
 }

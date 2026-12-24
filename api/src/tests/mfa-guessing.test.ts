@@ -17,6 +17,7 @@ import { generate } from "./utils/totp.js";
 
 vi.mock("../services/email.service.js", () => ({
   sendOtpEmail: vi.fn().mockResolvedValue(undefined),
+  sendSecurityNotice: vi.fn().mockResolvedValue(undefined),
 }));
 
 const OWNER = "mfa-guessing@sentineltest.com";

@@ -29,7 +29,7 @@ export function codeRefused(): AuthenticationError {
 export async function checkEmailedCode(params: {
   tenantId: string;
   userId: string | null;
-  type: "email_verification" | "password_reset";
+  type: "email_verification" | "password_reset" | "mfa_proof";
   code: string;
 }): Promise<string> {
   const { tenantId, userId, type, code } = params;

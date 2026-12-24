@@ -127,6 +127,13 @@
       "when": 1798056082021,
       "tag": "0017_sign_in_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1798135304381,
+      "tag": "0018_two_factor_recovery",
+      "breakpoints": true
     }
   ]
 }

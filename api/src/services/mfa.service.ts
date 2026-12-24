@@ -1,263 +1,41 @@
 import * as schema from "../db/index";
 import { PoolClient } from "pg";
 import { withTenant } from "../db/with-tenant";
-import { drizzle } from "drizzle-orm/node-postgres";
-import { otpTokens, riskLogs, sessions, tenants, users } from "../db/schema";
+import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
+import {
+  otpTokens,
+  riskLogs,
+  sessions,
+  tenants,
+  users,
+  type User,
+} from "../db/schema";
 import { and, eq, gte, isNull, sql } from "drizzle-orm";
-import {
-  chargeAttempt,
-  revokeToken,
-  consumeToken,
-  MAX_ATTEMPTS,
-} from "../lib/otp-attempts";
-import { limitWrongAnswers } from "../lib/account-limits";
-import { redis } from "../lib/redis";
-import { generateSecret, generateURI, verify } from "otplib";
-import QRCode from "qrcode";
-import {
-  AuthenticationError,
-  NotFoundError,
-  ValidationError,
-} from "../utils/error";
-import {
-  decryptMfaSecret,
-  encryptMfaSecret,
-  hashOtp,
-  sha256,
-  verifyPassword,
-} from "../utils/crypto";
+import { consumeToken } from "../lib/otp-attempts";
+import { RECOVERY_CODE_COUNT } from "../lib/recovery-codes";
+import { AuthenticationError } from "../utils/error";
+import { hashOtp, sha256 } from "../utils/crypto";
 import { randomUUID } from "crypto";
 import { hashToken, signJwt } from "../utils/jwt";
 import { env } from "../config/env";
 import { lookupIp } from "../lib/geoip";
+import { accountFrozen, logEvent, type Visitor } from "./account";
 import { checkAndRecordDeviceFingerprint } from "./device-fingerprint.service";
 import { issueInitialRefreshToken } from "./refresh-issuance.service";
 import { recordActiveUser } from "./metering.service";
-export interface MfaSetupOutput {
-  secret: string;
-  qrCodeDataUri: string;
-}
-
-export async function setupMfa(
-  userId: string,
-  tenantId: string,
-  tenantName: string,
-  userEmail: string
-): Promise<MfaSetupOutput> {
-  await withTenant(tenantId, async (client: PoolClient) => {
-    const tenantDb = drizzle(client, { schema });
-
-    //get user
-    const [user] = await tenantDb
-      .select({ mfaEnabled: users.mfaEnabled })
-      .from(users)
-      .where(and(eq(users.id, userId), eq(users.tenantId, tenantId)))
-      .limit(1);
-
-    if (!user) {
-      throw new NotFoundError("User");
-    }
-    if (user.mfaEnabled) {
-      throw new ValidationError("MFA is already Enabled!");
-    }
-  });
-
-  const secret = generateSecret();
-  const otpPathUri = generateURI({
-    label: userEmail,
-    issuer: tenantName || "SentinelAuth",
-    secret: secret,
-  });
-
-  const qrCodeDataUri = await QRCode.toDataURL(otpPathUri);
-
-  await withTenant(tenantId, async (client: PoolClient) => {
-    const tenantDb = drizzle(client, { schema });
-    await tenantDb
-      .update(users)
-      .set({ mfaSecret: encryptMfaSecret(secret) })
-      .where(and(eq(users.id, userId), eq(users.tenantId, tenantId)));
-  });
-
-  return { secret, qrCodeDataUri };
-}
-/** Whether the user has two-factor authentication turned on. */
-export async function getMfaStatus(
-  tenantId: string,
-  userId: string
-): Promise<{ mfaEnabled: boolean; hasPassword: boolean }> {
-  return withTenant(tenantId, async (client: PoolClient) => {
-    const tenantDb = drizzle(client, { schema });
-    const [user] = await tenantDb
-      .select({
-        mfaEnabled: users.mfaEnabled,
-        passwordHash: users.passwordHash,
-      })
-      .from(users)
-      .where(and(eq(users.id, userId), eq(users.tenantId, tenantId)))
-      .limit(1);
-    if (!user) {
-      throw new NotFoundError("User");
-    }
-    // hasPassword: accounts created through Google have none, so the UI
-    // doesn't ask for one (e.g. when turning MFA off).
-    return {
-      mfaEnabled: user.mfaEnabled,
-      hasPassword: Boolean(user.passwordHash),
-    };
-  });
-}
-
-export async function enableMfa(
-  tenantId: string,
-  userId: string,
-  code: string
-): Promise<void> {
-  await withTenant(tenantId, async (client: PoolClient) => {
-    const tenantDb = drizzle(client, { schema });
-
-    const [user] = await tenantDb
-      .select({
-        mfaSecret: users.mfaSecret,
-        mfaEnabled: users.mfaEnabled,
-      })
-      .from(users)
-      .where(and(eq(users.id, userId), eq(users.tenantId, tenantId)))
-      .limit(1);
-
-    if (!user) {
-      throw new NotFoundError("User");
-    }
-    if (user.mfaEnabled) {
-      throw new ValidationError("MFA already enabled!");
-    }
-    if (!user.mfaSecret) {
-      throw new ValidationError(
-        "MFA has not been initiated. Call /mfa/setup first."
-      );
-    }
-    const isValid = await verifyTotpCode(userId, user.mfaSecret, code);
-
-    if (!isValid) {
-      throw new AuthenticationError("Invalid authentication code");
-    }
-    await tenantDb
-      .update(users)
-      .set({ mfaEnabled: true, updatedAt: new Date() })
-      .where(and(eq(users.id, userId), eq(users.tenantId, tenantId)));
-
-    await tenantDb.insert(riskLogs).values({
-      tenantId,
-      userId,
-      eventType: "mfa_enabled",
-      mfaTriggered: false,
-    });
-  });
-}
-export interface DisableMfaInput {
-  tenantId: string;
-  userId: string;
-  /** Required when the account has a password. */
-  password?: string;
-  code: string;
-}
-export async function disableMfa(input: DisableMfaInput): Promise<void> {
-  const { tenantId, userId, password, code } = input;
-  const user = await withTenant(tenantId, async (client: PoolClient) => {
-    const [found] = await drizzle(client, { schema })
-      .select({
-        passwordHash: users.passwordHash,
-        mfaEnabled: users.mfaEnabled,
-        mfaSecret: users.mfaSecret,
-      })
-      .from(users)
-      .where(and(eq(users.id, userId), eq(users.tenantId, tenantId)))
-      .limit(1);
-    return found;
-  });
-
-  if (!user) {
-    throw new NotFoundError("User");
-  }
-  const { passwordHash, mfaEnabled, mfaSecret } = user;
-  if (!mfaEnabled || !mfaSecret) {
-    throw new ValidationError("MFA is not enabled.");
-  }
-
-  // Limited: a stolen access token gets this far, and must not be a way to
-  // find out the password.
-  await limitWrongAnswers({ tenantId, userId }, async () => {
-    // Accounts created through Google have no password; for them the
-    // authenticator code below (plus the signed-in session) is the proof.
-    if (
-      passwordHash &&
-      !(password && (await verifyPassword(passwordHash, password)))
-    ) {
-      throw new AuthenticationError("Invalid Password!");
-    }
-    if (!(await verifyTotpCode(userId, mfaSecret, code))) {
-      throw new AuthenticationError("Invalid authentication code!");
-    }
-  });
-
-  await withTenant(tenantId, async (client: PoolClient) => {
-    const tenantDb = drizzle(client, { schema });
-    await tenantDb
-      .update(users)
-      .set({
-        mfaEnabled: false,
-        mfaSecret: null,
-        updatedAt: new Date(),
-      })
-      .where(and(eq(users.id, userId), eq(users.tenantId, tenantId)));
-
-    await tenantDb.insert(riskLogs).values({
-      tenantId,
-      userId,
-      mfaTriggered: false,
-      eventType: "mfa_disabled",
-    });
-  });
-}
-
-/** An authenticator code changes every 30 seconds. */
-const TOTP_STEP_SECONDS = 30;
-
-/**
- * Accepts the current code and the ones just before and after it, so a code
- * typed as it changes, or from a phone whose clock is a little off, still
- * works. RFC 6238 (section 5.2) recommends allowing no more than one step, and
- * requires that each code works once: someone who sees a code being typed must
- * not be able to use it as well.
- */
-export async function verifyTotpCode(
-  userId: string,
-  encryptedSecret: string,
-  code: string
-): Promise<boolean> {
-  const result = await verify({
-    token: code,
-    secret: decryptMfaSecret(encryptedSecret),
-    epochTolerance: TOTP_STEP_SECONDS,
-  });
-  if (!result.valid || !("timeStep" in result)) return false;
-
-  // Remembered for longer than the 90 seconds a code can be accepted for.
-  const firstUse = await redis.set(
-    `totp-used:${userId}:${result.timeStep}`,
-    "1",
-    "EX",
-    4 * TOTP_STEP_SECONDS,
-    "NX"
-  );
-  if (firstUse === null) {
-    throw new AuthenticationError(
-      "This code was already used. Wait until your app shows the next one.",
-      "MFA_CODE_USED"
-    );
-  }
-  return true;
-}
+import {
+  checkSecondStep,
+  confirmRecovery,
+  findRecovery,
+  invalidChallenge,
+  notifyOwner,
+  replacePhone,
+  spendRecoveryCode,
+  startRecovery,
+  type NewPhone,
+  type OpenSignIn,
+  type SecondStep,
+} from "./two-factor.service";
 
 /** Whether this is the code emailed for this sign-in. Returns its id. */
 async function findEmailedCode(
@@ -285,12 +63,8 @@ async function findEmailedCode(
   });
 }
 
-export interface MfaVerifyInput {
-  tenantId: string;
-  sessionChallenge: string;
-  code: string;
-  ipAddress?: string;
-  userAgent?: string | null;
+/** Where a second step comes from. */
+export interface SignInMeta extends Visitor {
   fingerprint?: string | null;
 }
 
@@ -299,36 +73,17 @@ export interface MfaVerifyOutput {
   refreshToken: string;
   cookieMaxAgeSeconds: number;
   userId: string;
+  /** After signing in with a recovery code, or replacing the phone. */
+  recoveryCodesLeft?: number;
 }
 
-export async function verifyMfaChallenge(
-  input: MfaVerifyInput
-): Promise<MfaVerifyOutput> {
-  const {
-    tenantId,
-    sessionChallenge,
-    code,
-    ipAddress,
-    userAgent,
-    fingerprint,
-  } = input;
-
-  const [tenant] = await schema.adminDb
-    .select({ privateKeyEncrypted: tenants.privateKeyEncrypted })
-    .from(tenants)
-    .where(eq(tenants.id, tenantId))
-    .limit(1);
-
-  if (!tenant?.privateKeyEncrypted) {
-    throw new AuthenticationError("Tenant configuration error.");
-  }
-  const { privateKeyEncrypted } = tenant;
-
-  const invalidChallenge = () =>
-    new AuthenticationError("Invalid or expired session challenge!");
-
-  const found = await withTenant(tenantId, async (client: PoolClient) => {
-    const [row] = await drizzle(client, { schema })
+/** The sign-in behind a challenge, if it is still open. */
+async function findSignIn(
+  tenantId: string,
+  sessionChallenge: string
+): Promise<OpenSignIn & { userId: string }> {
+  const [found] = await withTenant(tenantId, (client: PoolClient) =>
+    drizzle(client, { schema })
       .select({
         challengeId: otpTokens.id,
         userId: users.id,
@@ -346,46 +101,166 @@ export async function verifyMfaChallenge(
           sql`expires_at > NOW()`
         )
       )
-      .limit(1);
-    return row;
-  });
+      .limit(1)
+  );
   if (!found) throw invalidChallenge();
-  const { challengeId, userId, mfaEnabled, mfaSecret } = found;
+  return { ...found, account: { tenantId, userId: found.userId } };
+}
 
-  const attempts = await chargeAttempt(challengeId);
-  if (attempts === null) throw invalidChallenge();
-
-  const emailedCodeId = await limitWrongAnswers(
-    { tenantId, userId },
+const checkAnswer = (
+  signIn: OpenSignIn & { userId: string },
+  answer: SecondStep,
+  meta: SignInMeta
+) => {
+  const { tenantId } = signIn.account;
+  const { userId, challengeId } = signIn;
+  return checkSecondStep(
+    signIn,
+    answer,
     async () => {
-      const usesApp = mfaEnabled && mfaSecret;
-      const emailed = usesApp
-        ? null
-        : await findEmailedCode(tenantId, userId, challengeId, code);
-      const isValid = usesApp
-        ? await verifyTotpCode(userId, mfaSecret, code)
-        : emailed !== null;
-      if (isValid) return emailed;
-
       await schema.adminDb.insert(riskLogs).values({
         tenantId,
         userId,
         eventType: "mfa_failed",
         mfaTriggered: true,
-        ipAddress: ipAddress ?? null,
-        userAgent: userAgent ?? null,
-        fingerprint: fingerprint ?? null,
+        ipAddress: meta.ipAddress ?? null,
+        userAgent: meta.userAgent ?? null,
+        fingerprint: meta.fingerprint ?? null,
+        features:
+          answer.recoveryCode === undefined ? null : { recovery_code: true },
       });
+    },
+    (code) => findEmailedCode(tenantId, userId, challengeId, code)
+  );
+};
 
-      if (attempts >= MAX_ATTEMPTS) {
-        await revokeToken(challengeId);
-        throw new AuthenticationError(
-          "Submitted wrong code too many times. Request a new one."
-        );
+export interface MfaVerifyInput extends SignInMeta, SecondStep {
+  tenantId: string;
+  sessionChallenge: string;
+}
+
+export async function verifyMfaChallenge(
+  input: MfaVerifyInput
+): Promise<MfaVerifyOutput> {
+  const { tenantId, sessionChallenge, code, recoveryCode, ...meta } = input;
+  const signIn = await findSignIn(tenantId, sessionChallenge);
+  const { account, challengeId, userId } = signIn;
+  const { recoveryCodeId, emailedCodeId } = await checkAnswer(
+    signIn,
+    { code, recoveryCode },
+    meta
+  );
+
+  let recoveryCodesLeft: number | undefined;
+  const issued = await completeSignIn(
+    { tenantId, userId, challengeId },
+    meta,
+    recoveryCodeId ? "recovery_code" : "mfa",
+    async (db, user) => {
+      // The phone was replaced, or two-factor changed, since the code was
+      // checked: it was for something that doesn't count any more.
+      if (
+        user.mfaEnabled !== signIn.mfaEnabled ||
+        user.mfaSecret !== signIn.mfaSecret
+      ) {
+        throw invalidChallenge();
       }
-      throw new AuthenticationError("Invalid authentication code.");
+      if (!(await consumeToken(challengeId, db))) throw invalidChallenge();
+      if (emailedCodeId) await consumeToken(emailedCodeId, db);
+      if (recoveryCodeId) {
+        const left = await spendRecoveryCode(db, account, recoveryCodeId);
+        if (left === null) throw invalidChallenge();
+        recoveryCodesLeft = left;
+        await logEvent(db, account, "mfa_recovery_code_used", meta, { left });
+      }
     }
   );
+  if (recoveryCodesLeft === undefined) return issued;
+
+  notifyOwner(
+    account,
+    { kind: "recovery_code_used", codesLeft: recoveryCodesLeft },
+    meta
+  );
+  return { ...issued, recoveryCodesLeft };
+}
+
+/** A lost phone, step 1: a recovery code gets the new phone's QR code. */
+export async function startPhoneReplacement(
+  input: SignInMeta & {
+    tenantId: string;
+    sessionChallenge: string;
+    recoveryCode: string;
+  }
+): Promise<NewPhone> {
+  const { tenantId, sessionChallenge, recoveryCode, ...meta } = input;
+  const signIn = await findSignIn(tenantId, sessionChallenge);
+  const { recoveryCodeId } = await checkAnswer(signIn, { recoveryCode }, meta);
+  return startRecovery(signIn, recoveryCodeId!, meta);
+}
+
+/** Step 2: the new phone's first code gets the new recovery codes. */
+export async function confirmPhoneReplacement(
+  tenantId: string,
+  setupToken: string,
+  code: string
+): Promise<string[]> {
+  return confirmRecovery(
+    await findRecovery(setupToken, { tenantId, dashboard: false }),
+    code
+  );
+}
+
+/** Step 3: replaces the phone and signs its owner in, or does neither. */
+export async function finishPhoneReplacement(
+  input: SignInMeta & { tenantId: string; setupToken: string }
+): Promise<MfaVerifyOutput> {
+  const { tenantId, setupToken, ...meta } = input;
+  const enrollment = await findRecovery(setupToken, {
+    tenantId,
+    dashboard: false,
+  });
+  const userId = enrollment.userId!;
+  const account = { tenantId, userId };
+
+  let freezeLink = "";
+  const issued = await completeSignIn(
+    { tenantId, userId, challengeId: enrollment.challengeId! },
+    meta,
+    "phone_replaced",
+    async (db, user) => {
+      ({ freezeLink } = await replacePhone(db, account, enrollment, user));
+      await logEvent(db, account, "mfa_phone_replaced", meta);
+    }
+  );
+  notifyOwner(account, { kind: "phone_replaced", link: freezeLink }, meta);
+  return { ...issued, recoveryCodesLeft: RECOVERY_CODE_COUNT };
+}
+
+/**
+ * Signs in someone whose second step was right. `useUp` marks the challenge
+ * and the code as used, in the same transaction, and throws if they no longer
+ * count: then nobody is signed in and nothing is used up.
+ */
+async function completeSignIn(
+  signIn: { tenantId: string; userId: string; challengeId: string },
+  meta: SignInMeta,
+  completedVia: "mfa" | "recovery_code" | "phone_replaced",
+  useUp: (db: NodePgDatabase, user: User) => Promise<void>
+): Promise<MfaVerifyOutput> {
+  const { tenantId, userId, challengeId } = signIn;
+  const { ipAddress, userAgent, fingerprint } = meta;
+
+  const [tenant] = await schema.adminDb
+    .select({ privateKeyEncrypted: tenants.privateKeyEncrypted })
+    .from(tenants)
+    .where(eq(tenants.id, tenantId))
+    .limit(1);
+
+  if (!tenant?.privateKeyEncrypted) {
+    throw new AuthenticationError("Tenant configuration error.");
+  }
+  const { privateKeyEncrypted } = tenant;
 
   const currentLocation = lookupIp(ipAddress ?? null);
   const loginHour = new Date().getUTCHours();
@@ -403,8 +278,8 @@ export async function verifyMfaChallenge(
       .limit(1)
       .for("no key update");
     if (!user) throw invalidChallenge();
-    if (!(await consumeToken(challengeId, tenantDb))) throw invalidChallenge();
-    if (emailedCodeId) await consumeToken(emailedCodeId, tenantDb);
+    if (user.frozenAt) throw accountFrozen({ userId });
+    await useUp(drizzle(client), user);
 
     const currentProfile =
       (user.loginHourProfile as number[] | null) ?? new Array(24).fill(0);
@@ -502,7 +377,7 @@ export async function verifyMfaChallenge(
       eventType: "login_success",
       features: {
         ...(signInFeatures ?? {}),
-        completed_via: "mfa",
+        completed_via: completedVia,
       } as unknown as Record<string, number>,
     });
 

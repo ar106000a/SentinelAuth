@@ -150,6 +150,7 @@ Stores tenant (organization/application owner) accounts.
 - `turnstileSiteKey`, `turnstileSecretEncrypted` (`text`) — the tenant's own Cloudflare Turnstile keys (secret encrypted like the Google one).
 - `settings` (`jsonb`, Not Null, default: `{ riskThreshold: 0.7, failOpen: true }`)
 - `isVerified` (`boolean`, Not Null, default: `false`)
+- `mfaEnabled`, `mfaSecret`, `frozenAt`, `mfaResetRequestedAt` — two-factor of the dashboard login, like in `users`.
 - `privateKeyEncrypted` (`text`, Not Null, default: `"sample"`) — AES-256-OCB encrypted RSA Private Key.
 - `createdAt` (`timestamp`, defaultNow())
 - `updatedAt` (`timestamp`, defaultNow())
@@ -165,6 +166,7 @@ Stores end-user accounts created under specific tenants.
 - `isVerified` (`boolean`, Not Null, default: `false`)
 - `mfaEnabled` (`boolean`, Not Null, default: `false`)
 - `mfaSecret` (`text`, Nullable) — AES-256-OCB encrypted 32-character Base32 TOTP secret.
+- `frozenAt` (`timestamp`, Nullable) — set by "This wasn't me".
 - `lastLoginAt` (`timestamp`, Nullable)
 - `lastLoginIp` (`text`, Nullable)
 - `lastLoginLat` (`text`, Nullable)
@@ -214,7 +216,7 @@ One-time tokens for email verification, password resets, and MFA login challenge
 - `tenantId` (`uuid`, Foreign Key -> `tenants.id`, `ON DELETE CASCADE`)
 - `userId` (`uuid`, Foreign Key -> `users.id`, Nullable, `ON DELETE CASCADE`)
 - `tokenHash` (`text`, Not Null) — for a session challenge (32 random bytes) its SHA-256 hash. For an emailed code an HMAC-SHA256 (`hashOtp()`) with a key derived from `MASTER_ENCRYPTION_KEY`, because a plain hash of six digits can be undone by trying them all.
-- `type` (`text`, Not Null) — Values: `"email_verification"`, `"password_reset"`, `"mfa_challenge"` (the session challenge), `"mfa_fallback"` (the emailed sign-in code, bound to its challenge).
+- `type` (`text`, Not Null) — Values: `"email_verification"`, `"password_reset"`, `"mfa_challenge"` (the session challenge), `"mfa_fallback"` (the emailed sign-in code, bound to its challenge), `"mfa_proof"` (emailed in place of a password), `"security_freeze"` and `"mfa_reset_cancel"` (links in emails).
 - `expiresAt` (`timestamp`, Not Null)
 - `usedAt` (`timestamp`, Nullable)
 - `createdAt` (`timestamp`, defaultNow())
@@ -837,7 +839,7 @@ https:// {
 
 - **Middleware**: `dashboardAuth`
 - **Query Params**: `eventType` (comma-separated list, each matching `^[a-z][a-z0-9_]{0,63}$`; unknown well-formed types return an empty page), `user` (email substring), `ip` (prefix), `minRisk` (0..1), `mfa` (`true`/`false`), `fromDate` (ISO), `toDate` (ISO), `page` (default 1), `limit` (1..100, default 20).
-- **Flow**: Queries `risk_logs` left-joined with `users` on `userId`, filtered by `tenantId` and the filters above (LIKE input is escaped). Returns `{ entries, total, page, limit, totalPages }`. Scored entries carry `features.score_source` (`model` or `fallback`), `features.model_version` and `features.risk_threshold`; `login_failed` carries `features.reason`; MFA-completed `login_success` carries `features.completed_via = "mfa"`.
+- **Flow**: Queries `risk_logs` left-joined with `users` on `userId`, filtered by `tenantId` and the filters above (LIKE input is escaped). Returns `{ entries, total, page, limit, totalPages }`. Scored entries carry `features.score_source` (`model` or `fallback`), `features.model_version` and `features.risk_threshold`; `login_failed` carries `features.reason`; MFA-completed `login_success` carries `features.completed_via` (`mfa`, `recovery_code` or `phone_replaced`).
 
 #### `GET /dashboard/audit-logs/event-types`
 
@@ -948,27 +950,36 @@ Browsers can send anything here, so it is only used for hints: the dashboard ask
 
 **When a new dashboard feature needs a new SDK:** keep it off by default, make new fields optional, let the SDK ask `GET /api/auth/providers` what is on, name the version it needs on its settings card, and warn there if older versions are in use.
 
-#### `POST /api/auth/mfa/verify`
+#### Two-factor (`services/two-factor.service.ts`)
 
-- **Body**: `{ sessionChallenge: string (64 hex), code: string (6 digits TOTP), fingerprint?: string }`
-- **Flow**: Validates `sessionChallenge` hash in `otp_tokens` -> Decrypts user's `mfaSecret` (AES-256-OCB) -> Verifies TOTP code via `otplib` (each code works once) -> Marks challenge used -> Updates user login metadata & `loginHourProfile` histogram -> Issues RS256 Access Token & HS256 Refresh Token (cookie) -> Creates `sessions` entry -> Logs `mfa_success` to `risk_logs`.
+The rules are the same for an app's users (`/api/auth/mfa/*`) and for a customer's own dashboard login (`/dashboard/mfa/*`, `userId` null). Answers are sent with `Cache-Control: no-store`.
 
-#### `POST /api/auth/mfa/setup`
+A recovery code replaces the phone, never the password, and only at the second step of a sign-in. Codes are 120 random bits in Crockford base32, stored as an HMAC-SHA256 with a key derived from `MASTER_ENCRYPTION_KEY` over set, account and code. Nothing changes until the new codes were confirmed: until then the change is a row in `mfa_enrollments`.
 
-- **Middleware**: `userAuth`
-- **Flow**: Verifies MFA is not already enabled -> Generates 32-character Base32 secret via `otplib` -> Generates OTP URI -> Encrypts secret via AES-256-OCB and stores in `users.mfaSecret` -> Generates QR Code Data URI via `qrcode` -> Returns `{ secret, qrCodeDataUri }`.
+#### `POST …/mfa/verify`
 
-#### `POST /api/auth/mfa/enable`
+- **Body**: `{ sessionChallenge, code }` or `{ sessionChallenge, recoveryCode }`
+- **Flow**: Five wrong answers end the sign-in. Wrong app codes also count against the account, wrong recovery codes don't, so nobody can lock the owner out of them. The challenge and the code are used up in the transaction that creates the session. A recovery code emails the owner and returns `recoveryCodesLeft`.
 
-- **Middleware**: `userAuth`
-- **Body**: `{ code: string (6 digits) }`
-- **Flow**: Decrypts `users.mfaSecret` -> Verifies TOTP code -> Updates `users.mfaEnabled = true` -> Logs `mfa_enabled`.
+#### `POST …/mfa/recover`, `/recover/confirm`, `/recover/finish`
 
-#### `POST /api/auth/mfa/disable`
+A lost phone. `{ sessionChallenge, recoveryCode }` emails the owner (no email, no change) and returns `{ setupToken, secret, qrCodeDataUri }`; `{ setupToken, code }` returns `{ recoveryCodes }`; `{ setupToken }` replaces the phone and the codes, ends all other sessions and signs in.
 
-- **Middleware**: `userAuth`
-- **Body**: `{ password?: string, code: string }`
-- **Flow**: Verifies the password when the account has one (Google-only accounts have none: the code alone) -> Verifies TOTP code -> Sets `users.mfaEnabled = false` and `users.mfaSecret = null` -> Logs `mfa_disabled`.
+#### `POST …/mfa/setup`, `/confirm`, `/enable`
+
+Signed in. `{ password }`, or `{ emailCode }` from `POST …/mfa/email-code` for accounts without a password, returns the QR code; `{ setupToken, code }` returns the codes; `{ setupToken }` turns two-factor on.
+
+#### `POST …/mfa/recovery-codes`, `/disable`
+
+Signed in. `{ password | emailCode, code }`. New codes count after `/enable` with their `setupToken`; the old ones work until then.
+
+#### `POST /dashboard/security-link`
+
+`{ token }` from the link in an email. "This wasn't me" sets `frozen_at` and ends sessions and open sign-ins: sign-ins then answer `ACCOUNT_FROZEN` after the right password. A frozen dashboard login doesn't affect the customer's app.
+
+#### `POST /dashboard/users/:id/reset-two-factor`
+
+`{ password, code? }` of the customer. Turns the user's two-factor off; for a frozen account it also removes the password. For customers themselves there is `scripts/customer-2fa.ts`.
 
 #### `POST /api/auth/refresh`
 

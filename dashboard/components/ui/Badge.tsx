@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { cn } from "@/lib/cn";
 import { riskColor, riskTier } from "@/lib/risk";
 
@@ -49,6 +50,36 @@ export function RiskBadge({
           {score.toFixed(2)}
         </span>
       )}
+    </span>
+  );
+}
+
+const BADGE_STYLES = {
+  neutral:
+    "border-[var(--color-border-strong)] text-[var(--color-text-secondary)]",
+  success: "border-[var(--color-risk-low)] text-[var(--color-risk-low)]",
+  danger: "border-[var(--color-danger)] text-[var(--color-danger)]",
+};
+
+/** A state in one word, such as "On" or "Frozen". Not for risk: see above. */
+export function Badge({
+  variant = "neutral",
+  className,
+  children,
+}: {
+  variant?: keyof typeof BADGE_STYLES;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <span
+      className={cn(
+        "inline-block shrink-0 rounded-[var(--radius-full)] border px-2 py-0.5 text-xs",
+        BADGE_STYLES[variant],
+        className
+      )}
+    >
+      {children}
     </span>
   );
 }

@@ -3,6 +3,7 @@
 import {
   SentinelAuthMfaDisable,
   SentinelAuthMfaSetup,
+  SentinelAuthRecoveryCodes,
   useAuth,
   useSentinelAuth,
 } from "@sentinelauth/react";
@@ -115,9 +116,18 @@ function TwoFactorSection() {
       {view === "idle" && (
         <div className="flex flex-wrap items-center gap-4">
           {enabled ? (
-            <button className={buttonSecondary} onClick={() => open("disable")}>
-              Turn off 2FA
-            </button>
+            <div className="w-full max-w-sm space-y-4">
+              {/* How many are left, and a button to make new ones. */}
+              <SentinelAuthRecoveryCodes
+                onRenewed={() => setMessage("You have new recovery codes.")}
+              />
+              <button
+                className={buttonSecondary}
+                onClick={() => open("disable")}
+              >
+                Turn off 2FA
+              </button>
+            </div>
           ) : (
             <div className="w-full max-w-sm">
               {/* Shows its own "Set up authenticator app" button, then the QR code. */}

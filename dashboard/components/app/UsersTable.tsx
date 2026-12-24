@@ -1,10 +1,11 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import { Search, Trash2, AlertTriangle } from "lucide-react";
+import { Search, ShieldOff, Trash2, AlertTriangle } from "lucide-react";
 import { Card } from "@/components/ui/Card";
 import { Input } from "@/components/ui/Input";
 import { Button } from "@/components/ui/Button";
+import { Badge } from "@/components/ui/Badge";
 import { Dialog } from "@/components/ui/Dialog";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Skeleton } from "@/components/ui/Skeleton";
@@ -19,10 +20,13 @@ import {
 import {
   fetchTenantUsers,
   deleteTenantUser,
+  fetchTwoFactorStatus,
+  resetUserTwoFactor,
   ApiError,
   type TenantUser,
   type PaginatedUsers,
 } from "@/lib/api";
+import { OwnerProofForm } from "@/components/two-factor/OwnerProofForm";
 import { useToast } from "@/lib/toast";
 import { cn } from "@/lib/cn";
 
@@ -47,6 +51,11 @@ export function UsersTable() {
   const [error, setError] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<TenantUser | null>(null);
   const [deleting, setDeleting] = useState(false);
+  /** The user to reset, and whether you need your own app code for it. */
+  const [resetTarget, setResetTarget] = useState<{
+    user: TenantUser;
+    needsCode: boolean;
+  } | null>(null);
 
   const load = useCallback(async (searchValue: string, pageValue: number) => {
     setLoading(true);
@@ -105,6 +114,15 @@ export function UsersTable() {
       });
     } finally {
       setDeleting(false);
+    }
+  };
+
+  const openReset = async (user: TenantUser) => {
+    try {
+      const { mfaEnabled } = await fetchTwoFactorStatus();
+      setResetTarget({ user, needsCode: mfaEnabled });
+    } catch {
+      toast({ variant: "danger", title: "Couldn't open this. Try again." });
     }
   };
 
@@ -184,7 +202,14 @@ export function UsersTable() {
             <TableBody>
               {users.map((user) => (
                 <TableRow key={user.id}>
-                  <TableCell>{user.email}</TableCell>
+                  <TableCell>
+                    {user.email}
+                    {user.frozen && (
+                      <Badge variant="danger" className="ml-2">
+                        Frozen
+                      </Badge>
+                    )}
+                  </TableCell>
                   <TableCell>{user.isVerified ? "Yes" : "No"}</TableCell>
                   <TableCell>{user.mfaEnabled ? "Yes" : "No"}</TableCell>
                   <TableCell className="text-data whitespace-nowrap text-xs">
@@ -193,7 +218,18 @@ export function UsersTable() {
                   <TableCell className="text-data whitespace-nowrap text-xs">
                     {formatDate(user.createdAt)}
                   </TableCell>
-                  <TableCell className="text-right">
+                  <TableCell className="text-right whitespace-nowrap">
+                    {(user.mfaEnabled || user.frozen) && (
+                      <button
+                        type="button"
+                        onClick={() => void openReset(user)}
+                        aria-label={`${user.frozen ? "Unfreeze" : "Reset two-factor for"} ${user.email}`}
+                        title={user.frozen ? "Unfreeze" : "Reset two-factor"}
+                        className="rounded-[var(--radius-sm)] p-2 text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text-primary)]"
+                      >
+                        <ShieldOff className="h-4 w-4" />
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => setDeleteTarget(user)}
@@ -261,6 +297,47 @@ export function UsersTable() {
             {deleting ? "Deleting…" : "Delete user"}
           </Button>
         </div>
+      </Dialog>
+
+      <Dialog
+        open={!!resetTarget}
+        onOpenChange={(open) => !open && setResetTarget(null)}
+        title={
+          resetTarget?.user.frozen
+            ? "Give this account back?"
+            : "Reset two-factor for this user?"
+        }
+        description={
+          resetTarget
+            ? resetTarget.user.frozen
+              ? `Someone with access to ${resetTarget.user.email}'s mailbox reported a change that wasn't theirs. First make sure you're talking to the real owner. This removes their two-factor, recovery codes and password, and they choose a new password by email.`
+              : `First make sure that it's really ${resetTarget.user.email} who asked. This turns their two-factor off, removes their recovery codes and signs them out everywhere. Their password stays.`
+            : undefined
+        }
+      >
+        {resetTarget && (
+          <OwnerProofForm
+            needsCode={resetTarget.needsCode}
+            submitLabel={
+              resetTarget.user.frozen ? "Unfreeze account" : "Reset two-factor"
+            }
+            variant="danger"
+            onCancel={() => setResetTarget(null)}
+            onSubmit={async (proof) => {
+              const { wasFrozen } = await resetUserTwoFactor(
+                resetTarget.user.id,
+                proof
+              );
+              toast({
+                variant: "success",
+                title: wasFrozen ? "Account unfrozen" : "Two-factor reset",
+                description: "We emailed the user what to do next.",
+              });
+              setResetTarget(null);
+              await load(query.search, query.page);
+            }}
+          />
+        )}
       </Dialog>
     </div>
   );

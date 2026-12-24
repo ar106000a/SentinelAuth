@@ -1,5 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { generate } from "./utils/totp.js";
+import { turnOnTwoFactor } from "./utils/two-factor.js";
+import { sendOtpEmail } from "../services/email.service.js";
 import app from "../index.js";
 import { adminDb } from "../db/index.js";
 import { tenants, users, otpTokens } from "../db/schema/index.js";
@@ -20,6 +22,7 @@ import type {
 
 vi.mock("../services/email.service.js", () => ({
   sendOtpEmail: vi.fn().mockResolvedValue(undefined),
+  sendSecurityNotice: vi.fn().mockResolvedValue(undefined),
 }));
 
 const TENANT_EMAIL = "mfa-setup-tenant@sentineltest.com";
@@ -131,128 +134,76 @@ afterAll(async () => {
   await cleanupTenants([TENANT_EMAIL]);
 });
 
-describe("POST /api/auth/mfa/setup", () => {
-  it("returns secret and QR code", async () => {
-    const res = await app.fetch(
-      new Request("http://localhost/api/auth/mfa/setup", {
-        method: "POST",
-        headers: userHeaders(),
-      })
-    );
+const post = (path: string, body: object, headers = userHeaders()) =>
+  app.fetch(
+    new Request(`http://localhost/api/auth/mfa/${path}`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(body),
+    })
+  );
 
+const turnOn = async () => {
+  const headers = userHeaders();
+  ({ secret: totpSecret } = await turnOnTwoFactor(headers, USER_PASSWORD));
+};
+
+describe("POST /api/auth/mfa/setup", () => {
+  it("returns secret, QR code and the token for the next steps", async () => {
+    const res = await post("setup", { password: USER_PASSWORD });
     const body = (await res.json()) as ApiSuccessResponse<MfaSetupResponse>;
 
     expect(res.status).toBe(200);
     expect(body.data.secret).toBeTruthy();
+    expect(body.data.setupToken).toHaveLength(64);
     expect(body.data.qrCodeDataUri).toContain("data:image/png;base64");
-
-    totpSecret = body.data.secret;
   });
 
   it("requires authentication", async () => {
-    const res = await app.fetch(
-      new Request("http://localhost/api/auth/mfa/setup", {
-        method: "POST",
-        headers: authHeaders(), // missing X-User-Token
-      })
+    const res = await post(
+      "setup",
+      {},
+      {
+        ...userHeaders(),
+        "X-User-Token": "",
+      }
     );
-
     expect(res.status).toBe(401);
   });
 
   it("rejects setup if already enabled", async () => {
-    // Enable first
-    const code = await generate({ secret: totpSecret });
-    await app.fetch(
-      new Request("http://localhost/api/auth/mfa/enable", {
-        method: "POST",
-        headers: userHeaders(),
-        body: JSON.stringify({ code }),
-      })
-    );
-
-    // Try setup again
-    const res = await app.fetch(
-      new Request("http://localhost/api/auth/mfa/setup", {
-        method: "POST",
-        headers: userHeaders(),
-      })
-    );
-
+    await turnOn();
+    const res = await post("setup", { password: USER_PASSWORD });
     expect(res.status).toBe(400);
 
     // Cleanup — disable for subsequent tests
-    const disableCode = await generate({ secret: totpSecret });
-    await app.fetch(
-      new Request("http://localhost/api/auth/mfa/disable", {
-        method: "POST",
-        headers: userHeaders(),
-        body: JSON.stringify({ password: USER_PASSWORD, code: disableCode }),
-      })
-    );
+    const code = await generate({ secret: totpSecret });
+    await post("disable", { password: USER_PASSWORD, code });
   });
 });
 
 describe("POST /api/auth/mfa/enable", () => {
-  beforeAll(async () => {
-    // Fresh setup for this block
-    const res = await app.fetch(
-      new Request("http://localhost/api/auth/mfa/setup", {
-        method: "POST",
-        headers: userHeaders(),
-      })
-    );
-    const body = (await res.json()) as ApiSuccessResponse<MfaSetupResponse>;
-    totpSecret = body.data.secret;
+  it("tells an SDK from before recovery codes that it is too old", async () => {
+    const res = await post("enable", { code: "123456" });
+    const { error } = (await res.json()) as { error: { message: string } };
+    expect(res.status).toBe(400);
+    expect(error.message).toMatch(/newer version of the SentinelAuth SDK/);
   });
 
-  it("rejects invalid code with 401", async () => {
-    const res = await app.fetch(
-      new Request("http://localhost/api/auth/mfa/enable", {
-        method: "POST",
-        headers: userHeaders(),
-        body: JSON.stringify({ code: "000000" }),
-      })
-    );
-
-    expect(res.status).toBe(401);
-  });
-
-  it("rejects malformed code with 400", async () => {
-    const res = await app.fetch(
-      new Request("http://localhost/api/auth/mfa/enable", {
-        method: "POST",
-        headers: userHeaders(),
-        body: JSON.stringify({ code: "abc123" }),
-      })
-    );
-
+  it("rejects a malformed code with 400", async () => {
+    const setupToken = "a".repeat(64);
+    const res = await post("confirm", { setupToken, code: "abc123" });
     expect(res.status).toBe(400);
   });
 
-  it("enables MFA with valid code", async () => {
-    const code = await generate({ secret: totpSecret });
-
-    const res = await app.fetch(
-      new Request("http://localhost/api/auth/mfa/enable", {
-        method: "POST",
-        headers: userHeaders(),
-        body: JSON.stringify({ code }),
-      })
-    );
-
-    expect(res.status).toBe(200);
-
-    // Verify in DB
+  it("enables MFA and logs it", async () => {
+    await turnOn();
     const [user] = await adminDb
       .select({ mfaEnabled: users.mfaEnabled })
       .from(users)
       .where(and(eq(users.tenantId, tenantId), eq(users.email, USER_EMAIL)));
-
     expect(user.mfaEnabled).toBe(true);
-  });
 
-  it("logs mfa_enabled event", async () => {
     const { riskLogs } = await import("../db/schema/index.js");
     const logs = await adminDb
       .select()
@@ -263,7 +214,6 @@ describe("POST /api/auth/mfa/enable", () => {
           eq(riskLogs.eventType, "mfa_enabled")
         )
       );
-
     expect(logs.length).toBeGreaterThan(0);
   });
 });
@@ -277,25 +227,7 @@ describe("POST /api/auth/mfa/disable", () => {
       .where(and(eq(users.tenantId, tenantId), eq(users.email, USER_EMAIL)));
 
     // If it's somehow not enabled from the previous block, turn it on
-    if (!user?.mfaEnabled) {
-      const res = await app.fetch(
-        new Request("http://localhost/api/auth/mfa/setup", {
-          method: "POST",
-          headers: userHeaders(),
-        })
-      );
-      const body = (await res.json()) as ApiSuccessResponse<MfaSetupResponse>;
-      totpSecret = body.data.secret;
-
-      const code = await generate({ secret: totpSecret });
-      await app.fetch(
-        new Request("http://localhost/api/auth/mfa/enable", {
-          method: "POST",
-          headers: userHeaders(),
-          body: JSON.stringify({ code }),
-        })
-      );
-    }
+    if (!user?.mfaEnabled) await turnOn();
   });
 
   it("rejects wrong password with 401", async () => {
@@ -333,7 +265,7 @@ describe("POST /api/auth/mfa/disable", () => {
         body: JSON.stringify({ code }),
       })
     );
-    expect(res.status).toBe(401);
+    expect(res.status).toBe(400);
   });
 
   it("disables MFA with valid password and code", async () => {
@@ -358,7 +290,8 @@ describe("POST /api/auth/mfa/disable", () => {
     expect(user.mfaSecret).toBeNull();
   });
 
-  it("accounts without a password (Google sign-in) disable with the code alone", async () => {
+  it("accounts without a password (Google sign-in) need an emailed code too", async () => {
+    await turnOn();
     const where = and(
       eq(users.tenantId, tenantId),
       eq(users.email, USER_EMAIL)
@@ -369,39 +302,17 @@ describe("POST /api/auth/mfa/disable", () => {
       .where(where);
     await adminDb.update(users).set({ passwordHash: null }).where(where);
     try {
-      const setup = await app.fetch(
-        new Request("http://localhost/api/auth/mfa/setup", {
-          method: "POST",
-          headers: userHeaders(),
-        })
-      );
-      const secret = (
-        (await setup.json()) as ApiSuccessResponse<MfaSetupResponse>
-      ).data.secret;
-      await app.fetch(
-        new Request("http://localhost/api/auth/mfa/enable", {
-          method: "POST",
-          headers: userHeaders(),
-          body: JSON.stringify({ code: await generate({ secret }) }),
-        })
+      const appCode = () => generate({ secret: totpSecret });
+      expect((await post("disable", { code: await appCode() })).status).toBe(
+        400
       );
 
-      const wrong = await app.fetch(
-        new Request("http://localhost/api/auth/mfa/disable", {
-          method: "POST",
-          headers: userHeaders(),
-          body: JSON.stringify({ code: "000000" }),
-        })
-      );
-      expect(wrong.status).toBe(401);
-
-      const res = await app.fetch(
-        new Request("http://localhost/api/auth/mfa/disable", {
-          method: "POST",
-          headers: userHeaders(),
-          body: JSON.stringify({ code: await generate({ secret }) }),
-        })
-      );
+      expect((await post("email-code", {})).status).toBe(200);
+      const emailCode = vi.mocked(sendOtpEmail).mock.lastCall![1];
+      expect(
+        (await post("disable", { emailCode, code: "000000" })).status
+      ).toBe(401);
+      const res = await post("disable", { emailCode, code: await appCode() });
       expect(res.status).toBe(200);
     } finally {
       await adminDb
@@ -439,29 +350,20 @@ describe("GET /api/auth/mfa/status", () => {
     const { res, body } = await status();
 
     expect(res.status).toBe(200);
-    expect(body.data).toEqual({ mfaEnabled: false, hasPassword: true });
+    expect(body.data).toEqual({
+      mfaEnabled: false,
+      hasPassword: true,
+      recoveryCodesLeft: 0,
+    });
   });
 
   it("reports MFA on once enabled, and off again after disable", async () => {
-    const setup = await app.fetch(
-      new Request("http://localhost/api/auth/mfa/setup", {
-        method: "POST",
-        headers: userHeaders(),
-      })
-    );
-    const { data } =
-      (await setup.json()) as ApiSuccessResponse<MfaSetupResponse>;
-    await app.fetch(
-      new Request("http://localhost/api/auth/mfa/enable", {
-        method: "POST",
-        headers: userHeaders(),
-        body: JSON.stringify({ code: await generate({ secret: data.secret }) }),
-      })
-    );
+    await turnOn();
 
     expect((await status()).body.data).toEqual({
       mfaEnabled: true,
       hasPassword: true,
+      recoveryCodesLeft: 10,
     });
 
     await app.fetch(
@@ -470,7 +372,7 @@ describe("GET /api/auth/mfa/status", () => {
         headers: userHeaders(),
         body: JSON.stringify({
           password: USER_PASSWORD,
-          code: await generate({ secret: data.secret }),
+          code: await generate({ secret: totpSecret }),
         }),
       })
     );
@@ -478,6 +380,7 @@ describe("GET /api/auth/mfa/status", () => {
     expect((await status()).body.data).toEqual({
       mfaEnabled: false,
       hasPassword: true,
+      recoveryCodesLeft: 0,
     });
   });
 

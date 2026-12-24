@@ -177,8 +177,9 @@ const steps: Step[] = [
       <>
         <p>
           On this page users scan a QR code with an authenticator app to turn
-          two-factor on, and can turn it off again. From then on, the sign-in
-          page asks them for a code by itself.
+          two-factor on, save their recovery codes, and can turn it off again.
+          From then on, the sign-in page asks them for a code by itself, and
+          takes a recovery code if they lost their phone.
         </p>
         <NextFile path="app/dashboard/security/page.tsx" />
       </>

@@ -1,3 +1,4 @@
+import { accountFrozen } from "./account";
 import { and, count, eq, gte, sql } from "drizzle-orm";
 import { adminDb } from "../db";
 import { tenants } from "../db/schema";
@@ -209,7 +210,9 @@ async function lockUnchangedUser(
   if (
     !current ||
     current.passwordHash !== user.passwordHash ||
-    current.mfaEnabled !== user.mfaEnabled
+    current.mfaEnabled !== user.mfaEnabled ||
+    current.mfaSecret !== user.mfaSecret ||
+    current.frozenAt !== null
   ) {
     throw new AuthenticationError(
       "Your account changed while you were signing in. Please try again."
@@ -238,6 +241,7 @@ export async function completeLogin(
     traceId,
     authMethod,
   } = input;
+  if (user.frozenAt) throw accountFrozen({ userId: user.id });
   const tenant = input.tenant as {
     privateKeyEncrypted: string;
     settings: Record<string, unknown> | null;

@@ -1,10 +1,10 @@
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, gt, isNotNull, isNull, sql } from "drizzle-orm";
 import {
   checkEmailedCode,
   codeRefused,
   consumeToken,
 } from "../lib/otp-attempts";
-import { resetLoginLimits } from "../lib/account-limits";
+import { resetAccountLimits, resetLoginLimits } from "../lib/account-limits";
 import { inBackground } from "../lib/background";
 import { adminDb } from "../db";
 import { otpTokens, riskLogs, tenants, tenantSessions } from "../db/schema";
@@ -17,7 +17,31 @@ import {
   verifyPassword,
 } from "../utils/crypto";
 import { randomBytes } from "crypto";
+import {
+  accountFrozen,
+  cancelOpenSteps,
+  endSessions,
+  findAccount,
+  logEvent,
+  type Account,
+  type AccountState,
+  type Db,
+  type Visitor,
+} from "./account";
 import { sendOtpEmail } from "./email.service";
+import {
+  checkSecondStep,
+  confirmRecovery,
+  findRecovery,
+  invalidChallenge,
+  notifyOwner,
+  replacePhone,
+  spendRecoveryCode,
+  startRecovery,
+  type NewPhone,
+  type OpenSignIn,
+  type SecondStep,
+} from "./two-factor.service";
 import { isPasswordPwned } from "./hibp.service";
 import { emailNotVerified } from "./signup-code.service";
 import { resendTenantCode } from "./tenant.service";
@@ -28,15 +52,40 @@ export interface TenantLoginInput {
   password: string;
 }
 
-export interface TenantloginOutput {
+/** A session: `rawToken` goes into the cookie. */
+export interface DashboardLogin {
   rawToken: string;
   tenantId: string;
   tenantName: string;
 }
 
+/** Or, with two-factor on, a challenge for the second step. */
+export type TenantLoginOutput =
+  | ({ mfaRequired: false } & DashboardLogin)
+  | { mfaRequired: true; sessionChallenge: string };
+
+const SESSION_LIFETIME = 24 * 60 * 60 * 1000;
+const CHALLENGE_LIFETIME = 5 * 60 * 1000;
+
+/** The customer's own login, as the two-factor service sees it. */
+export const dashboardAccount = (tenantId: string): Account => ({
+  tenantId,
+  userId: null,
+});
+
+async function startSession(db: Db, tenantId: string): Promise<string> {
+  const rawToken = randomBytes(32).toString("hex");
+  await db.insert(tenantSessions).values({
+    tenantId,
+    tokenHash: sha256(rawToken),
+    expiresAt: new Date(Date.now() + SESSION_LIFETIME),
+  });
+  return rawToken;
+}
+
 export async function loginTenant(
   input: TenantLoginInput
-): Promise<TenantloginOutput> {
+): Promise<TenantLoginOutput> {
   const { adminEmail, password } = input;
 
   //finding tenant by email
@@ -70,36 +119,174 @@ export async function loginTenant(
     throw new AuthenticationError("Invalid email or password.");
   }
 
-  const rawToken = randomBytes(32).toString("hex");
-  const tokenHash = sha256(rawToken);
-  const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
-  await adminDb.transaction(async (tx) => {
+  const account = dashboardAccount(tenant.id);
+  return adminDb.transaction(async (tx) => {
     // Checking the password takes a moment. If it was reset meanwhile, this
     // login is refused; a reset that comes later waits, and ends the session.
-    const [unchanged] = await tx
-      .select({ id: tenants.id })
-      .from(tenants)
-      .where(
-        and(
-          eq(tenants.id, tenant.id),
-          eq(tenants.passwordHash, tenant.passwordHash)
-        )
-      )
-      .limit(1)
-      .for("share");
-    if (!unchanged) throw new AuthenticationError("Invalid email or password.");
-    await tx.insert(tenantSessions).values({
+    const current = await findAccount(tx, account, true);
+    if (current?.passwordHash !== tenant.passwordHash) {
+      throw new AuthenticationError("Invalid email or password.");
+    }
+    if (current.frozenAt) throw accountFrozen(account);
+    if (current.mfaEnabled) {
+      const sessionChallenge = randomBytes(32).toString("hex");
+      await tx.insert(otpTokens).values({
+        ...account,
+        tokenHash: sha256(sessionChallenge),
+        type: "mfa_challenge",
+        expiresAt: new Date(Date.now() + CHALLENGE_LIFETIME),
+      });
+      return { mfaRequired: true, sessionChallenge };
+    }
+    return {
+      mfaRequired: false,
+      rawToken: await startSession(tx, tenant.id),
       tenantId: tenant.id,
-      tokenHash,
-      expiresAt,
-    });
+      tenantName: tenant.name,
+    };
   });
+}
 
-  return {
-    rawToken,
-    tenantId: tenant.id,
-    tenantName: tenant.name,
-  };
+// ─── The second step ──────────────────────────────────────────────────────────
+
+async function findSignIn(sessionChallenge: string): Promise<OpenSignIn> {
+  const [found] = await adminDb
+    .select({
+      challengeId: otpTokens.id,
+      tenantId: tenants.id,
+      mfaEnabled: tenants.mfaEnabled,
+      mfaSecret: tenants.mfaSecret,
+    })
+    .from(otpTokens)
+    .innerJoin(tenants, eq(tenants.id, otpTokens.tenantId))
+    .where(
+      and(
+        eq(otpTokens.type, "mfa_challenge"),
+        // Not a sign-in of one of the customer's users.
+        isNull(otpTokens.userId),
+        eq(otpTokens.tokenHash, sha256(sessionChallenge)),
+        isNull(otpTokens.usedAt),
+        gt(otpTokens.expiresAt, sql`NOW()`)
+      )
+    )
+    .limit(1);
+  if (!found) throw invalidChallenge();
+  return { ...found, account: dashboardAccount(found.tenantId) };
+}
+
+const checkAnswer = (
+  signIn: OpenSignIn,
+  answer: SecondStep,
+  visitor: Visitor
+) =>
+  checkSecondStep(signIn, answer, () =>
+    logEvent(adminDb, signIn.account, "mfa_failed", visitor)
+  );
+
+/**
+ * Starts the session of someone whose second step was right. `useUp` marks
+ * what they used in the same transaction, and throws if it no longer counts.
+ */
+async function completeLogin(
+  account: Account,
+  visitor: Visitor,
+  useUp: (db: Db, state: AccountState) => Promise<void>
+): Promise<DashboardLogin> {
+  const { tenantId } = account;
+  return adminDb.transaction(async (tx) => {
+    const state = await findAccount(tx, account, true);
+    if (!state) throw invalidChallenge();
+    if (state.frozenAt) throw accountFrozen(account);
+    await useUp(tx, state);
+
+    // Whoever can sign in like this didn't lose their phone and codes.
+    const [stopped] = await tx
+      .update(tenants)
+      .set({ mfaResetRequestedAt: null })
+      .where(
+        and(eq(tenants.id, tenantId), isNotNull(tenants.mfaResetRequestedAt))
+      )
+      .returning({ id: tenants.id });
+    if (stopped) await logEvent(tx, account, "mfa_reset_cancelled", visitor);
+
+    const rawToken = await startSession(tx, tenantId);
+    const [{ name }] = await tx
+      .select({ name: tenants.name })
+      .from(tenants)
+      .where(eq(tenants.id, tenantId));
+    return { rawToken, tenantId, tenantName: name };
+  });
+}
+
+export async function verifyDashboardLogin(
+  sessionChallenge: string,
+  answer: SecondStep,
+  visitor: Visitor
+): Promise<DashboardLogin & { recoveryCodesLeft?: number }> {
+  const signIn = await findSignIn(sessionChallenge);
+  const { account, challengeId } = signIn;
+  const { recoveryCodeId } = await checkAnswer(signIn, answer, visitor);
+
+  let recoveryCodesLeft: number | undefined;
+  const login = await completeLogin(account, visitor, async (db, state) => {
+    // Two-factor was changed since the code was checked.
+    if (state.mfaSecret !== signIn.mfaSecret) throw invalidChallenge();
+    if (!(await consumeToken(challengeId, db))) throw invalidChallenge();
+    if (recoveryCodeId) {
+      const left = await spendRecoveryCode(db, account, recoveryCodeId);
+      if (left === null) throw invalidChallenge();
+      recoveryCodesLeft = left;
+      await logEvent(db, account, "mfa_recovery_code_used", visitor, { left });
+    }
+  });
+  if (recoveryCodesLeft === undefined) return login;
+
+  notifyOwner(
+    account,
+    { kind: "recovery_code_used", codesLeft: recoveryCodesLeft },
+    visitor
+  );
+  return { ...login, recoveryCodesLeft };
+}
+
+/** A lost phone, in the same three steps as for users (mfa.service.ts). */
+export async function startDashboardPhoneReplacement(
+  sessionChallenge: string,
+  recoveryCode: string,
+  visitor: Visitor
+): Promise<NewPhone> {
+  const signIn = await findSignIn(sessionChallenge);
+  const { recoveryCodeId } = await checkAnswer(
+    signIn,
+    { recoveryCode },
+    visitor
+  );
+  return startRecovery(signIn, recoveryCodeId!, visitor);
+}
+
+export async function confirmDashboardPhoneReplacement(
+  setupToken: string,
+  code: string
+): Promise<string[]> {
+  return confirmRecovery(
+    await findRecovery(setupToken, { dashboard: true }),
+    code
+  );
+}
+
+export async function finishDashboardPhoneReplacement(
+  setupToken: string,
+  visitor: Visitor
+): Promise<DashboardLogin> {
+  const enrollment = await findRecovery(setupToken, { dashboard: true });
+  const account = dashboardAccount(enrollment.tenantId);
+  let freezeLink = "";
+  const login = await completeLogin(account, visitor, async (db, state) => {
+    ({ freezeLink } = await replacePhone(db, account, enrollment, state));
+    await logEvent(db, account, "mfa_phone_replaced", visitor);
+  });
+  notifyOwner(account, { kind: "phone_replaced", link: freezeLink }, visitor);
+  return login;
 }
 
 export async function logoutTenant(rawToken: string): Promise<void> {
@@ -301,10 +488,10 @@ export async function tenantResetPassword(
           isNull(otpTokens.usedAt)
         )
       );
-    // Invalidate all dashboard sessions — password changed
-    await tx
-      .delete(tenantSessions)
-      .where(eq(tenantSessions.tenantId, tenant.id));
+    // The password changed: everyone is signed out, and logins that still
+    // wait for their second step are over.
+    await cancelOpenSteps(tx, dashboardAccount(tenant.id));
+    await endSessions(tx, dashboardAccount(tenant.id));
     await tx.insert(riskLogs).values({
       tenantId: tenant.id,
       userId: null,
@@ -314,4 +501,5 @@ export async function tenantResetPassword(
     });
   });
   await resetLoginLimits({ to: "dashboard", email: adminEmail });
+  await resetAccountLimits(dashboardAccount(tenant.id));
 }

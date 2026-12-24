@@ -151,6 +151,7 @@ export default function Dashboard() {
 import {
   SentinelAuthMfaDisable,
   SentinelAuthMfaSetup,
+  SentinelAuthRecoveryCodes,
   useSentinelAuth,
 } from "@sentinelauth/react";
 import Link from "next/link";
@@ -179,7 +180,9 @@ export default function SecurityPage() {
       )}
       {mfa === "on" && (
         <>
-          <p>It&apos;s on. To turn it off, enter your password and a current code.</p>
+          <p>It&apos;s on. Recovery codes let you in if you lose your phone.</p>
+          <SentinelAuthRecoveryCodes />
+          <p>To turn it off, enter your password and a current code.</p>
           <SentinelAuthMfaDisable onSuccess={() => setMfa("off")} />
         </>
       )}
@@ -294,7 +297,9 @@ export const auth = new SentinelAuth({
     const form = document.createElement(\`sentinel-auth-\${name}\`);
     form.setSdk(auth);
     form.addEventListener(\`sentinel-\${name}-complete\`, showTwoFactor);
-    document.getElementById("two-factor").replaceChildren(form);
+    const codes = document.createElement("sentinel-auth-recovery-codes");
+    codes.setSdk(auth); // stays empty while two-factor is off
+    document.getElementById("two-factor").replaceChildren(codes, form);
   }
   if (auth.isAuthenticated()) await showTwoFactor();
 

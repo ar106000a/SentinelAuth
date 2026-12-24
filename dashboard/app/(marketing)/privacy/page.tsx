@@ -103,7 +103,8 @@ const sections: LegalSection[] = [
           <li>Email address and whether it has been verified.</li>
           <li>
             Password, stored only as an Argon2id hash. If two-factor
-            authentication is turned on, its secret is stored encrypted.
+            authentication is turned on, its secret is stored encrypted and its
+            recovery codes only as keyed hashes.
           </li>
           <li>
             <strong>Sign-in records:</strong> time, IP address, the

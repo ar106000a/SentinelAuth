@@ -20,6 +20,8 @@ export type ApiErrorCode =
   | "PLAN_UPGRADE_REQUIRED"
   | "EMAIL_NOT_VERIFIED"
   | "BOT_CHECK_FAILED"
+  | "ACCOUNT_FROZEN"
+  | "MFA_CODE_USED"
   | "PAYMENT_PROVIDER_ERROR";
 
 export class ApiError extends Error {
@@ -33,6 +35,12 @@ export class ApiError extends Error {
     this.status = status;
   }
 }
+
+/** What to tell the person. */
+export const errorText = (err: unknown): string =>
+  err instanceof ApiError
+    ? err.message
+    : "Something went wrong. Check your connection and try again.";
 
 interface SuccessEnvelope<T> {
   success: true;
@@ -113,22 +121,99 @@ export function renameApp(name: string) {
   );
 }
 
-/**
- * API_IMPLEMENTATION_DETAILS.md documents the request body and the cookie
- * side effect but not the exact `data` payload shape on success — the
- * cookie is what actually matters (the caller doesn't need the response
- * body, just a thrown ApiError on failure), so this is typed `unknown`
- * rather than guessed. Tighten it once the real response is confirmed.
- */
-export function dashboardLogin(adminEmail: string, password: string) {
-  return apiFetch<{ tenantId: string; tenantName: string; message: string }>(
-    "/dashboard/login",
-    {
-      method: "POST",
-      body: JSON.stringify({ adminEmail, password }),
-    }
-  );
+/** Signed in: the session is in a cookie that scripts can't read. */
+export interface DashboardLogin {
+  mfaRequired: false;
+  tenantId: string;
+  tenantName: string;
+  /** Only after signing in with a recovery code. */
+  recoveryCodesLeft?: number;
 }
+
+/** With two-factor on, the password only gets a challenge for step two. */
+export function dashboardLogin(adminEmail: string, password: string) {
+  return apiFetch<
+    DashboardLogin | { mfaRequired: true; sessionChallenge: string }
+  >("/dashboard/login", {
+    method: "POST",
+    body: JSON.stringify({ adminEmail, password }),
+  });
+}
+
+// ─── Two-factor ───────────────────────────────────────────────────────────────
+
+const mfaPost = <T>(path: string, body: object, signedIn: boolean) =>
+  apiFetch<T>(
+    `/dashboard/mfa/${path}`,
+    { method: "POST", body: JSON.stringify(body) },
+    // A wrong password or code answers with the same error code as an expired
+    // session, so these never send anyone to the login page.
+    { redirectOnAuthError: signedIn }
+  );
+
+export interface TwoFactorStatus {
+  mfaEnabled: boolean;
+  recoveryCodesLeft: number;
+}
+
+/** A new authenticator, and what goes with the steps after it. */
+export interface NewPhone {
+  setupToken: string;
+  secret: string;
+  qrCodeDataUri: string;
+}
+
+/** Entered again before two-factor can be changed. */
+export interface OwnerProof {
+  password: string;
+  /** From the authenticator app, when two-factor is on. */
+  code?: string;
+}
+
+export const fetchTwoFactorStatus = () =>
+  apiFetch<TwoFactorStatus>(
+    "/dashboard/mfa/status",
+    {},
+    { redirectOnAuthError: true }
+  );
+export const startTwoFactor = (proof: OwnerProof) =>
+  mfaPost<NewPhone>("setup", proof, false);
+export const confirmTwoFactor = (setupToken: string, code: string) =>
+  mfaPost<{ recoveryCodes: string[] }>("confirm", { setupToken, code }, false);
+export const finishTwoFactor = (setupToken: string) =>
+  mfaPost<unknown>("enable", { setupToken }, true);
+export const startNewRecoveryCodes = (proof: OwnerProof) =>
+  mfaPost<{ setupToken: string; recoveryCodes: string[] }>(
+    "recovery-codes",
+    proof,
+    false
+  );
+export const turnOffTwoFactor = (proof: OwnerProof) =>
+  mfaPost<unknown>("disable", proof, false);
+
+export const verifySecondStep = (
+  sessionChallenge: string,
+  answer: { code: string } | { recoveryCode: string }
+) => mfaPost<DashboardLogin>("verify", { sessionChallenge, ...answer }, false);
+export const startPhoneReplacement = (
+  sessionChallenge: string,
+  recoveryCode: string
+) => mfaPost<NewPhone>("recover", { sessionChallenge, recoveryCode }, false);
+export const confirmPhoneReplacement = (setupToken: string, code: string) =>
+  mfaPost<{ recoveryCodes: string[] }>(
+    "recover/confirm",
+    { setupToken, code },
+    false
+  );
+export const finishPhoneReplacement = (setupToken: string) =>
+  mfaPost<DashboardLogin>("recover/finish", { setupToken }, false);
+
+/** The button behind "This wasn't me" in our emails. */
+export const openSecurityLink = (token: string) =>
+  apiFetch<{ result: "frozen" | "cancelled"; kind: "user" | "customer" }>(
+    "/dashboard/security-link",
+    { method: "POST", body: JSON.stringify({ token }) }
+  );
 
 export function dashboardLogout() {
   return apiFetch<void>("/dashboard/logout", { method: "POST" });
@@ -351,6 +436,8 @@ export interface TenantUser {
   email: string;
   isVerified: boolean;
   mfaEnabled: boolean;
+  /** Someone reported a change that wasn't theirs: nobody can sign in. */
+  frozen: boolean;
   lastLoginAt: string | null;
   lastLoginIp: string | null;
   createdAt: string;
@@ -387,6 +474,14 @@ export function fetchTenantUsers(
 
 export function deleteTenantUser(userId: string) {
   return apiFetch<unknown>(`/dashboard/users/${userId}`, { method: "DELETE" });
+}
+
+/** For a user who lost phone and recovery codes, or whose account is frozen. */
+export function resetUserTwoFactor(userId: string, proof: OwnerProof) {
+  return apiFetch<{ wasFrozen: boolean }>(
+    `/dashboard/users/${userId}/reset-two-factor`,
+    { method: "POST", body: JSON.stringify(proof) }
+  );
 }
 
 export interface AuditLogEntry {

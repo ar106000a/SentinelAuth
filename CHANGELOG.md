@@ -8,6 +8,17 @@ deployment) are listed by release date.
 
 ### Added
 
+- **Recovery codes.** Turning on two-factor gives 10 codes. Each replaces the phone
+  once at sign-in, next to the password. With one, a user can also set up a new
+  phone, which ends the old phone, the old codes and every other session.
+  Needs SDK 0.5.0 to turn two-factor on; older versions keep signing in.
+  Migration `0018`.
+- **Two-factor for dashboard logins**, in Settings, with the same recovery codes.
+- **Security emails** about every change to two-factor, outside the plan's email
+  limit. After a phone was replaced, "This wasn't me" freezes the account.
+- **Reset two-factor or unfreeze a user** on the Users page, after entering your
+  own password (and app code). For customers there is the `customer-2fa` script,
+  with a wait of 72 hours that the owner can stop by email.
 - **Bot check on sign-ups, with Cloudflare Turnstile.** On for our own sign-up
   once `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` are set. Tenants can turn it
   on for their app in Settings with their own free keys, after updating to SDK
@@ -75,7 +86,7 @@ deployment) are listed by release date.
     that account's password and signs it out everywhere. The user gets an
     email when Google is linked.
   - Google-only accounts have no password (set one with "Forgot password?")
-    and turn MFA off with their authenticator code alone.
+    and confirm changes to two-factor with an emailed code.
   - New audit events: "Google sign-in linked", "Google sign-in failed"; the
     sign-in method shows in each event's details.
   - API: migration 0013 (`user_identities`, optional password, tenant Google
@@ -84,6 +95,8 @@ deployment) are listed by release date.
 
 ### Security
 
+- **Changing two-factor takes the password again**, or an emailed code for
+  accounts without one.
 - **Limits on guessing now follow the account, not just the address.** Wrong
   passwords are limited to 100 at once, then 50 an hour and 300 a day for each
   account; wrong two-factor codes to 10 at once and 30 a day; emailed sign-in

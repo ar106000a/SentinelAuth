@@ -108,6 +108,16 @@ role, row-level security; all idempotent), then serves.
   docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env restart caddy
   ```
 
+- **A customer can't sign in to the dashboard:** they lost their phone and recovery
+  codes, or pressed "This wasn't me", which freezes the account. First make sure
+  that you are talking to the owner. `request` emails them a link that stops it,
+  `finish` works 72 hours later, `unfreeze` at once. After either they choose a
+  new password with "Forgot password?".
+
+  ```bash
+  docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env exec api node dist/scripts/customer-2fa.js show admin@example.com
+  ```
+
 - **Disk space:** an update can add 4 GB. Once the new version works, remove what
   the old one left behind:
 

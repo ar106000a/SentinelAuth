@@ -239,12 +239,15 @@ describe("SentinelAuth", () => {
         apiUrl: "https://api.example.com",
         publishableKey: "pk_key",
       });
-      const result = await sdk.setupMfa("some-access-token");
+      const result = await sdk.setupMfa("some-access-token", {
+        password: "MyPassword!123",
+      });
 
       const [url, options] = (global.fetch as ReturnType<typeof vi.fn>).mock
         .calls[0];
       expect(url).toBe("https://api.example.com/api/auth/mfa/setup");
       expect(options.headers["X-User-Token"]).toBe("some-access-token");
+      expect(JSON.parse(options.body)).toEqual({ password: "MyPassword!123" });
       expect(result.secret).toBe("JBSWY3DPEHPK3PXP");
     });
 
@@ -274,7 +277,7 @@ describe("SentinelAuth", () => {
       await expect(sdk.getMfaStatus()).rejects.toThrow(SentinelAuthError);
     });
 
-    it("enableMfa sends code and X-User-Token", async () => {
+    it("enableMfa sends the setup token and X-User-Token", async () => {
       mockFetchResponse({
         success: true,
         data: { message: "MFA enabled successfully" },
@@ -284,13 +287,13 @@ describe("SentinelAuth", () => {
         apiUrl: "https://api.example.com",
         publishableKey: "pk_key",
       });
-      await sdk.enableMfa("some-access-token", "123456");
+      await sdk.enableMfa("some-access-token", "setup-1");
 
       const [url, options] = (global.fetch as ReturnType<typeof vi.fn>).mock
         .calls[0];
       expect(url).toBe("https://api.example.com/api/auth/mfa/enable");
       expect(options.headers["X-User-Token"]).toBe("some-access-token");
-      expect(JSON.parse(options.body)).toEqual({ code: "123456" });
+      expect(JSON.parse(options.body)).toEqual({ setupToken: "setup-1" });
     });
 
     it("disableMfa sends password, code, and X-User-Token", async () => {
@@ -313,6 +316,47 @@ describe("SentinelAuth", () => {
         password: "MyPassword!123",
         code: "123456",
       });
+    });
+
+    it.each([
+      [
+        "sendMfaEmailCode",
+        (sdk: SentinelAuth) => sdk.sendMfaEmailCode("token"),
+        "email-code",
+        {},
+      ],
+      [
+        "confirmMfa",
+        (sdk: SentinelAuth) => sdk.confirmMfa("token", "setup-1", "123456"),
+        "confirm",
+        { setupToken: "setup-1", code: "123456" },
+      ],
+      [
+        "newRecoveryCodes",
+        (sdk: SentinelAuth) =>
+          sdk.newRecoveryCodes("token", { password: "pw", code: "123456" }),
+        "recovery-codes",
+        { password: "pw", code: "123456" },
+      ],
+      [
+        "disableMfa without a password",
+        (sdk: SentinelAuth) => sdk.disableMfa("token", "", "123456", "654321"),
+        "disable",
+        { code: "123456", emailCode: "654321" },
+      ],
+    ] as const)("%s", async (_name, call, path, body) => {
+      mockFetchResponse({ success: true, data: {} });
+      await call(
+        new SentinelAuth({
+          apiUrl: "https://api.example.com",
+          publishableKey: "pk_key",
+        })
+      );
+      const [url, options] = (global.fetch as ReturnType<typeof vi.fn>).mock
+        .calls[0];
+      expect(url).toBe(`https://api.example.com/api/auth/mfa/${path}`);
+      expect(options.headers["X-User-Token"]).toBe("token");
+      expect(JSON.parse(options.body)).toEqual(body);
     });
 
     it("disableMfa propagates error on wrong password", async () => {
@@ -358,6 +402,51 @@ describe("SentinelAuth", () => {
       // Deliberately no X-User-Token — the user isn't authenticated yet at this point
       expect(options.headers["X-User-Token"]).toBeUndefined();
       expect(result.accessToken).toBe("jwt");
+    });
+
+    it("signs in with a recovery code, or with a new phone", async () => {
+      const sdk = new SentinelAuth({
+        apiUrl: "https://api.example.com",
+        publishableKey: "pk_key",
+      });
+      const signedIn = { accessToken: "jwt", refreshToken: "rt", userId: "u1" };
+      const lastCall = () => {
+        const [url, options] = (
+          global.fetch as ReturnType<typeof vi.fn>
+        ).mock.calls
+          .filter(([called]) => called.includes("/mfa/"))
+          .at(-1)!;
+        expect(options.headers["X-User-Token"]).toBeUndefined();
+        return [url.split("/mfa/")[1], JSON.parse(options.body)];
+      };
+
+      mockFetchResponse({ success: true, data: signedIn });
+      const once = await sdk.verifyRecoveryCode("challenge", "AAAA");
+      expect(lastCall()).toEqual([
+        "verify",
+        { sessionChallenge: "challenge", recoveryCode: "AAAA" },
+      ]);
+      expect(once).toEqual({ accessToken: "jwt", userId: "u1" });
+
+      mockFetchResponse({ success: true, data: { setupToken: "s1" } });
+      await sdk.startPhoneReplacement("challenge", "BBBB");
+      expect(lastCall()).toEqual([
+        "recover",
+        { sessionChallenge: "challenge", recoveryCode: "BBBB" },
+      ]);
+
+      mockFetchResponse({ success: true, data: { recoveryCodes: [] } });
+      await sdk.confirmPhoneReplacement("s1", "123456");
+      expect(lastCall()).toEqual([
+        "recover/confirm",
+        { setupToken: "s1", code: "123456" },
+      ]);
+
+      mockFetchResponse({ success: true, data: signedIn });
+      const moved = await sdk.finishPhoneReplacement("s1");
+      expect(lastCall()).toEqual(["recover/finish", { setupToken: "s1" }]);
+      expect(moved).toEqual({ accessToken: "jwt", userId: "u1" });
+      expect(sdk.getAccessToken()).toBe("jwt");
     });
 
     it("verifyMfa propagates error on invalid code", async () => {
