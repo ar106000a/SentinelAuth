@@ -8,6 +8,8 @@ deployment) are listed by release date.
 
 ### Added
 
+- **For search engines:** the website has a `sitemap.xml` and a `robots.txt`, tells
+  Google its name, and the sign-in and sign-up pages have titles of their own.
 - **Set up with one command:** `npm create sentinelauth@latest pk_your_key` (new
   package `create-sentinelauth` 0.1.0). In an empty folder it creates a Next.js app
   with every page of the quickstart. In an existing project it adds the package, the
