@@ -1,6 +1,6 @@
 import { useContext, useCallback } from "react";
 import { SentinelAuthContext } from "./SentinelAuthProvider.js";
-import type { RegisterOptions } from "@sentinelauth/sdk";
+import type { MfaProof, RegisterOptions } from "@sentinelauth/sdk";
 import type {
   LoginResponse,
   UserRegistrationResponse,
@@ -10,6 +10,7 @@ import type {
   MfaSetupResponse,
   MfaStatusResponse,
   MfaVerifyResponse,
+  RecoveryCodesResponse,
 } from "@sentinelauth/types";
 
 /**
@@ -96,27 +97,84 @@ export function useSentinelAuth() {
     [sdk]
   );
 
+  const sendMfaEmailCode = useCallback(
+    (accessToken?: string) => sdk.sendMfaEmailCode(accessToken),
+    [sdk]
+  );
+
   const setupMfa = useCallback(
-    (accessToken?: string): Promise<MfaSetupResponse> =>
-      sdk.setupMfa(accessToken),
+    (
+      accessToken: string | undefined,
+      proof: MfaProof
+    ): Promise<MfaSetupResponse> => sdk.setupMfa(accessToken, proof),
+    [sdk]
+  );
+
+  const confirmMfa = useCallback(
+    (
+      accessToken: string | undefined,
+      setupToken: string,
+      code: string
+    ): Promise<RecoveryCodesResponse> =>
+      sdk.confirmMfa(accessToken, setupToken, code),
     [sdk]
   );
 
   const enableMfa = useCallback(
-    (accessToken: string | undefined, code: string) =>
-      sdk.enableMfa(accessToken, code),
+    (accessToken: string | undefined, setupToken: string) =>
+      sdk.enableMfa(accessToken, setupToken),
+    [sdk]
+  );
+
+  const newRecoveryCodes = useCallback(
+    (accessToken: string | undefined, proof: MfaProof & { code: string }) =>
+      sdk.newRecoveryCodes(accessToken, proof),
     [sdk]
   );
 
   const disableMfa = useCallback(
-    (accessToken: string | undefined, password: string, code: string) =>
-      sdk.disableMfa(accessToken, password, code),
+    (
+      accessToken: string | undefined,
+      password: string,
+      code: string,
+      emailCode?: string
+    ) => sdk.disableMfa(accessToken, password, code, emailCode),
     [sdk]
   );
 
   const verifyMfa = useCallback(
     (sessionChallenge: string, code: string): Promise<MfaVerifyResponse> =>
       sdk.verifyMfa(sessionChallenge, code),
+    [sdk]
+  );
+
+  const verifyRecoveryCode = useCallback(
+    (
+      sessionChallenge: string,
+      recoveryCode: string
+    ): Promise<MfaVerifyResponse> =>
+      sdk.verifyRecoveryCode(sessionChallenge, recoveryCode),
+    [sdk]
+  );
+
+  const startPhoneReplacement = useCallback(
+    (
+      sessionChallenge: string,
+      recoveryCode: string
+    ): Promise<MfaSetupResponse> =>
+      sdk.startPhoneReplacement(sessionChallenge, recoveryCode),
+    [sdk]
+  );
+
+  const confirmPhoneReplacement = useCallback(
+    (setupToken: string, code: string): Promise<RecoveryCodesResponse> =>
+      sdk.confirmPhoneReplacement(setupToken, code),
+    [sdk]
+  );
+
+  const finishPhoneReplacement = useCallback(
+    (setupToken: string): Promise<MfaVerifyResponse> =>
+      sdk.finishPhoneReplacement(setupToken),
     [sdk]
   );
 
@@ -140,10 +198,17 @@ export function useSentinelAuth() {
     forgotPassword,
     resetPassword,
     getMfaStatus,
+    sendMfaEmailCode,
     setupMfa,
+    confirmMfa,
     enableMfa,
+    newRecoveryCodes,
     disableMfa,
     verifyMfa,
+    verifyRecoveryCode,
+    startPhoneReplacement,
+    confirmPhoneReplacement,
+    finishPhoneReplacement,
     getAccessToken,
     getTransportState,
     getUser,

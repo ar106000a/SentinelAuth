@@ -1,5 +1,5 @@
 /** Keep in step with package.json: a test compares them. */
-export const SDK_VERSION = "0.4.0";
+export const SDK_VERSION = "0.5.0";
 
 /**
  * Tells the API which version the app uses, so that the dashboard can warn

@@ -145,6 +145,45 @@ when the user cancelled or Google sign-in failed (`error.code`:
 `google_not_enabled`, `signups_paused`). Accounts created through Google have no password until
 the user sets one through "Forgot password?".
 
+## Two-factor and recovery codes
+
+The components do all of this by themselves, from version 0.5.0:
+
+- `<sentinel-auth-mfa-setup>` asks for the password again, shows the QR code,
+  checks the first code and shows 10 recovery codes. Two-factor is on only after
+  the user confirms that they saved them.
+- `<sentinel-auth-flow>` takes a recovery code in place of the phone: to sign in
+  once, or to set up a new phone.
+- `<sentinel-auth-recovery-codes>` shows how many codes are left and makes new
+  ones.
+
+Users get an email about every change. If they lose their phone and their codes,
+you can reset their two-factor under Users in the dashboard.
+
+With your own screens:
+
+```js
+// Turning it on. Accounts without a password (Google) use an emailed code:
+// await auth.sendMfaEmailCode(), then { emailCode } instead of { password }.
+const { setupToken, qrCodeDataUri } = await auth.setupMfa(undefined, {
+  password,
+});
+const { recoveryCodes } = await auth.confirmMfa(undefined, setupToken, code);
+// …show the codes, and once the user has saved them:
+await auth.enableMfa(undefined, setupToken);
+
+// Signing in without the phone, once:
+await auth.verifyRecoveryCode(sessionChallenge, recoveryCode);
+
+// Signing in with a lost phone:
+const phone = await auth.startPhoneReplacement(sessionChallenge, recoveryCode);
+const fresh = await auth.confirmPhoneReplacement(phone.setupToken, code);
+// …show fresh.recoveryCodes, and once they are saved:
+await auth.finishPhoneReplacement(phone.setupToken); // signed in
+```
+
+`undefined` stands for the signed-in user's own access token.
+
 ## Bot check on sign-ups
 
 Stops scripts from creating fake accounts. Turn it on in Dashboard → Settings →
@@ -180,6 +219,7 @@ Every element needs `element.setSdk(auth)`. Events bubble and are composed.
 | `<sentinel-auth-register-flow>`                  | Sign-up + email verification           | `sentinel-register-complete`, `sentinel-register-error`                                |
 | `<sentinel-auth-password-reset-flow>`            | Forgot / reset password                | `sentinel-reset-password-success`, `sentinel-reset-password-error`                     |
 | `<sentinel-auth-mfa-setup>`                      | Turn on an authenticator app (QR code) | `sentinel-mfa-setup-complete`                                                          |
+| `<sentinel-auth-recovery-codes>`                 | Recovery codes left, and new ones      | `sentinel-recovery-codes-renewed`                                                      |
 | `<sentinel-auth-mfa-disable>`                    | Turn two-factor off                    | `sentinel-mfa-disable-complete`, `sentinel-mfa-disable-error`                          |
 | `<sentinel-auth-logout-button label="Sign out">` | Sign out                               | `sentinel-logout-complete`, `sentinel-logout-error`                                    |
 

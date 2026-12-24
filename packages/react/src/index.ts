@@ -30,6 +30,8 @@ export type {
 } from "./SentinelAuthMfaSetup.js";
 export { SentinelAuthMfaDisable } from "./SentinelAuthMfaDisable.js";
 export type { SentinelAuthMfaDisableProps } from "./SentinelAuthMfaDisable.js";
+export { SentinelAuthRecoveryCodes } from "./SentinelAuthRecoveryCodes.js";
+export type { SentinelAuthRecoveryCodesProps } from "./SentinelAuthRecoveryCodes.js";
 export { SentinelAuthLogoutButton } from "./SentinelAuthLogoutButton.js";
 export type { SentinelAuthLogoutButtonProps } from "./SentinelAuthLogoutButton.js";
-export type { SentinelAuthUser } from "@sentinelauth/sdk";
+export type { MfaProof, SentinelAuthUser } from "@sentinelauth/sdk";

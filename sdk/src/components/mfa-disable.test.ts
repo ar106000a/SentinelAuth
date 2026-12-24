@@ -30,8 +30,13 @@ function fillOtp(el: any, code: string) {
   });
 }
 
+const proofInput = (el: any, selector: string) =>
+  el.shadowRoot
+    .querySelector("sentinel-auth-proof")
+    .shadowRoot.querySelector(selector);
+
 function fillPassword(el: any, password: string) {
-  const pw = el.shadowRoot.querySelector("#mfad-password");
+  const pw = proofInput(el, ".password-input");
   pw.value = password;
   pw.dispatchEvent(new Event("input", { bubbles: true }));
 }
@@ -55,7 +60,7 @@ describe("sentinel-auth-mfa-disable", () => {
     const el = document.createElement("sentinel-auth-mfa-disable") as any;
     document.body.appendChild(el);
 
-    expect(el.shadowRoot.querySelector("#mfad-password")).toBeTruthy();
+    expect(proofInput(el, ".password-input")).toBeTruthy();
     expect(el.shadowRoot.querySelector("sentinel-auth-otp")).toBeTruthy();
     // No multi-step containers expected — this ticket explicitly rules that out
     expect(el.shadowRoot.querySelectorAll(".step").length).toBe(0);
@@ -98,12 +103,10 @@ describe("sentinel-auth-mfa-disable", () => {
 
   // ── The Week 11 wrinkle, reapplied ───────────────────────────────────────────
 
-  it("accounts without a password (Google sign-in) confirm with the code alone", async () => {
-    const mockDisable = vi
-      .fn()
-      .mockResolvedValue({ message: "MFA disabled successfully" });
+  it("accounts without a password (Google sign-in) confirm with an emailed code", async () => {
     const sdk = createMockSdk({
-      disableMfa: mockDisable,
+      disableMfa: vi.fn().mockResolvedValue({ message: "done" }),
+      sendMfaEmailCode: vi.fn().mockResolvedValue({ message: "sent" }),
       getAccessToken: vi.fn().mockReturnValue("token123"),
       getMfaStatus: vi
         .fn()
@@ -114,11 +117,25 @@ describe("sentinel-auth-mfa-disable", () => {
     el.setSdk(sdk);
     await tick();
 
-    expect(el.shadowRoot.querySelector(".password-field").hidden).toBe(true);
+    expect(proofInput(el, ".password-field").hidden).toBe(true);
     fillOtp(el, "123456");
     clickSubmit(el);
     await tick();
-    expect(mockDisable).toHaveBeenCalledWith("token123", "", "123456");
+    expect(sdk.disableMfa).not.toHaveBeenCalled();
+    expect(proofInput(el, ".error").textContent).toContain("email");
+
+    proofInput(el, ".send-btn").click();
+    await tick();
+    expect(sdk.sendMfaEmailCode).toHaveBeenCalledWith("token123");
+    proofInput(el, ".email-code-input").value = "654321";
+    clickSubmit(el);
+    await tick();
+    expect(sdk.disableMfa).toHaveBeenCalledWith(
+      "token123",
+      "",
+      "123456",
+      "654321"
+    );
   });
 
   it("reads the OTP code from the digit inputs directly — works without clicking otp-input's own button", async () => {
@@ -144,7 +161,8 @@ describe("sentinel-auth-mfa-disable", () => {
     expect(mockDisable).toHaveBeenCalledWith(
       "token123",
       "CurrentPass123",
-      "123456"
+      "123456",
+      undefined
     );
   });
 
@@ -238,13 +256,9 @@ describe("sentinel-auth-mfa-disable", () => {
     // Password-specific error should be attributable to the password field,
     // not the OTP widget — this is the "tell the user which one was wrong" requirement
     expect(
-      el.shadowRoot
-        .querySelector("#mfad-password")
-        .classList.contains("invalid")
+      proofInput(el, ".password-input").classList.contains("invalid")
     ).toBe(true);
-    expect(el.shadowRoot.querySelector(".form-error").textContent).toBe(
-      "Invalid Password!"
-    );
+    expect(proofInput(el, ".error").textContent).toBe("Invalid Password!");
   });
 
   it("surfaces a wrong-code error distinctly, per the API's separate AuthenticationError for code", async () => {
@@ -353,7 +367,7 @@ describe("sentinel-auth-mfa-disable", () => {
 
     el.reset();
 
-    expect(el.shadowRoot.querySelector("#mfad-password").value).toBe("");
+    expect(proofInput(el, ".password-input").value).toBe("");
     expect(el.shadowRoot.querySelector(".form-error").textContent).toBe("");
 
     const otpInputs = Array.from(

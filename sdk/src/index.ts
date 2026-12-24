@@ -16,6 +16,7 @@ import type {
   MfaSetupResponse,
   MfaStatusResponse,
   MfaVerifyResponse,
+  RecoveryCodesResponse,
   RefreshResponse,
 } from "@sentinelauth/types";
 import {
@@ -39,6 +40,7 @@ export type {
   MfaSetupResponse,
   MfaStatusResponse,
   MfaVerifyResponse,
+  RecoveryCodesResponse,
   RefreshResponse,
   TransportWire,
 } from "@sentinelauth/types";
@@ -119,6 +121,13 @@ export { SentinelAuthPasswordResetFlowElement } from "./components/password-rese
 export { SentinelAuthMfaSetupElement } from "./components/mfa-setup.js";
 export { SentinelAuthLogoutElement } from "./components/logout-button.js";
 export { SentinelAuthMfaDisableElement } from "./components/mfa-disable.js";
+
+/** Asked for again before two-factor is changed: one of the two. */
+export interface MfaProof {
+  password?: string;
+  /** From `sendMfaEmailCode()`, for accounts without a password. */
+  emailCode?: string;
+}
 
 export class SentinelAuth extends EventTarget {
   private http: HttpClient;
@@ -478,57 +487,137 @@ export class SentinelAuth extends EventTarget {
     });
   }
 
-  async setupMfa(accessToken?: string): Promise<MfaSetupResponse> {
-    const token = this.resolveToken(accessToken);
-    const result = await this.http.post<MfaSetupResponse>(
-      "/api/auth/mfa/setup",
-      {},
-      { "X-User-Token": token }
-    );
-    return result;
+  /**
+   * For accounts without a password (`hasPassword: false`): emails a code to
+   * use as `emailCode` below.
+   */
+  async sendMfaEmailCode(accessToken?: string): Promise<{ message: string }> {
+    return this.mfaSetting("email-code", {}, accessToken);
   }
 
+  /**
+   * Step 1 of 3 to turn two-factor on: the QR code for an authenticator app.
+   * Asks for the password (or emailed code) again.
+   */
+  async setupMfa(
+    accessToken: string | undefined,
+    proof: MfaProof
+  ): Promise<MfaSetupResponse> {
+    return this.mfaSetting("setup", proof, accessToken);
+  }
+
+  /**
+   * Step 2 of 3: the app's first code. Returns the recovery codes. Show them
+   * now: nobody can read them again.
+   */
+  async confirmMfa(
+    accessToken: string | undefined,
+    setupToken: string,
+    code: string
+  ): Promise<RecoveryCodesResponse> {
+    return this.mfaSetting("confirm", { setupToken, code }, accessToken);
+  }
+
+  /**
+   * Step 3 of 3, once the user has saved the codes: two-factor is on. Also
+   * the last step of `newRecoveryCodes()`.
+   */
   async enableMfa(
     accessToken: string | undefined,
-    code: string
+    setupToken: string
   ): Promise<{ message: string }> {
-    const token = this.resolveToken(accessToken);
-    return this.http.post<{ message: string }>(
-      "/api/auth/mfa/enable",
-      { code },
-      { "X-User-Token": token }
-    );
+    return this.mfaSetting("enable", { setupToken }, accessToken);
   }
 
+  /**
+   * New recovery codes. The old ones keep working until `enableMfa()` is
+   * called with the `setupToken`.
+   */
+  async newRecoveryCodes(
+    accessToken: string | undefined,
+    proof: MfaProof & { code: string }
+  ): Promise<RecoveryCodesResponse & { setupToken: string }> {
+    return this.mfaSetting("recovery-codes", proof, accessToken);
+  }
+
+  /** `password` is empty for accounts without one: pass `emailCode`. */
   async disableMfa(
     accessToken: string | undefined,
     password: string,
-    code: string
+    code: string,
+    emailCode?: string
   ): Promise<{ message: string }> {
-    return this.http.post<{ message: string }>(
-      "/api/auth/mfa/disable",
-      { password, code },
-      { "X-User-Token": this.resolveToken(accessToken) }
-    );
+    const proof = { password: password || undefined, emailCode };
+    return this.mfaSetting("disable", { ...proof, code }, accessToken);
   }
 
-  // ── MFA login challenge completion ──────────────────────────────────────────
+  private mfaSetting<T>(
+    path: string,
+    body: object,
+    accessToken?: string
+  ): Promise<T> {
+    return this.http.post<T>(`/api/auth/mfa/${path}`, body, {
+      "X-User-Token": this.resolveToken(accessToken),
+    });
+  }
+
+  // ── The second step of a sign-in ────────────────────────────────────────────
 
   async verifyMfa(
     sessionChallenge: string,
     code: string
   ): Promise<MfaVerifyResponse> {
-    const target = this.mfaTarget ?? this.sessionManager.getLoginTarget();
-    this.mfaTarget = null;
+    return this.finishSecondStep("verify", { sessionChallenge, code });
+  }
 
-    const result = await this.http.postWithTarget<MfaVerifyResponse>(
-      target,
-      "/api/auth/mfa/verify",
-      {
-        sessionChallenge,
-        code,
-      }
+  /** In place of the phone, once. `recoveryCodesLeft` says how many remain. */
+  async verifyRecoveryCode(
+    sessionChallenge: string,
+    recoveryCode: string
+  ): Promise<MfaVerifyResponse> {
+    return this.finishSecondStep("verify", { sessionChallenge, recoveryCode });
+  }
+
+  /**
+   * For a lost phone: a recovery code starts the setup of a new one. Then
+   * `confirmPhoneReplacement()` and `finishPhoneReplacement()`, which signs
+   * in. Until then the old phone keeps working.
+   */
+  async startPhoneReplacement(
+    sessionChallenge: string,
+    recoveryCode: string
+  ): Promise<MfaSetupResponse> {
+    return this.secondStep("recover", { sessionChallenge, recoveryCode });
+  }
+
+  /** The new app's first code. Returns new recovery codes to show once. */
+  async confirmPhoneReplacement(
+    setupToken: string,
+    code: string
+  ): Promise<RecoveryCodesResponse> {
+    return this.secondStep("recover/confirm", { setupToken, code });
+  }
+
+  /** The codes are saved: the new phone counts, and the user is signed in. */
+  async finishPhoneReplacement(setupToken: string): Promise<MfaVerifyResponse> {
+    return this.finishSecondStep("recover/finish", { setupToken });
+  }
+
+  /** Goes to the server the sign-in started on, however many tries it takes. */
+  private secondStep<T>(path: string, body: object): Promise<T> {
+    return this.http.postWithTarget<T>(
+      this.mfaTarget ?? this.sessionManager.getLoginTarget(),
+      `/api/auth/mfa/${path}`,
+      body
     );
+  }
+
+  private async finishSecondStep(
+    path: string,
+    body: object
+  ): Promise<MfaVerifyResponse> {
+    const result = await this.secondStep<MfaVerifyResponse>(path, body);
+    this.mfaTarget = null;
 
     this.sessionManager.setAccessToken(result.accessToken);
     await this.sessionManager.reconcile({

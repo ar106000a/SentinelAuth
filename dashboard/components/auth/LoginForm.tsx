@@ -7,16 +7,19 @@ import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { VerifyEmailFlow } from "@/components/auth/VerifyEmailFlow";
-import { dashboardLogin, fetchDomainState, ApiError } from "@/lib/api";
-
-function errorMessage(err: unknown): string {
-  return err instanceof ApiError
-    ? err.message
-    : "Something went wrong. Check your connection and try again.";
-}
+import { SecondStep } from "@/components/two-factor/SecondStep";
+import {
+  ApiError,
+  dashboardLogin,
+  errorText,
+  fetchDomainState,
+  type DashboardLogin,
+} from "@/lib/api";
+import { useToast } from "@/lib/toast";
 
 export function LoginForm() {
   const router = useRouter();
+  const { toast } = useToast();
   const [adminEmail, setAdminEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -24,44 +27,76 @@ export function LoginForm() {
   /** Set when the email must be confirmed first: what the API said about the code. */
   const [codeMessage, setCodeMessage] = useState<string | null>(null);
 
+  /** Set when two-factor is on: the password was right, the code is next. */
+  const [sessionChallenge, setSessionChallenge] = useState<string | null>(null);
+
   const signIn = async () => {
     setError(null);
     setSubmitting(true);
     try {
-      const loginRes = await dashboardLogin(adminEmail, password);
-      let destination = "/app";
-      try {
-        const skipKey = `sentinel_onboarding_domain_skipped:${loginRes.tenantId}`;
-        const skipped =
-          typeof window !== "undefined" &&
-          window.localStorage.getItem(skipKey) === "1";
-        if (!skipped) {
-          const domainState = await fetchDomainState({
-            redirectOnAuthError: false,
-          });
-          if (!domainState.domain && domainState.status === "none") {
-            destination = "/onboarding/domain";
-          }
-        }
-      } catch {
-        // Fallback to /app if domain state check fails
+      const login = await dashboardLogin(adminEmail, password);
+      if (login.mfaRequired) {
+        setSessionChallenge(login.sessionChallenge);
+        setSubmitting(false);
+        return;
       }
-      router.push(destination);
-      router.refresh();
+      await openDashboard(login);
     } catch (err) {
       if (err instanceof ApiError && err.code === "EMAIL_NOT_VERIFIED") {
         setCodeMessage(err.message);
       } else {
-        setError(errorMessage(err));
+        setError(errorText(err));
       }
       setSubmitting(false);
     }
+  };
+
+  const openDashboard = async (login: DashboardLogin) => {
+    let destination = "/app";
+    try {
+      const skipKey = `sentinel_onboarding_domain_skipped:${login.tenantId}`;
+      const skipped =
+        typeof window !== "undefined" &&
+        window.localStorage.getItem(skipKey) === "1";
+      if (!skipped) {
+        const domainState = await fetchDomainState({
+          redirectOnAuthError: false,
+        });
+        if (!domainState.domain && domainState.status === "none") {
+          destination = "/onboarding/domain";
+        }
+      }
+    } catch {
+      // Fallback to /app if domain state check fails
+    }
+    if (login.recoveryCodesLeft !== undefined) {
+      toast({
+        variant: "default",
+        title: `Signed in with a recovery code: ${login.recoveryCodesLeft} left`,
+        description: "Settings has your phone and codes.",
+      });
+    }
+    router.push(destination);
+    router.refresh();
   };
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     void signIn();
   };
+
+  if (sessionChallenge) {
+    return (
+      <SecondStep
+        sessionChallenge={sessionChallenge}
+        onSignedIn={(login) => void openDashboard(login)}
+        onRestart={() => {
+          setSessionChallenge(null);
+          setPassword("");
+        }}
+      />
+    );
+  }
 
   if (codeMessage) {
     return (

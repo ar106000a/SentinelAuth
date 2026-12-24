@@ -52,10 +52,12 @@ export interface ButtonProps
     VariantProps<typeof buttonVariants> {}
 
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
-  ({ className, variant, size, ...props }, ref) => {
+  ({ className, variant, size, type = "button", ...props }, ref) => {
     return (
       <button
         ref={ref}
+        // Without this, a "Cancel" inside a form would send the form.
+        type={type}
         className={cn(buttonVariants({ variant, size }), className)}
         {...props}
       />
