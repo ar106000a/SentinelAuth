@@ -17,6 +17,7 @@ import { and, eq, gt, or } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import type { PoolClient } from "pg";
 import { adminDb } from "../db";
+import { assertAppIsOn } from "./account-status";
 import { withTenant } from "../db/with-tenant";
 import * as schema from "../db/schema/index";
 import { tenants } from "../db/schema";
@@ -38,6 +39,7 @@ import {
 import { completeLogin, type LoginOutput } from "./auth.service";
 import { getAppSiteKey } from "./bot-check.service";
 import { sendGoogleLinkedEmail } from "./email.service";
+import { jwksUrl } from "./key-rotation.service";
 import {
   assertSignupsOpen,
   sendCounted,
@@ -182,6 +184,8 @@ export async function startGoogleSignIn(input: {
       googleEnabled: tenants.googleEnabled,
       googleClientId: tenants.googleClientId,
       googleClientSecretEncrypted: tenants.googleClientSecretEncrypted,
+      suspendedAt: tenants.suspendedAt,
+      closedAt: tenants.closedAt,
     })
     .from(tenants)
     .where(
@@ -197,6 +201,7 @@ export async function startGoogleSignIn(input: {
   if (!tenant || !tenant.isVerified) {
     throw new AuthenticationError("Invalid API key");
   }
+  assertAppIsOn(tenant);
 
   // Only once the return URL is known good may we send the browser there.
   const allowedOrigins =
@@ -564,9 +569,8 @@ export async function exchangeOAuthCode(input: {
     throw new NotFoundError("Tenant");
   }
 
-  return withTenant(input.tenantId, async (client: PoolClient) => {
-    const tenantDb = drizzle(client, { schema });
-    const [user] = await tenantDb
+  const user = await withTenant(input.tenantId, async (client: PoolClient) => {
+    const [found] = await drizzle(client, { schema })
       .select()
       .from(schema.users)
       .where(
@@ -576,27 +580,28 @@ export async function exchangeOAuthCode(input: {
         )
       )
       .limit(1);
-    if (!user) throw invalid();
+    return found;
+  });
+  if (!user) throw invalid();
 
-    return completeLogin({
-      client,
-      tenantDb,
-      tenantId: input.tenantId,
-      tenant,
-      user,
-      ipAddress: input.ipAddress,
-      userAgent: input.userAgent,
-      fingerprint: input.fingerprint,
-      traceId: input.traceId,
-      authMethod: "google",
-    });
+  return completeLogin({
+    tenantId: input.tenantId,
+    tenant,
+    user,
+    ipAddress: input.ipAddress,
+    userAgent: input.userAgent,
+    fingerprint: input.fingerprint,
+    traceId: input.traceId,
+    authMethod: "google",
   });
 }
 
 /** Whether "Continue with Google" should be offered for this tenant. */
-export async function getSignInProviders(
-  tenantId: string
-): Promise<{ google: boolean; turnstileSiteKey: string | null }> {
+export async function getSignInProviders(tenantId: string): Promise<{
+  google: boolean;
+  turnstileSiteKey: string | null;
+  jwksUrl: string;
+}> {
   const [tenant] = await adminDb
     .select({
       googleEnabled: tenants.googleEnabled,
@@ -609,5 +614,7 @@ export async function getSignInProviders(
   return {
     google: tenant ? isGoogleAvailable(tenant) : false,
     turnstileSiteKey: await getAppSiteKey(tenantId),
+    // For the set-up command: it only knows the publishable key.
+    jwksUrl: jwksUrl(tenantId),
   };
 }

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { fingerprintSchema } from "./fields";
 
 export const oauthExchangeSchema = z.object({
   code: z.string().min(20).max(200),
@@ -6,7 +7,7 @@ export const oauthExchangeSchema = z.object({
   codeVerifier: z
     .string()
     .regex(/^[A-Za-z0-9._~-]{43,128}$/, "Invalid code verifier"),
-  fingerprint: z.string().nullable().optional(),
+  fingerprint: fingerprintSchema,
 });
 
 export const googleSignInUpdateSchema = z

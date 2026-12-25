@@ -18,7 +18,7 @@ export async function seedTenant(
   // rawSecret is the server-side key; browser-style requests (with an Origin
   // header) must use tenant.publishableKey instead.
   const { rawSecret, secretKeyHash } = generateSecretKey();
-  const { publicKey, privateKey } = generateRSAKeyPair();
+  const { publicKey, privateKey } = await generateRSAKeyPair();
   const encryptedPrivateKey = encryptPrivateKey(privateKey);
 
   const [tenant] = await adminDb

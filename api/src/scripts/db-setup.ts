@@ -3,8 +3,8 @@
  * One command to prepare a database for the API, safe to run repeatedly:
  *
  *   1. Apply Drizzle migrations (as the owner role in DATABASE_URL).
- *   2. Create or update the non-superuser role from DATABASE_APP_URL and
- *      grant it table access, so every tenant query runs under RLS.
+ *   2. Create or update the non-superuser role from DATABASE_APP_URL and give
+ *      it access to the tables with row-level security, and to no others.
  *   3. Enable and force row-level security with the tenant policies.
  *
  * Usage: pnpm --filter @sentinelauth/api db:setup
@@ -16,6 +16,7 @@ import { Client } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { env } from "../config/env";
+import { TENANT_TABLES } from "../db/tenant-tables";
 
 const MIGRATIONS_DIR = path.resolve(__dirname, "../db/migrations");
 const RLS_TABLES = [
@@ -53,18 +54,22 @@ async function main() {
       `GRANT CONNECT ON DATABASE ${client.escapeIdentifier(dbName)} TO ${roleId}`
     );
     await client.query(`GRANT USAGE ON SCHEMA public TO ${roleId}`);
+    // Earlier versions granted every table, `tenants` with its keys included.
+    // One transaction, so that a running API never finds itself without rights.
+    await client.query("BEGIN");
     await client.query(
-      `GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO ${roleId}`
+      `ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON TABLES FROM ${roleId}`
     );
     await client.query(
-      `GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO ${roleId}`
+      `ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON SEQUENCES FROM ${roleId}`
     );
     await client.query(
-      `ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO ${roleId}`
+      `REVOKE ALL ON ALL TABLES IN SCHEMA public FROM ${roleId}`
     );
     await client.query(
-      `ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO ${roleId}`
+      `GRANT SELECT, INSERT, UPDATE, DELETE ON ${TENANT_TABLES.join(", ")} TO ${roleId}`
     );
+    await client.query("COMMIT");
 
     console.log("• Ensuring row-level security…");
     const { rows } = await client.query(

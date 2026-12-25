@@ -8,9 +8,12 @@ import {
   otpTokens,
   riskLogs,
   sessions,
+  tenants,
   tenantSessions,
+  users,
 } from "../db/schema/index.js";
 import { env } from "../config/env.js";
+import { redis } from "../lib/redis.js";
 import { runDataRetention } from "../services/data-retention.service.js";
 import { cleanupTenants, seedTenant, seedUser } from "./utils/seed.js";
 
@@ -157,4 +160,118 @@ describe("data retention", () => {
     ).toEqual([recentOtp.id]);
     void [oldLog, oldDevice, deadSession, deadDash, deadOtp];
   });
+});
+
+describe("accounts whose email was never confirmed", () => {
+  const code = (tenant: string, user: string | null, expiresAt: Date) => ({
+    tenantId: tenant,
+    userId: user,
+    tokenHash: randomUUID(),
+    type: "email_verification",
+    expiresAt,
+  });
+
+  it("deletes a customer's after 14 days, unless a new code is on its way", async () => {
+    const seed = async (isVerified: boolean, createdAt: Date) => {
+      const adminEmail = `unverified-${randomUUID()}@test.com`;
+      emails.push(adminEmail);
+      const { tenant } = await seedTenant({ adminEmail, isVerified });
+      await adminDb
+        .update(tenants)
+        .set({ createdAt })
+        .where(eq(tenants.id, tenant.id));
+      return tenant.id;
+    };
+    const old = await seed(false, ago(14.01));
+    const recent = await seed(false, ago(13.9));
+    const confirmed = await seed(true, ago(400));
+    const tryingAgain = await seed(false, ago(30));
+    await adminDb
+      .insert(otpTokens)
+      .values([
+        code(old, null, ago(0.5)),
+        code(tryingAgain, null, ahead(0.01)),
+      ]);
+
+    expect((await runDataRetention()).unverified_accounts).toBeGreaterThan(0);
+
+    const left = await ids(adminDb.select({ id: tenants.id }).from(tenants));
+    expect(left).not.toContain(old);
+    expect(left).toEqual(
+      expect.arrayContaining([recent, confirmed, tryingAgain])
+    );
+  });
+
+  it("deletes a user's after 14 days, and who they were from the log", async () => {
+    const user = (isVerified: boolean, createdAt: Date) => ({
+      tenantId,
+      email: `${randomUUID()}@test.com`,
+      isVerified,
+      createdAt,
+    });
+    const [old, recent, confirmed, tryingAgain] = await ids(
+      adminDb
+        .insert(users)
+        .values([
+          user(false, ago(14.01)),
+          user(false, ago(13.9)),
+          user(true, ago(300)),
+          user(false, ago(30)),
+        ])
+        .returning()
+    );
+    await adminDb
+      .insert(otpTokens)
+      .values(code(tenantId, tryingAgain, ahead(0.01)));
+    const [log] = await adminDb
+      .insert(riskLogs)
+      .values({
+        tenantId,
+        userId: old,
+        eventType: "login_failed",
+        ipAddress: "1.2.3.4",
+        userAgent: "Safari",
+      })
+      .returning();
+
+    expect((await runDataRetention()).unverified_users).toBeGreaterThan(0);
+
+    const left = await ids(
+      adminDb
+        .select({ id: users.id })
+        .from(users)
+        .where(eq(users.tenantId, tenantId))
+    );
+    expect(left).not.toContain(old);
+    expect(left).toEqual(
+      expect.arrayContaining([recent, confirmed, tryingAgain])
+    );
+    const [after] = await adminDb
+      .select()
+      .from(riskLogs)
+      .where(eq(riskLogs.id, log.id));
+    expect(after).toMatchObject({
+      userId: null,
+      ipAddress: null,
+      userAgent: null,
+    });
+  });
+});
+
+it("forgets where the users of a closed account signed in from", async () => {
+  const adminEmail = `closed-${randomUUID()}@test.com`;
+  emails.push(adminEmail);
+  const { tenant } = await seedTenant({ adminEmail });
+  const { email } = await seedUser(tenant.id);
+  const known = [
+    `known-addresses:${tenant.id}:${email}`,
+    `known-addresses:dashboard:${adminEmail}`,
+  ];
+  for (const key of known) await redis.zadd(key, 1, "1.2.3.4");
+  await adminDb
+    .update(tenants)
+    .set({ closedAt: ago(14.01) })
+    .where(eq(tenants.id, tenant.id));
+  await runDataRetention();
+  expect(await redis.exists(...known)).toBe(0);
 });

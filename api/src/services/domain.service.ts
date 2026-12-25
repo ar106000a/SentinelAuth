@@ -46,86 +46,35 @@ export class ProbeBlockedAddressError extends Error {
   }
 }
 
-const PROBE_BLOCK_LIST = new net.BlockList();
-PROBE_BLOCK_LIST.addSubnet("127.0.0.0", 8, "ipv4");
-PROBE_BLOCK_LIST.addSubnet("10.0.0.0", 8, "ipv4");
-PROBE_BLOCK_LIST.addSubnet("172.16.0.0", 12, "ipv4");
-PROBE_BLOCK_LIST.addSubnet("192.168.0.0", 16, "ipv4");
-PROBE_BLOCK_LIST.addSubnet("169.254.0.0", 16, "ipv4");
-PROBE_BLOCK_LIST.addSubnet("0.0.0.0", 8, "ipv4");
-PROBE_BLOCK_LIST.addSubnet("100.64.0.0", 10, "ipv4");
-PROBE_BLOCK_LIST.addSubnet("198.18.0.0", 15, "ipv4");
-PROBE_BLOCK_LIST.addAddress("::1", "ipv6");
-PROBE_BLOCK_LIST.addAddress("::", "ipv6");
-PROBE_BLOCK_LIST.addSubnet("fe80::", 10, "ipv6");
-PROBE_BLOCK_LIST.addSubnet("fc00::", 7, "ipv6");
-
-export function isDisallowedProbeAddress(
-  address: string,
-  family?: number | string
-): boolean {
-  const detected = net.isIP(address);
-  const type: "ipv4" | "ipv6" =
-    family === 6 || family === "ipv6" || detected === 6 ? "ipv6" : "ipv4";
-  if (PROBE_BLOCK_LIST.check(address, type)) return true;
-  if (type !== "ipv6") return false;
-
-  const mappedIpv4 = extractMappedIpv4(address);
-  if (mappedIpv4 && PROBE_BLOCK_LIST.check(mappedIpv4, "ipv4")) {
-    return true;
-  }
-  return false;
+// Addresses a customer's domain must not point at: they lead back into our own
+// network, or to the cloud's metadata service.
+const PRIVATE_IPV4 = new net.BlockList();
+for (const [network, prefix] of [
+  ["0.0.0.0", 8],
+  ["10.0.0.0", 8],
+  ["100.64.0.0", 10],
+  ["127.0.0.0", 8],
+  ["169.254.0.0", 16],
+  ["172.16.0.0", 12],
+  ["192.0.0.0", 24],
+  ["192.168.0.0", 16],
+  ["198.18.0.0", 15],
+  ["224.0.0.0", 3],
+] as const) {
+  PRIVATE_IPV4.addSubnet(network, prefix, "ipv4");
 }
+// All public IPv6 addresses are in 2000::/3. Of those, 2002::/16 holds IPv4
+// addresses in disguise.
+const PUBLIC_IPV6 = new net.BlockList();
+PUBLIC_IPV6.addSubnet("2000::", 3, "ipv6");
+const IPV4_IN_IPV6 = new net.BlockList();
+IPV4_IN_IPV6.addSubnet("2002::", 16, "ipv6");
 
-function extractMappedIpv4(address: string): string | null {
-  if (!net.isIPv6(address)) return null;
-
-  const halves = address.toLowerCase().split("::");
-  if (halves.length > 2) return null;
-
-  const parseGroups = (part: string): number[] => {
-    if (!part) return [];
-    const groups = part.split(":");
-    const last = groups.at(-1);
-    if (last && last.includes(".")) {
-      if (!net.isIPv4(last)) return [];
-      const octets = last.split(".").map(Number);
-      groups.splice(
-        -1,
-        1,
-        ((octets[0] << 8) | octets[1]).toString(16),
-        ((octets[2] << 8) | octets[3]).toString(16)
-      );
-    }
-    return groups.map((group) => Number.parseInt(group, 16));
-  };
-
-  const left = parseGroups(halves[0]);
-  const right = parseGroups(halves[1] ?? "");
-  const missingGroups = 8 - left.length - right.length;
-  if (missingGroups < 0 || (halves.length === 1 && missingGroups !== 0)) {
-    return null;
-  }
-  const groups = [
-    ...left,
-    ...Array.from({ length: missingGroups }, () => 0),
-    ...right,
-  ];
-
-  if (
-    groups.length !== 8 ||
-    groups.slice(0, 5).some((group) => group !== 0) ||
-    groups[5] !== 0xffff
-  ) {
-    return null;
-  }
-
-  return [
-    groups[6] >> 8,
-    groups[6] & 0xff,
-    groups[7] >> 8,
-    groups[7] & 0xff,
-  ].join(".");
+export function isDisallowedProbeAddress(address: string): boolean {
+  if (net.isIPv4(address)) return PRIVATE_IPV4.check(address, "ipv4");
+  return (
+    !PUBLIC_IPV6.check(address, "ipv6") || IPV4_IN_IPV6.check(address, "ipv6")
+  );
 }
 
 export function safeProbeLookup(
@@ -143,7 +92,7 @@ export function safeProbeLookup(
       return callback(new Error(`No DNS records found for ${hostname}`), [], 0);
     }
     const list = Array.isArray(addrs) ? addrs : [addrs];
-    if (list.some((a) => isDisallowedProbeAddress(a.address, a.family))) {
+    if (list.some((a) => isDisallowedProbeAddress(a.address))) {
       return callback(new ProbeBlockedAddressError(hostname), [], 0);
     }
     if (options.all) {
@@ -549,7 +498,7 @@ export async function runDomainChecks(
     const addresses = await deps.lookup(domain);
     if (
       addresses.length === 0 ||
-      addresses.some((a) => isDisallowedProbeAddress(a.address, a.family))
+      addresses.some((a) => isDisallowedProbeAddress(a.address))
     ) {
       probeMessage = `Domain ${domain} resolved to a disallowed or private IP address.`;
     } else {

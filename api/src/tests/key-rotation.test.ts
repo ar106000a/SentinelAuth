@@ -46,7 +46,7 @@ beforeAll(async () => {
     })
   );
   // What email verification does: verified, with a real signing key pair.
-  const { publicKey, privateKey } = generateRSAKeyPair();
+  const { publicKey, privateKey } = await generateRSAKeyPair();
   const [t] = await adminDb
     .update(tenants)
     .set({
@@ -271,6 +271,27 @@ describe("rolling the secret key", () => {
   });
 });
 
+describe("turning the old secret key off early", () => {
+  it("stops a key that leaked at once, and keeps the new one", async () => {
+    const leaked = secretKey;
+    secretKey = (await dashboardPost("/keys/secret/roll")).secretKey as string;
+    expect((await apiCall(leaked)).status).toBe(200);
+
+    await dashboardPost("/keys/secret/revoke-previous");
+
+    expect((await apiCall(leaked)).status).toBe(401);
+    expect((await apiCall(secretKey)).status).toBe(200);
+    expect((await getKeys()).previousSecretKeyExpiresAt).toBeNull();
+    expect(await auditCount("previous_secret_key_revoked")).toBe(1);
+  });
+
+  it("does nothing when there is no old key", async () => {
+    await dashboardPost("/keys/secret/revoke-previous");
+    expect((await apiCall(secretKey)).status).toBe(200);
+    expect(await auditCount("previous_secret_key_revoked")).toBe(1);
+  });
+});
+
 describe("rolling the publishable key", () => {
   it("issues a new key and keeps the old one for 24 hours", async () => {
     const old = publishableKey;
@@ -318,5 +339,16 @@ describe("rotating the signing key", () => {
     expect((await apiCall(secretKey)).status).toBe(200);
     expect((await apiCall(publishableKey, ORIGIN)).status).toBe(200);
     expect(await auditCount("signing_key_rotated")).toBe(1);
+  });
+});
+
+describe("creating signing keys", () => {
+  it("leaves the server free for other requests meanwhile", async () => {
+    const order: string[] = [];
+    setImmediate(() => order.push("another request"));
+    await generateRSAKeyPair();
+    order.push("keys");
+
+    expect(order).toEqual(["another request", "keys"]);
   });
 });

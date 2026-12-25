@@ -2,6 +2,7 @@
 import { vi } from "vitest";
 import { env } from "../config/env";
 import { pool, adminPool } from "../db";
+import { backgroundWorkDone } from "../lib/background";
 import { redis } from "../lib/redis";
 
 vi.mock("../services/hibp.service.js", () => ({
@@ -18,7 +19,9 @@ vi.mock("../services/risk.service.js", async (importOriginal) => {
   return { ...actual, getRiskScore: vi.fn().mockResolvedValue(0.5) };
 });
 
-// A developer's own .env must not turn on the bot check for sign-ups in tests.
+// A developer's own .env must not turn on the bot check for sign-ups in tests,
+// or make someone the owner.
+env.OWNER_EMAIL = undefined;
 env.TURNSTILE_SITE_KEY = undefined;
 env.TURNSTILE_SECRET_KEY = undefined;
 
@@ -27,6 +30,7 @@ env.TURNSTILE_SECRET_KEY = undefined;
 process.env.TRUSTED_PROXY_HOPS = "1";
 
 afterAll(async () => {
+  await backgroundWorkDone();
   await pool.end();
   await adminPool.end();
   redis.disconnect();

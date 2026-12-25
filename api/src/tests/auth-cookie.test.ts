@@ -12,9 +12,11 @@ import {
   generateOtp,
 } from "../utils/crypto.js";
 import { generate } from "./utils/totp.js";
+import { turnOnTwoFactor } from "./utils/two-factor.js";
 
 vi.mock("../services/email.service.js", () => ({
   sendOtpEmail: vi.fn().mockResolvedValue(undefined),
+  sendSecurityNotice: vi.fn().mockResolvedValue(undefined),
 }));
 
 const TENANT_EMAIL = "refresh-cookie-tenant@sentineltest.com";
@@ -99,7 +101,7 @@ beforeAll(async () => {
     })
   );
 
-  const { publicKey, privateKey } = generateRSAKeyPair();
+  const { publicKey, privateKey } = await generateRSAKeyPair();
   const { rawSecret, secretKeyHash } = generateSecretKey();
   const privateKeyEncrypted = encryptPrivateKey(privateKey);
   tenantSecret = rawSecret;
@@ -210,25 +212,10 @@ describe("POST /api/auth/mfa/verify — refresh cookie", () => {
     };
     const accessToken = loginBody.data.accessToken;
 
-    const setupRes = await app.fetch(
-      new Request("http://localhost/api/auth/mfa/setup", {
-        method: "POST",
-        headers: { ...authHeaders(), "X-User-Token": accessToken },
-      })
-    );
-    const setupBody = (await setupRes.json()) as { data: { secret: string } };
-    totpSecret = setupBody.data.secret;
-    expect(setupRes.status).toBe(200);
-
-    const code = await generate({ secret: totpSecret });
-    const enableRes = await app.fetch(
-      new Request("http://localhost/api/auth/mfa/enable", {
-        method: "POST",
-        headers: { ...authHeaders(), "X-User-Token": accessToken },
-        body: JSON.stringify({ code }),
-      })
-    );
-    expect(enableRes.status).toBe(200);
+    ({ secret: totpSecret } = await turnOnTwoFactor(
+      { ...authHeaders(), "X-User-Token": accessToken },
+      USER_PASSWORD
+    ));
   });
 
   it("sets sentinel_refresh on successful MFA verification, not on the login step that preceded it", async () => {

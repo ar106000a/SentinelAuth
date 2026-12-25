@@ -64,6 +64,16 @@ export class SentinelAuthError extends Error {
   }
 }
 
+const TIME_LIMIT_MS = 30_000;
+
+/** `fetch` failed: no connection, no answer in time, or blocked on the way. */
+function unreachable(cause: unknown): TypeError {
+  const error = new TypeError(
+    "Couldn't reach the sign-in server. Check your connection and try again."
+  );
+  return Object.assign(error, { cause });
+}
+
 export class HttpClient {
   private baseUrl: string;
   private apiKey: string;
@@ -121,6 +131,8 @@ export class HttpClient {
           Authorization: `Bearer ${this.apiKey}`,
         },
         ...(method === "POST" ? { body: JSON.stringify(body) } : {}),
+        // Missing in browsers from before 2022: no limit there.
+        signal: AbortSignal.timeout?.(TIME_LIMIT_MS),
       });
     } catch (error) {
       traceFlowEvent({
@@ -135,7 +147,7 @@ export class HttpClient {
           errorType: error instanceof Error ? error.name : "UnknownError",
         },
       });
-      throw error;
+      throw unreachable(error);
     }
     const parsed = await res.json();
 

@@ -45,7 +45,9 @@ export async function sendBetaEndNotices(now = new Date()): Promise<number> {
       previous: tenants.limitsStartAt,
     })
     .from(tenants)
-    .where(and(eq(tenants.isVerified, true), notTold));
+    .where(
+      and(eq(tenants.isVerified, true), isNull(tenants.closedAt), notTold)
+    );
 
   let sent = 0;
   for (const t of due) {

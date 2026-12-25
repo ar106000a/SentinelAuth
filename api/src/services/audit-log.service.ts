@@ -11,6 +11,7 @@ import {
 } from "drizzle-orm";
 import { riskLogs, users } from "../db/schema";
 import { adminDb } from "../db";
+import { escapeLike } from "../utils/sql";
 
 export interface AuditLogFilters {
   eventType?: string[];
@@ -113,10 +114,6 @@ export async function getAuditLogs(
     limit,
     totalPages: Math.ceil(count / limit),
   };
-}
-
-function escapeLike(value: string): string {
-  return value.replace(/[\\%_]/g, (m) => `\\${m}`);
 }
 
 /** Event types this tenant has logged, with counts, most frequent first. */

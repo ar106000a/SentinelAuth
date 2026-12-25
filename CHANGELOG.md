@@ -1,13 +1,43 @@
 # Changelog
 
-Published packages (`@sentinelauth/sdk`, `@sentinelauth/react`) are listed by
-version. Changes to the hosted platform (Core API, AI engine, dashboard,
+Published packages (`@sentinelauth/sdk`, `@sentinelauth/react`,
+`create-sentinelauth`) are listed by version. Changes to the hosted platform (Core API, AI engine, dashboard,
 deployment) are listed by release date.
 
 ## Unreleased
 
 ### Added
 
+- **Owner page** in the dashboard, for the login named in `OWNER_EMAIL` and only
+  with two-factor on: all customers with their state, plan and number of users, and
+  website visits. Suspend an account, close it (deleted after 14 days, can be undone
+  until then) or export its users without passwords, each with a code from the
+  authenticator app and an entry in the customer's audit log. Migration `0019`.
+- **Visit counter** for the website, without cookies or an outside service: totals
+  per page and day.
+- **Accounts whose email was never confirmed are deleted after 14 days**, customers'
+  and users' alike. The Privacy Policy names the period.
+- **For search engines:** the website has a `sitemap.xml` and a `robots.txt`, tells
+  Google its name, and the sign-in and sign-up pages have titles of their own.
+- **Set up with one command:** `npm create sentinelauth@latest pk_your_key` (new
+  package `create-sentinelauth` 0.1.0). In an empty folder it creates a Next.js app
+  with every page of the quickstart. In an existing project it adds the package, the
+  settings and the missing pages without changing any code, and writes
+  `SENTINELAUTH.md`, instructions for the customer's own AI assistant. The dashboard
+  shows the command with the key filled in, and allows `http://localhost:3000` with
+  one button.
+- `GET /api/auth/providers` also returns `jwksUrl`.
+- **Recovery codes.** Turning on two-factor gives 10 codes. Each replaces the phone
+  once at sign-in, next to the password. With one, a user can also set up a new
+  phone, which ends the old phone, the old codes and every other session.
+  Needs SDK 0.5.0 to turn two-factor on; older versions keep signing in.
+  Migration `0018`.
+- **Two-factor for dashboard logins**, in Settings, with the same recovery codes.
+- **Security emails** about every change to two-factor, outside the plan's email
+  limit. After a phone was replaced, "This wasn't me" freezes the account.
+- **Reset two-factor or unfreeze a user** on the Users page, after entering your
+  own password (and app code). For customers there is the `customer-2fa` script,
+  with a wait of 72 hours that the owner can stop by email.
 - **Bot check on sign-ups, with Cloudflare Turnstile.** On for our own sign-up
   once `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` are set. Tenants can turn it
   on for their app in Settings with their own free keys, after updating to SDK
@@ -75,7 +105,7 @@ deployment) are listed by release date.
     that account's password and signs it out everywhere. The user gets an
     email when Google is linked.
   - Google-only accounts have no password (set one with "Forgot password?")
-    and turn MFA off with their authenticator code alone.
+    and confirm changes to two-factor with an emailed code.
   - New audit events: "Google sign-in linked", "Google sign-in failed"; the
     sign-in method shows in each event's details.
   - API: migration 0013 (`user_identities`, optional password, tenant Google
@@ -84,6 +114,36 @@ deployment) are listed by release date.
 
 ### Security
 
+- **Changing two-factor takes the password again**, or an emailed code for
+  accounts without one.
+- **Limits on guessing now follow the account, not just the address.** Wrong
+  passwords are limited to 100 at once, then 50 an hour and 300 a day for each
+  account; wrong two-factor codes to 10 at once and 30 a day; emailed sign-in
+  codes to 5 at once and 30 a day. An address the owner signed in from before is
+  not held up by a stranger's guesses, and a password reset clears the limits.
+- **An authenticator code works once**, and an emailed sign-in code only for the
+  sign-in it was sent for.
+- **"Turn off old key"** on the API keys page ends a rolled secret key at once
+  instead of after 24 hours (`POST /dashboard/keys/secret/revoke-previous`).
+- **Deleting a user also clears their traces in the security log:** address,
+  browser, device and location. The events stay, without saying whose they were.
+- **A password reset or deletion also stops sign-ins that are being finished** at
+  that moment.
+- Wrong, expired and used codes, and addresses without an account, all get the
+  same answer.
+- Changes in the dashboard are only accepted from its own pages
+  (`ORIGIN_NOT_ALLOWED`).
+- If the risk engine's answer holds no usable score, the app's setting for an
+  unreachable engine applies.
+- Requests are limited to 64 KB (webhooks 1 MB), and every field has a maximum
+  length. Emailed codes are stored as keyed hashes. An IPv6 network counts as one
+  visitor. The request log leaves out query strings.
+- The API's database user can only reach the tables that hold tenants' own data.
+- Every package was brought up to date; `pnpm audit --prod` reports nothing.
+- Self-hosting: the containers sit on separate networks with fewer rights and
+  capped logs, and Caddy limits request sizes. The local `docker-compose.yml`
+  listens on this computer only. See the new update commands in
+  `deploy/README.md`.
 - **A new browser after several wrong passwords always needs a code.** With 4 or
   more wrong passwords on an account in the last hour, a sign-in from a browser
   that account has not used before is asked for a code, whatever its risk score,
@@ -165,6 +225,9 @@ deployment) are listed by release date.
 
 ### Changed
 
+- **Setup mistakes say what is wrong.** A wrong key or an address that isn't allowed
+  showed as "Failed to fetch"; now the app shows the reason and where to fix it. SDK
+  0.5.0 also says when the server can't be reached, and gives up after 30 seconds.
 - Production hardening: Caddy sends security headers on every site (HSTS,
   `X-Frame-Options: DENY` and `frame-ancestors 'none'` against clickjacking,
   `nosniff`, a strict referrer policy) and drops `Server` and
@@ -200,9 +263,29 @@ deployment) are listed by release date.
   and PNG, and in the dashboard: browser-tab and home-screen icons, and the
   mark beside the name in the site header, footer, sign-in page and app
   sidebar.
+- The About and Contact pages say who runs SentinelAuth now, and the contact
+  address is `support@sentinelauth.org`. The Privacy Policy names Namecheap, which
+  passes that mail on.
 
 ### Fixed
 
+- **One slow outside service no longer holds up everyone's sign-ins.** The risk
+  engine, the email provider and the breached-password check are called without
+  keeping a database connection busy.
+- "Too many requests" answers say how long to wait, in the same shape as every
+  other error, and the dashboard shows that text.
+- The dashboard shows an error page when the API can't be reached, instead of
+  sending people to the sign-in page, and its "Try again" button works.
+- Restarting the API finishes running requests and unsent emails first.
+- The API no longer goes down when its database restarts or a connection to it
+  breaks. Only the requests waiting for the database at that moment fail.
+- Self-hosting: replacing the containers takes a few seconds instead of about 20,
+  and the database always gets the time it needs to stop. Needs Docker 25 or
+  newer. `deploy/README.md` now also covers restoring a backup, a changed
+  `Caddyfile` and disk space.
+- Times are right when the database server is not set to UTC, and the security
+  log stays fast with millions of rows (migration `0017`).
+- `/ping` is gone; use `/health`.
 - **Dashboard logins are blocked after repeated wrong passwords.** 20 wrong
   passwords from one address within 10 minutes block its dashboard logins for 30
   minutes, as sign-ins to apps already were. The two are counted apart. The owner
@@ -220,8 +303,9 @@ deployment) are listed by release date.
   instead of saying it isn't configured.
 - Privacy page: emails are sent through Amazon SES; Gmail is only our support
   inbox.
-- Self-hosting: `SITE_DOMAINS` makes the bare domain (and `www`) open the
-  dashboard site.
+- Self-hosting: `SITE_DOMAINS` shows the website (home, pricing, quickstart,
+  legal pages) on the bare domain (and `www`). Signing in stays on
+  `DASHBOARD_DOMAIN`.
 - A dashboard session cookie left on the parent domain (from an earlier
   `COOKIE_DOMAIN`) no longer locks the admin out. The API accepts the first
   valid one of several `dashboard_session` cookies, login deletes the
@@ -256,7 +340,7 @@ deployment) are listed by release date.
 - The dashboard site shows its own fonts (Space Grotesk, Inter, JetBrains Mono)
   instead of the visitor's system font.
 
-## @sentinelauth/sdk and @sentinelauth/react 0.4.0 — not published yet
+## @sentinelauth/sdk and @sentinelauth/react 0.4.0 — 2026-12-23
 
 ### Added
 

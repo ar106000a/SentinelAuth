@@ -14,10 +14,17 @@ import { and, asc, eq } from "drizzle-orm";
 import app from "../index.js";
 import { adminDb } from "../db/index.js";
 import { otpTokens, riskLogs, tenants, users } from "../db/schema/index.js";
+import { backgroundWorkDone } from "../lib/background.js";
 import { redis } from "../lib/redis.js";
 import { generateOtp, hashPassword } from "../utils/crypto.js";
+import { sendOtpEmail } from "../services/email.service.js";
 import { getRiskScore } from "../services/risk.service.js";
 import { cleanupTenants, seedTenant } from "./utils/seed.js";
+
+vi.mock("../services/email.service.js", () => ({
+  sendOtpEmail: vi.fn().mockResolvedValue(undefined),
+  sendSecurityNotice: vi.fn().mockResolvedValue(undefined),
+}));
 
 const APP_EMAIL = "visitor-ip@sentineltest.com";
 const USER = "visitor@example.com";
@@ -132,6 +139,7 @@ describe("the security log", () => {
     };
     await post("/logout", headers, { refreshToken: data.refreshToken });
     await post("/forgot-password", headers, { email: USER });
+    await backgroundWorkDone();
     const { rawOtp, otpHash } = generateOtp();
     await adminDb
       .update(otpTokens)
@@ -167,16 +175,9 @@ describe("the security log", () => {
     const { data } = (await (await signIn(headers)).json()) as {
       data: { sessionChallenge: string };
     };
-    const { rawOtp, otpHash } = generateOtp();
-    await adminDb
-      .update(otpTokens)
-      .set({ tokenHash: otpHash })
-      .where(
-        and(eq(otpTokens.userId, userId), eq(otpTokens.type, "mfa_fallback"))
-      );
     const res = await post("/mfa/verify", headers, {
       sessionChallenge: data.sessionChallenge,
-      code: rawOtp,
+      code: vi.mocked(sendOtpEmail).mock.lastCall![1],
     });
 
     expect(res.status).toBe(200);

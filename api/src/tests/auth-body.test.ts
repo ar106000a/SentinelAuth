@@ -564,10 +564,8 @@ describe("Body-mode refresh-token transport", () => {
 
       // Tab A's existing access token must still be valid in userAuth!
       const pingRes = await app.fetch(
-        new Request("http://localhost/api/auth/mfa/setup", {
-          method: "POST",
+        new Request("http://localhost/api/auth/mfa/status", {
           headers: authHeaders({ "X-User-Token": tabAAccessToken }),
-          body: JSON.stringify({}),
         })
       );
       expect(pingRes.status).toBe(200);

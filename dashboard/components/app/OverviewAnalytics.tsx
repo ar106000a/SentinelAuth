@@ -22,6 +22,7 @@ import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/Card";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { RiskBadge } from "@/components/ui/Badge";
 import { MetricCard } from "@/components/app/MetricCard";
+import { SetupCommand } from "@/components/app/SetupCommand";
 import {
   ChartSkeleton,
   ChartErrorState,
@@ -183,12 +184,15 @@ function OverviewBody({ data }: { data: AnalyticsOverview }) {
 
   if (t.attempts === 0 && t.logouts === 0 && t.newUsers === 0) {
     return (
-      <Card>
-        <ChartEmptyState
-          title={`No activity in the last ${data.range.days} days`}
-          description="Sign-ins, MFA challenges and failures will show up here once your app sends traffic."
-        />
-      </Card>
+      <>
+        <SetupCommand />
+        <Card>
+          <ChartEmptyState
+            title={`No activity in the last ${data.range.days} days`}
+            description="Sign-ins, MFA challenges and failures will show up here once your app sends traffic."
+          />
+        </Card>
+      </>
     );
   }
 

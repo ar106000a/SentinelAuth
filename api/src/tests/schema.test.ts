@@ -40,14 +40,14 @@ describe("Database schema smoke tests", () => {
 
   it("should enforce unique email constraint on tenants", async () => {
     const duplicateInsert = async () => {
-      await db.insert(tenants).values({
+      await adminDb.insert(tenants).values({
         name: "Test Tenant A",
         adminEmail: "duplicate@test.com",
         passwordHash: "hash1",
         publicKey: "pubkey1",
         secretKeyHash: "sechash1",
       });
-      await db.insert(tenants).values({
+      await adminDb.insert(tenants).values({
         name: "Test Tenant B",
         adminEmail: "duplicate@test.com",
         passwordHash: "hash2",
@@ -59,6 +59,8 @@ describe("Database schema smoke tests", () => {
     await expect(duplicateInsert()).rejects.toThrow();
 
     // Cleanup
-    await db.delete(tenants).where(sql`admin_email = 'duplicate@test.com'`);
+    await adminDb
+      .delete(tenants)
+      .where(sql`admin_email = 'duplicate@test.com'`);
   });
 });

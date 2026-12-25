@@ -7,6 +7,7 @@ export const metadata: Metadata = {
   title: "Privacy Policy · SentinelAuth",
   description:
     "What SentinelAuth collects, why, where it is stored, how long it is kept and your rights.",
+  alternates: { canonical: "/privacy" },
 };
 
 const mail = (
@@ -102,13 +103,16 @@ const sections: LegalSection[] = [
           <li>Email address and whether it has been verified.</li>
           <li>
             Password, stored only as an Argon2id hash. If two-factor
-            authentication is turned on, its secret is stored encrypted.
+            authentication is turned on, its secret is stored encrypted and its
+            recovery codes only as keyed hashes.
           </li>
           <li>
             <strong>Sign-in records:</strong> time, IP address, the
             browser&apos;s user-agent string, an approximate location
             (city-level coordinates looked up from the IP address in a database
-            on our own server, not sent to any outside service), a device
+            on our own server, not sent to any outside service; it includes
+            GeoLite data created by MaxMind, available from{" "}
+            <a href="https://www.maxmind.com">maxmind.com</a>), a device
             identifier, the risk score and the signals behind it, and the
             outcome (success, failure, extra check required, password reset and
             so on).
@@ -134,10 +138,14 @@ const sections: LegalSection[] = [
 
         <h3>Website visitors</h3>
         <p>
-          We don&apos;t use analytics, advertising or social-media trackers.
-          Fonts are served from our own server. Like any web server, ours
-          records requests (IP address, page, time, browser) in technical logs
-          used for security and troubleshooting.
+          We don&apos;t use advertising or social-media trackers, or any outside
+          analytics service. We count how often each page of our website is
+          opened and by about how many people, without cookies: our server turns
+          your IP address and browser into a count that can&apos;t be turned
+          back into them. What we keep is totals per page and day. Fonts are
+          served from our own server. Like any web server, ours records requests
+          (IP address, page, time, browser) in technical logs used for security
+          and troubleshooting.
         </p>
       </>
     ),
@@ -294,8 +302,8 @@ const sections: LegalSection[] = [
               </td>
             </tr>
             <tr>
-              <td>Google (Gmail)</td>
-              <td>Our support inbox</td>
+              <td>Google (Gmail) and Namecheap</td>
+              <td>Our support inbox, and passing mail on to it</td>
               <td>Your address and what you write to us</td>
             </tr>
             <tr>
@@ -335,12 +343,31 @@ const sections: LegalSection[] = [
               <td>Until deleted</td>
             </tr>
             <tr>
+              <td>Accounts whose email was never confirmed</td>
+              <td>{LEGAL.ACCOUNT_DELETION_DAYS} days</td>
+            </tr>
+            <tr>
+              <td>Closed tenant accounts, with their end users</td>
+              <td>Deleted {LEGAL.ACCOUNT_DELETION_DAYS} days after closing</td>
+            </tr>
+            <tr>
+              <td>Website visits</td>
+              <td>
+                The count that tells visitors apart: 2 days. Totals without
+                personal data: no limit
+              </td>
+            </tr>
+            <tr>
               <td>Sign-in records (the security log)</td>
               <td>{LEGAL.SECURITY_LOG_RETENTION}, then deleted</td>
             </tr>
             <tr>
               <td>Remembered devices</td>
               <td>Deleted after {LEGAL.SECURITY_LOG_RETENTION} unused</td>
+            </tr>
+            <tr>
+              <td>IP addresses you last signed in from</td>
+              <td>Deleted after 90 days unused</td>
             </tr>
             <tr>
               <td>Which users were active this month (for plan limits)</td>
@@ -365,10 +392,11 @@ const sections: LegalSection[] = [
           </tbody>
         </table>
         <p>
-          When a tenant deletes an end user, the account, its sessions, devices
-          and codes are deleted straight away. The user&apos;s sign-in records
-          are unlinked from the account, so the tenant&apos;s security history
-          stays complete, and are deleted when they reach{" "}
+          When a tenant deletes an end user, the account, its sessions, devices,
+          last sign-in addresses and codes are deleted straight away. The
+          user&apos;s sign-in records lose the link to the account, the IP
+          address, the browser and the location. What is left only shows the
+          tenant that a sign-in happened, and is deleted when it reaches{" "}
           {LEGAL.SECURITY_LOG_RETENTION}. Deleted data disappears from backups
           as they expire.
         </p>

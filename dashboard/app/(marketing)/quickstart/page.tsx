@@ -2,13 +2,16 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { Snippet } from "@/components/marketing/Snippet";
+import { DASHBOARD_URL } from "@/lib/env";
 import { API_URL, NEXT_FILES, PLAIN_FILES } from "@/lib/quickstart-files";
+import { setupCommand } from "@/lib/setup-command";
 import { SITE } from "@/lib/site";
 
 export const metadata: Metadata = {
   title: "Quickstart · SentinelAuth",
   description:
     "Add risk-aware sign-in to a React or Next.js app with hosted SentinelAuth in about ten minutes.",
+  alternates: { canonical: "/quickstart" },
 };
 
 function NextFile({ path }: { path: keyof typeof NEXT_FILES }) {
@@ -32,9 +35,10 @@ const steps: Step[] = [
     body: (
       <>
         <p>
-          <Link href="/register">Sign up</Link> and enter the code we email you.
-          If the dashboard then offers to set up a custom domain, press{" "}
-          <strong>Skip for now</strong>. You don&apos;t need one to start.
+          <Link href={`${DASHBOARD_URL}/register`}>Sign up</Link> and enter the
+          code we email you. If the dashboard then offers to set up a custom
+          domain, press <strong>Skip for now</strong>. You don&apos;t need one
+          to start.
         </p>
         <p>
           Open <strong>API keys</strong>. Under{" "}
@@ -174,8 +178,9 @@ const steps: Step[] = [
       <>
         <p>
           On this page users scan a QR code with an authenticator app to turn
-          two-factor on, and can turn it off again. From then on, the sign-in
-          page asks them for a code by itself.
+          two-factor on, save their recovery codes, and can turn it off again.
+          From then on, the sign-in page asks them for a code by itself, and
+          takes a recovery code if they lost their phone.
         </p>
         <NextFile path="app/dashboard/security/page.tsx" />
       </>
@@ -284,6 +289,7 @@ const nextSteps: { title: string; body: ReactNode }[] = [
 ];
 
 const tocItems = [
+  { id: "command", label: "The quick way: one command" },
   ...steps.map((s, i) => ({ id: s.id, label: `${i + 1}. ${s.title}` })),
   { id: "without-react", label: "Without React" },
   { id: "production", label: "Before you go live" },
@@ -328,6 +334,44 @@ export default function QuickstartPage() {
           ))}
         </ol>
       </nav>
+
+      <section
+        id="command"
+        aria-labelledby="command-title"
+        className="mt-12 scroll-mt-24 border-t border-[var(--color-border)] pt-8"
+      >
+        <h2 id="command-title" className="text-display-md">
+          The quick way: one command
+        </h2>
+        <div className="legal-prose mt-4">
+          <p>
+            <Link href={`${DASHBOARD_URL}/register`}>Sign up</Link>, then open{" "}
+            <strong>API keys</strong>: the command is there with your key in it.
+            Press <strong>Allow it</strong> below it, so that your app may run
+            on <code>http://localhost:3000</code>.
+          </p>
+          <Snippet file="Terminal" code={setupCommand("pk_your_key")} />
+          <ul>
+            <li>
+              <strong>In an empty folder</strong> you get a Next.js app with all
+              the pages of this guide, ready to start.
+            </li>
+            <li>
+              <strong>In your own project</strong> it installs the package, adds
+              your settings and the pages you don&apos;t have yet. It never
+              changes or replaces your code. What&apos;s left, such as which
+              pages need sign-in, is written down in{" "}
+              <code>SENTINELAUTH.md</code>. Your AI assistant (Claude Code,
+              Cursor and so on) can follow that file, and so can you.
+            </li>
+          </ul>
+          <p>
+            Your code stays on your computer: the command only asks our API
+            whether your key works. It needs Node 20 or later. The steps below
+            do the same by hand.
+          </p>
+        </div>
+      </section>
 
       {steps.map((s, i) => (
         <section

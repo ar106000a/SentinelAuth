@@ -181,6 +181,13 @@ script and troubleshooting. Production: **[deploy/README.md](deploy/README.md)**
 ### Integrating SentinelAuth into an app
 
 ```bash
+npm create sentinelauth@latest pk_your_key   # a new Next.js app, or your own project
+```
+
+[create-sentinelauth](packages/create-sentinelauth) adds the package, settings and
+missing pages, and writes instructions for your AI assistant for the rest. Or by hand:
+
+```bash
 npm install @sentinelauth/react   # React / Next.js
 npm install @sentinelauth/sdk     # any framework, Web Components
 ```
@@ -218,6 +225,9 @@ vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
 ## 📄 License
 
 [MIT](LICENSE)
+
+This product includes GeoLite data created by MaxMind, available from
+<https://www.maxmind.com>.
 
 ---
 

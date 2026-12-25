@@ -88,7 +88,7 @@ beforeAll(async () => {
     })
   );
 
-  const { publicKey, privateKey } = generateRSAKeyPair();
+  const { publicKey, privateKey } = await generateRSAKeyPair();
   const { rawSecret, secretKeyHash } = generateSecretKey();
   const privateKeyEncrypted = encryptPrivateKey(privateKey);
   tenantSecret = rawSecret;

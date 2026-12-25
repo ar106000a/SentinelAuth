@@ -25,6 +25,7 @@ COPY sample-app/package.json sample-app/
 COPY reference-app/package.json reference-app/
 COPY packages/types/package.json packages/types/
 COPY packages/react/package.json packages/react/
+COPY packages/create-sentinelauth/package.json packages/create-sentinelauth/
 RUN --mount=type=cache,id=pnpm,target=/pnpm/store pnpm install --frozen-lockfile
 
 # ── Shared packages ─────────────────────────────────────────────────────────
@@ -49,8 +50,10 @@ FROM packages AS dashboard
 # Inlined into the browser bundle at build time.
 ARG NEXT_PUBLIC_API_URL=http://localhost:3000
 ARG NEXT_PUBLIC_SITE_URL=http://localhost:3001
+ARG NEXT_PUBLIC_DASHBOARD_URL=
 ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL \
-    NEXT_PUBLIC_SITE_URL=$NEXT_PUBLIC_SITE_URL
+    NEXT_PUBLIC_SITE_URL=$NEXT_PUBLIC_SITE_URL \
+    NEXT_PUBLIC_DASHBOARD_URL=$NEXT_PUBLIC_DASHBOARD_URL
 RUN pnpm --filter @sentinelauth/dashboard build
 ENV NODE_ENV=production
 EXPOSE 3001

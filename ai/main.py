@@ -7,7 +7,6 @@ from typing import Optional
 
 import numpy as np
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.middleware.cors import CORSMiddleware
 
 from features import FEATURE_NAMES, LoginFeatures, InferenceResult, engineer_features
 from flow_trace import trace_flow_event
@@ -77,13 +76,6 @@ app = FastAPI(
     description="Risk scoring microservice for adaptive authentication",
     version="0.2.0",
     lifespan=lifespan,
-)
-
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],  # internal service — Core API only
-    allow_methods=["POST", "GET"],
-    allow_headers=["*"],
 )
 
 

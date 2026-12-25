@@ -23,7 +23,7 @@ import { otpTokens, tenants, users } from "../db/schema";
 import { redis } from "../lib/redis";
 import { registerTenant, verifyTenantEmail } from "../services/tenant.service";
 import { registerUser, verifyUserEmail } from "../services/user.service";
-import { sha256 } from "../utils/crypto";
+import { hashOtp } from "../utils/crypto";
 
 const TENANT_NAME = "Ledgerline Demo";
 const TENANT_EMAIL = "admin@ledgerline.test";
@@ -45,7 +45,7 @@ async function replaceLatestOtp(where: ReturnType<typeof and>, otp: string) {
   if (!token) throw new Error("Verification code was not created");
   await adminDb
     .update(otpTokens)
-    .set({ tokenHash: sha256(otp) })
+    .set({ tokenHash: hashOtp(otp) })
     .where(eq(otpTokens.id, token.id));
 }
 

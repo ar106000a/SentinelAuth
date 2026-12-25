@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { generate } from "./utils/totp.js";
+import { turnOnTwoFactor } from "./utils/two-factor.js";
 import app from "../index.js";
 import { adminDb } from "../db/index.js";
 import { tenants, users, otpTokens, riskLogs } from "../db/schema/index.js";
@@ -15,12 +16,12 @@ import type {
   ApiSuccessResponse,
   LoginMfaResponse,
   LoginSuccessResponse,
-  MfaSetupResponse,
   MfaVerifyResponse,
 } from "@sentinelauth/types";
 
 vi.mock("../services/email.service.js", () => ({
   sendOtpEmail: vi.fn().mockResolvedValue(undefined),
+  sendSecurityNotice: vi.fn().mockResolvedValue(undefined),
 }));
 
 const TENANT_EMAIL = "mfa-login-tenant@sentineltest.com";
@@ -50,7 +51,7 @@ beforeAll(async () => {
     })
   );
 
-  const { publicKey, privateKey } = generateRSAKeyPair();
+  const { publicKey, privateKey } = await generateRSAKeyPair();
   const { rawSecret, secretKeyHash } = generateSecretKey();
   const privateKeyEncrypted = encryptPrivateKey(privateKey);
   tenantSecret = rawSecret;
@@ -126,32 +127,10 @@ beforeAll(async () => {
     return { ...authHeaders(), "X-User-Token": accessToken };
   }
 
-  // Setup MFA
-  const setupRes = await app.fetch(
-    new Request("http://localhost/api/auth/mfa/setup", {
-      method: "POST",
-      headers: userHeaders(),
-    })
-  );
-  // FAIL LOUD if setup didn't work — this is exactly what went undetected before
-  expect(setupRes.status).toBe(200);
-
-  const setupBody =
-    (await setupRes.json()) as ApiSuccessResponse<MfaSetupResponse>;
-  totpSecret = setupBody.data.secret;
-  expect(totpSecret).toBeTruthy();
-
-  // Enable MFA
-  const code = await generate({ secret: totpSecret });
-  const enableRes = await app.fetch(
-    new Request("http://localhost/api/auth/mfa/enable", {
-      method: "POST",
-      headers: userHeaders(),
-      body: JSON.stringify({ code }),
-    })
-  );
-  // FAIL LOUD if enable didn't work
-  expect(enableRes.status).toBe(200);
+  ({ secret: totpSecret } = await turnOnTwoFactor(
+    userHeaders(),
+    USER_PASSWORD
+  ));
 
   // Confirm in DB before any test runs
   const [verifyUser] = await adminDb

@@ -1,34 +1,23 @@
-import { Context, Next } from "hono";
-import { AppError } from "../utils/error";
+import { Context } from "hono";
+import { AppError, RateLimitError } from "../utils/error";
 import { errorResponse } from "../utils/response";
 
-export async function errorHandler(c: Context, next: Next) {
-  try {
-    return await next();
-  } catch (error) {
-    if (error instanceof AppError) {
-      return errorResponse(c, error.message, error.statusCode, error.code);
-    }
+const UNIQUE_VIOLATION = "23505";
 
-    //ducktyping for test debugging
-    if (error && typeof error === "object" && "statusCode" in error) {
-      return errorResponse(
-        c,
-        (error as any).message,
-        (error as any).statusCode,
-        (error as any).code
-      );
-    }
-    if (
-      typeof error === "object" &&
-      error !== null &&
-      "code" in error &&
-      (error as { code: string }).code === "23505"
-    ) {
-      return errorResponse(c, "Resource already exists", 409, "CONFLICT");
-    }
-
-    console.error("unhandled error:", error);
-    return errorResponse(c, "Internal server error", 500, "INTERNAL_ERROR");
+/** The answer to anything a middleware or route throws. */
+export function answerError(error: Error, c: Context): Response {
+  if (error instanceof RateLimitError) {
+    c.header("Retry-After", error.retryAfter.toString());
   }
+  if (error instanceof AppError) {
+    return errorResponse(c, error.message, error.statusCode, error.code);
+  }
+  // Drizzle puts the database's own error in `cause`.
+  const { code } = (error.cause ?? {}) as { code?: string };
+  if (code === UNIQUE_VIOLATION) {
+    return errorResponse(c, "Resource already exists", 409, "CONFLICT");
+  }
+
+  console.error("unhandled error:", error);
+  return errorResponse(c, "Internal server error", 500, "INTERNAL_ERROR");
 }

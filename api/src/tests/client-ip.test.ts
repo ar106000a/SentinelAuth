@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { Hono, Context } from "hono";
-import { clientIp } from "../lib/client-ip";
+import { clientIp, subscriberOf } from "../lib/client-ip";
 
 describe("clientIp", () => {
   const originalEnvHops = process.env.TRUSTED_PROXY_HOPS;
@@ -82,5 +82,25 @@ describe("clientIp", () => {
       "x-real-ip": "198.51.100.22",
     });
     expect(clientIp(ctx)).toBeNull();
+  });
+});
+
+describe("subscriberOf: whose address it is", () => {
+  it.each([
+    ["203.0.113.7", "203.0.113.7"],
+    // IPv4 as dual-stack servers write it.
+    ["::ffff:203.0.113.7", "203.0.113.7"],
+    ["::FFFF:203.0.113.7", "203.0.113.7"],
+    // One home or phone gets all addresses that share the first half.
+    ["2001:db8:1:2:aaaa:bbbb:cccc:dddd", "2001:db8:1:2::/64"],
+    ["2001:db8:1:2::1", "2001:db8:1:2::/64"],
+    ["2001:0DB8:0001:0002::99", "2001:db8:1:2::/64"],
+    ["2001:db8::1", "2001:db8:0:0::/64"],
+    ["2001:db8:1:3::1", "2001:db8:1:3::/64"],
+    ["fe80::1%eth0", "fe80:0:0:0::/64"],
+    ["::1", "0:0:0:0::/64"],
+    ["not an address", "not an address"],
+  ])("%s is %s", (ip, subscriber) => {
+    expect(subscriberOf(ip)).toBe(subscriber);
   });
 });

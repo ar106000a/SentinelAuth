@@ -160,12 +160,17 @@ events (`sdk.addEventListener("session-expired", …)`).
 | `SentinelAuthRegisterFlow`      | `onSuccess`, `onError`                                        |
 | `SentinelAuthPasswordResetFlow` | `onSuccess`, `onError`                                        |
 | `SentinelAuthMfaSetup`          | `onSuccess` (shows its own "Set up authenticator app" button) |
+| `SentinelAuthRecoveryCodes`     | `onRenewed` (shows nothing while two-factor is off)           |
 | `SentinelAuthMfaDisable`        | `onSuccess`, `onError`                                        |
 | `SentinelAuthLogoutButton`      | `label`, `onSuccess`, `onError`                               |
 
 The login flow asks for a second factor when SentinelAuth's risk engine flags
 the sign-in or the user has an authenticator app, and tells the user where the
 code is ("we emailed you a code" or "open your authenticator app").
+
+From version 0.5.0 `SentinelAuthMfaSetup` also shows recovery codes, and the
+login flow takes one in place of a lost phone. For your own screens, see the
+[SDK README](https://github.com/ar106000a/SentinelAuth/tree/main/sdk#two-factor-and-recovery-codes).
 
 With Sign in with Google turned on in the dashboard, `SentinelAuthLoginFlow`
 also shows "Continue with Google". Google returns the user to the same page,

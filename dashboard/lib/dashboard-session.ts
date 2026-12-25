@@ -1,103 +1,54 @@
 import "server-only";
 import { cache } from "react";
+import { headers } from "next/headers";
+import { redirect, unstable_rethrow } from "next/navigation";
 import { sessionCookieHeader } from "@/lib/session-cookie";
-import { redirect } from "next/navigation";
 import { API_URL } from "@/lib/env";
 import type { DashboardMe } from "@/lib/api";
 
-interface SuccessEnvelope<T> {
-  success: true;
-  data: T;
-}
-interface ErrorEnvelope {
-  success: false;
-  error: { message: string; code: string };
-}
-
 /**
- * Server Components don't automatically forward the incoming browser
- * request's cookies to an outgoing `fetch` — that only happens for
- * same-origin navigation. Since the API lives on a different origin
- * (localhost:3000 vs. the dashboard's 3001), the `dashboard_session`
- * cookie has to be read explicitly and attached to the `Cookie` header
- * by hand.
+ * Who is signed in, or null when nobody is. Throws when the API can't tell:
+ * it is down, or this visitor asked too often.
  *
- * Wrapped in React's cache() — not Next's fetch cache, which is disabled
- * here via `cache: "no-store"` on purpose since a session check must
- * always be fresh. React's cache() only dedupes calls within a single
- * render pass: the shell layout calls this for the Topbar, and every page
- * under app/app/ will also call it for its own data (Overview needs
- * settings, Settings needs riskThreshold, etc.) — without this, each page
- * load would hit /dashboard/me twice.
+ * Server Components don't pass on the browser's cookies by themselves, so the
+ * session cookie is sent by hand, along with the visitor's address: the API
+ * limits how often one visitor may ask, so it has to know which one it is.
  *
- * Redirects to /login if there's no session or the API rejects it — every
- * page under app/app/ relies on this running before rendering.
+ * React's cache() makes the layout and its page share one request. Next's own
+ * fetch cache stays off: a session check must always be fresh.
  */
-export const requireDashboardSession = cache(async (): Promise<DashboardMe> => {
-  const sessionCookie = await sessionCookieHeader();
+const currentSession = cache(async (): Promise<DashboardMe | null> => {
+  const cookie = await sessionCookieHeader();
+  if (!cookie) return null;
 
-  if (!sessionCookie) {
-    redirect("/login");
-  }
-
+  const visitor = (await headers()).get("x-forwarded-for");
   const res = await fetch(`${API_URL}/dashboard/me`, {
-    headers: { Cookie: sessionCookie },
+    headers: {
+      Cookie: cookie,
+      ...(visitor && { "X-Forwarded-For": visitor }),
+    },
     cache: "no-store",
   });
-
-  const body = (await res.json()) as
-    | SuccessEnvelope<DashboardMe>
-    | ErrorEnvelope;
-
-  if (!body.success) {
-    redirect("/login");
-  }
-
-  return body.data;
+  if (res.status === 401) return null;
+  if (!res.ok) throw new Error(`The session check answered ${res.status}`);
+  return ((await res.json()) as { data: DashboardMe }).data;
 });
 
-/**
- * Inverse of requireDashboardSession, for /login: if there's already a
- * valid session, there's no reason to show the login form again.
- */
+/** For every page under app/app/: sends visitors without a session to /login. */
+export async function requireDashboardSession(): Promise<DashboardMe> {
+  const session = await currentSession();
+  if (!session) redirect("/login");
+  return session;
+}
 
+/** For /login and /register, which someone who is signed in doesn't need. */
 export async function redirectIfAuthenticated(): Promise<void> {
-  const sessionCookie = await sessionCookieHeader();
-
-  if (!sessionCookie) return;
-
-  let shouldRedirect = false;
-
-  try {
-    const res = await fetch(`${API_URL}/dashboard/me`, {
-      headers: { Cookie: sessionCookie },
-      cache: "no-store",
-    });
-
-    // Edge Case 1: The API is up but returns a 502 Bad Gateway (HTML) instead of JSON.
-    // Checking res.ok prevents `res.json()` from crashing with a SyntaxError.
-    if (res.ok) {
-      const body = (await res.json()) as
-        | SuccessEnvelope<DashboardMe>
-        | ErrorEnvelope;
-
-      if (body.success) {
-        shouldRedirect = true;
-      }
-    } else {
-      console.warn(`Auth check returned non-OK status: ${res.status}`);
-    }
-  } catch (error) {
-    // Edge Case 2: The API is completely unreachable (ECONNREFUSED, DNS failures).
-    console.error("Failed to reach dashboard API for auth check:", error);
-
-    // We intentionally do nothing here. If the auth service is down,
-    // it's safer to let them stay on the login page than to crash.
-  }
-
-  // Edge Case 3: Next.js `redirect()` throws an error to halt execution.
-  // We MUST do this outside the try...catch, otherwise the catch block swallows it!
-  if (shouldRedirect) {
-    redirect("/app");
-  }
+  // When the API can't tell, the form is still the best place to be.
+  const session = await currentSession().catch((err) => {
+    // Next's own signals, such as "this page can't be static", are no failures.
+    unstable_rethrow(err);
+    console.error("Session check failed:", err);
+    return null;
+  });
+  if (session) redirect("/app");
 }

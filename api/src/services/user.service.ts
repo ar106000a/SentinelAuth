@@ -1,10 +1,6 @@
+import { cancelOpenSteps, endSessions } from "./account";
 import { PoolClient } from "pg";
-import {
-  AuthenticationError,
-  ConflictError,
-  NotFoundError,
-  ValidationError,
-} from "../utils/error";
+import { ConflictError, ValidationError } from "../utils/error";
 import { isPasswordPwned } from "./hibp.service";
 import {
   assertPasswordAllowed,
@@ -16,29 +12,18 @@ import {
 import * as schema from "../db/schema/index";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { withTenant } from "../db/with-tenant";
-import { and, eq, isNull, sql } from "drizzle-orm";
-import {
-  generateOtp,
-  hashPassword,
-  sha256,
-  verifyPassword,
-} from "../utils/crypto";
+import { and, eq, isNull } from "drizzle-orm";
+import { generateOtp, hashPassword, verifyPassword } from "../utils/crypto";
 import { assertAppBotCheck } from "./bot-check.service";
 import { sendOtpEmail } from "./email.service";
-import {
-  assertSignupsOpen,
-  EmailLimitError,
-  sendCounted,
-} from "./metering.service";
-import { adminDb } from "../db";
+import { assertSignupsOpen, sendCounted } from "./metering.service";
+import { resetAccountLimits, resetLoginLimits } from "../lib/account-limits";
+import { inBackground } from "../lib/background";
 import { limit, otpLayer, isRateLimitDisabled } from "../lib/rate-limiter";
 import {
-  chargeAttempt,
-  revokeToken,
+  checkEmailedCode,
+  codeRefused,
   consumeToken,
-  timingSafeCompare,
-  revokeUnusedTokens,
-  MAX_ATTEMPTS,
 } from "../lib/otp-attempts";
 
 export interface RegisterUserInput {
@@ -60,16 +45,7 @@ export async function registerUser(
 ): Promise<{ message: string }> {
   const { tenantId, email, password } = input;
 
-  const existing = await withTenant(tenantId, async (client: PoolClient) => {
-    const [user] = await drizzle(client, { schema })
-      .select()
-      .from(schema.users)
-      .where(
-        and(eq(schema.users.email, email), eq(schema.users.tenantId, tenantId))
-      )
-      .limit(1);
-    return user;
-  });
+  const existing = await findUser(tenantId, email);
   // A new code for an account that passed the bot check when it was created.
   if (existing && !existing.isVerified) {
     return { message: await resendSignupCode(existing, password) };
@@ -89,14 +65,17 @@ export async function registerUser(
   await assertSignupsOpen(tenantId);
   // Counts towards the limit on new codes, but never holds back the first.
   await takeSignupCode(tenantId, email);
+  const passwordHash = await hashPassword(password);
+  const { rawOtp, otpHash } = generateOtp();
 
-  await withTenant(tenantId, async (client: PoolClient) => {
+  const userId = await withTenant(tenantId, async (client: PoolClient) => {
     const tenantDb = drizzle(client, { schema });
-    const passwordHash = await hashPassword(password);
     const [user] = await tenantDb
       .insert(schema.users)
       .values({ tenantId, email, passwordHash, isVerified: false })
+      .onConflictDoNothing()
       .returning({ id: schema.users.id });
+    if (!user) return null;
 
     await tenantDb.insert(schema.riskLogs).values({
       tenantId,
@@ -104,8 +83,21 @@ export async function registerUser(
       eventType: "user_registered",
       mfaTriggered: false,
     });
-    await issueSignupCode(tenantDb, { tenantId, id: user.id, email });
+    await storeSignupCode(tenantDb, { tenantId, id: user.id }, otpHash);
+    return user.id;
   });
+  // The same person clicked twice: the other request created the account.
+  if (userId === null) return registerUser(input);
+
+  try {
+    await sendCounted(tenantId, "signup", () =>
+      sendOtpEmail(email, rawOtp, "email_verification")
+    );
+  } catch (err) {
+    // As if they had never signed up: the next try starts from the beginning.
+    await undoSignup(tenantId, userId);
+    throw err;
+  }
   return {
     message:
       "Registration successful. Check your email for a verification code.",
@@ -114,12 +106,11 @@ export async function registerUser(
 
 type TenantDb = NodePgDatabase<typeof schema>;
 
-/** Stores a sign-up code and emails it; undone together if sending fails. */
-async function issueSignupCode(
+async function storeSignupCode(
   tenantDb: TenantDb,
-  user: Pick<schema.User, "id" | "tenantId" | "email">
+  user: Pick<schema.User, "id" | "tenantId">,
+  otpHash: string
 ): Promise<void> {
-  const { rawOtp, otpHash } = generateOtp();
   await tenantDb.insert(schema.otpTokens).values({
     tenantId: user.tenantId,
     userId: user.id,
@@ -127,9 +118,20 @@ async function issueSignupCode(
     type: "email_verification",
     expiresAt: new Date(Date.now() + SIGNUP_CODE_MS),
   });
-  await sendCounted(user.tenantId, "signup", () =>
-    sendOtpEmail(user.email, rawOtp, "email_verification")
-  );
+}
+
+async function undoSignup(tenantId: string, userId: string): Promise<void> {
+  await withTenant(tenantId, async (client: PoolClient) => {
+    const tenantDb = drizzle(client, { schema });
+    await tenantDb
+      .delete(schema.riskLogs)
+      .where(eq(schema.riskLogs.userId, userId));
+    await tenantDb
+      .delete(schema.users)
+      .where(
+        and(eq(schema.users.id, userId), eq(schema.users.isVerified, false))
+      );
+  });
 }
 
 /**
@@ -168,6 +170,11 @@ export async function resendSignupCode(
   const wait = await takeSignupCode(tenantId, user.email);
   if (wait > 0) return waitForCode(wait);
 
+  // Sent before it is stored: if that fails, the earlier code keeps working.
+  const { rawOtp, otpHash } = generateOtp();
+  await sendCounted(tenantId, "signup", () =>
+    sendOtpEmail(user.email, rawOtp, "email_verification")
+  );
   await withTenant(tenantId, async (client: PoolClient) => {
     const tenantDb = drizzle(client, { schema });
     await tenantDb
@@ -181,7 +188,7 @@ export async function resendSignupCode(
           isNull(schema.otpTokens.usedAt)
         )
       );
-    await issueSignupCode(tenantDb, user);
+    await storeSignupCode(tenantDb, user, otpHash);
   });
   return NEW_CODE_SENT;
 }
@@ -200,74 +207,30 @@ export async function verifyUserEmail(
   input: VerifyUserEmailInput
 ): Promise<{ message: string }> {
   const { tenantId, email, otp, password } = input;
+  const user = await findUser(tenantId, email);
+  if (!user || user.isVerified) throw codeRefused();
+
+  const codeId = await checkEmailedCode({
+    tenantId,
+    userId: user.id,
+    type: "email_verification",
+    code: otp,
+  });
+
+  // Only now, so that what is said about the password goes to the owner of
+  // the email. A refused password doesn't use the code up.
+  let passwordHash = user.passwordHash;
+  const replaced =
+    password !== undefined &&
+    !(passwordHash && (await verifyPassword(passwordHash, password)));
+  if (replaced) {
+    await assertPasswordAllowed(password, MIN_PASSWORD_LENGTH);
+    passwordHash = await hashPassword(password);
+  }
+
   await withTenant(tenantId, async (client: PoolClient) => {
     const tenantDb = drizzle(client, { schema });
-    const [user] = await tenantDb
-      .select()
-      .from(schema.users)
-      .where(
-        and(eq(schema.users.tenantId, tenantId), eq(schema.users.email, email))
-      )
-      .limit(1);
-
-    if (!user) {
-      throw new NotFoundError("User");
-    }
-    if (user.isVerified) {
-      throw new ValidationError("Email is already verified.");
-    }
-
-    // Before the code is used up, so a refused password doesn't cost one.
-    let passwordHash = user.passwordHash;
-    const replaced =
-      password !== undefined &&
-      !(passwordHash && (await verifyPassword(passwordHash, password)));
-    if (replaced) {
-      await assertPasswordAllowed(password, MIN_PASSWORD_LENGTH);
-      passwordHash = await hashPassword(password);
-    }
-
-    const [token] = await tenantDb
-      .select()
-      .from(schema.otpTokens)
-      .where(
-        and(
-          eq(schema.otpTokens.tenantId, user.tenantId),
-          eq(schema.otpTokens.userId, user.id),
-          eq(schema.otpTokens.type, "email_verification"),
-          isNull(schema.otpTokens.usedAt),
-          sql`expires_at>NOW()`
-        )
-      )
-      .orderBy(sql`created_at DESC`)
-      .limit(1);
-
-    if (!token) {
-      throw new AuthenticationError("Invalid or expired verification code.");
-    }
-    const attempts = await chargeAttempt(token.id);
-    if (attempts === null) {
-      throw new AuthenticationError("Invalid or expired verification code.");
-    }
-
-    const otpHash = sha256(otp);
-    const isValid = timingSafeCompare(otpHash, token.tokenHash);
-
-    if (!isValid) {
-      if (attempts >= MAX_ATTEMPTS) {
-        await revokeToken(token.id);
-        throw new ValidationError(
-          "Submitted wrong code too many times. Request a new one."
-        );
-      }
-
-      throw new AuthenticationError("Invalid verification code.");
-    }
-
-    const consumed = await consumeToken(token.id);
-    if (!consumed) {
-      throw new AuthenticationError("Invalid or expired verification code.");
-    }
+    if (!(await consumeToken(codeId, tenantDb))) throw codeRefused();
 
     await tenantDb
       .update(schema.users)
@@ -289,6 +252,22 @@ export async function verifyUserEmail(
     });
   });
   return { message: "Email Verified Successfully, You may now log in." };
+}
+
+async function findUser(
+  tenantId: string,
+  email: string
+): Promise<schema.User | undefined> {
+  return withTenant(tenantId, async (client: PoolClient) => {
+    const [user] = await drizzle(client, { schema })
+      .select()
+      .from(schema.users)
+      .where(
+        and(eq(schema.users.tenantId, tenantId), eq(schema.users.email, email))
+      )
+      .limit(1);
+    return user;
+  });
 }
 
 export async function userForgotPassword(
@@ -341,26 +320,28 @@ export async function userForgotPassword(
     }
   }
 
+  // After the answer: looking the user up and sending the email take time that
+  // would show whether there is an account.
+  inBackground("password_reset_code", () =>
+    sendResetCode(tenantId, normalizedEmail, ipAddress ?? null)
+  );
+}
+
+async function sendResetCode(
+  tenantId: string,
+  email: string,
+  ipAddress: string | null
+): Promise<void> {
+  const user = await findUser(tenantId, email);
+  if (!user || !user.isVerified) return;
+
+  // Sent before it is stored: if that fails, the earlier code keeps working.
+  const { rawOtp, otpHash } = generateOtp();
+  await sendCounted(tenantId, "existing", () =>
+    sendOtpEmail(email, rawOtp, "password_reset")
+  );
   await withTenant(tenantId, async (client: PoolClient) => {
     const tenantDb = drizzle(client, { schema });
-
-    //look up user
-    const [user] = await tenantDb
-      .select({ id: schema.users.id, isVerified: schema.users.isVerified })
-      .from(schema.users)
-      .where(
-        and(
-          eq(schema.users.tenantId, tenantId),
-          eq(schema.users.email, normalizedEmail)
-        )
-      )
-      .limit(1);
-
-    //If not found, silent return
-    if (!user || !user.isVerified) {
-      return;
-    }
-
     await tenantDb
       .update(schema.otpTokens)
       .set({ usedAt: new Date() })
@@ -369,42 +350,23 @@ export async function userForgotPassword(
           eq(schema.otpTokens.userId, user.id),
           eq(schema.otpTokens.tenantId, tenantId),
           eq(schema.otpTokens.type, "password_reset"),
-          sql`used_at IS NULL`
+          isNull(schema.otpTokens.usedAt)
         )
       );
-
-    const { rawOtp, otpHash } = generateOtp();
-    const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
-
-    //store otp first
     await tenantDb.insert(schema.otpTokens).values({
       tenantId,
       userId: user.id,
       tokenHash: otpHash,
       type: "password_reset",
-      expiresAt,
+      expiresAt: new Date(Date.now() + 10 * 60 * 1000),
     });
-
-    //logging the event
     await tenantDb.insert(schema.riskLogs).values({
       tenantId,
       userId: user.id,
       eventType: "password_reset_requested",
       mfaTriggered: false,
-      ipAddress: ipAddress ?? null,
+      ipAddress,
     });
-
-    //send the email
-    await sendCounted(tenantId, "existing", () =>
-      sendOtpEmail(normalizedEmail, rawOtp, "password_reset")
-    );
-  }).catch((err) => {
-    // Over the email ceiling: answer as for an unknown address, so the
-    // response never reveals who has an account.
-    if (!(err instanceof EmailLimitError)) throw err;
-    console.warn(
-      JSON.stringify({ signal: "password_reset_over_email_limit", tenantId })
-    );
   });
 }
 
@@ -428,103 +390,45 @@ export async function userResetPassword(
     );
   }
 
+  const user = await findUser(tenantId, email);
+  if (!user) throw codeRefused();
+  const codeId = await checkEmailedCode({
+    tenantId,
+    userId: user.id,
+    type: "password_reset",
+    code: otp,
+  });
+  const passwordHash = await hashPassword(newPassword);
+
   await withTenant(tenantId, async (client: PoolClient) => {
     const tenantDb = drizzle(client, { schema });
-
-    //check if user exists
-    const [user] = await tenantDb
-      .select({
-        id: schema.users.id,
-      })
-      .from(schema.users)
+    // First, because it locks the user: a sign-in that is being finished right
+    // now either waits and is refused, or its session is revoked below.
+    await tenantDb
+      .update(schema.users)
+      .set({ passwordHash, updatedAt: new Date() })
       .where(
-        and(eq(schema.users.tenantId, tenantId), eq(schema.users.email, email))
-      )
-      .limit(1);
+        and(eq(schema.users.id, user.id), eq(schema.users.tenantId, tenantId))
+      );
+    if (!(await consumeToken(codeId, tenantDb))) throw codeRefused();
 
-    //No chance of enumeration
-    if (!user) {
-      throw new AuthenticationError("Invalid or expired reset code");
-    }
-
-    //Checking for otp
-    const [token] = await tenantDb
-      .select()
-      .from(schema.otpTokens)
+    await tenantDb
+      .update(schema.otpTokens)
+      .set({ usedAt: new Date() })
       .where(
         and(
           eq(schema.otpTokens.userId, user.id),
           eq(schema.otpTokens.tenantId, tenantId),
           eq(schema.otpTokens.type, "password_reset"),
-          isNull(schema.otpTokens.usedAt),
-          sql`expires_at > NOW()`
-        )
-      )
-      .orderBy(sql`created_at DESC`)
-      .limit(1);
-
-    if (!token) {
-      throw new AuthenticationError("Invalid or expired reset code");
-    }
-
-    const attempts = await chargeAttempt(token.id);
-    if (attempts === null) {
-      throw new AuthenticationError("Invalid or expired reset code");
-    }
-
-    // Verifying otp
-    const hashedOtp = sha256(otp);
-    const isValid = timingSafeCompare(hashedOtp, token.tokenHash);
-    if (!isValid) {
-      if (attempts >= MAX_ATTEMPTS) {
-        await revokeToken(token.id);
-        throw new ValidationError(
-          "Submitted wrong code too many times. Request a new one."
-        );
-      }
-      throw new AuthenticationError("Invalid or expired reset code");
-    }
-
-    const consumed = await consumeToken(token.id);
-    if (!consumed) {
-      throw new AuthenticationError("Invalid or expired reset code");
-    }
-
-    const hashedPassword = await hashPassword(newPassword);
-
-    //updating password
-    await tenantDb
-      .update(schema.users)
-      .set({
-        passwordHash: hashedPassword,
-        updatedAt: new Date(),
-      })
-      .where(
-        and(eq(schema.users.id, user.id), eq(schema.users.tenantId, tenantId))
-      );
-
-    //revoke all sessions
-    await adminDb
-      .update(schema.sessions)
-      .set({
-        isRevoked: true,
-      })
-      .where(
-        and(
-          eq(schema.sessions.userId, user.id),
-          eq(schema.sessions.tenantId, tenantId)
+          isNull(schema.otpTokens.usedAt)
         )
       );
+    // Sign-ins with the old password that still wait for their second step.
+    const account = { tenantId, userId: user.id };
+    await cancelOpenSteps(tenantDb, account);
+    await endSessions(tenantDb, account);
 
-    // Revoke other unused password_reset tokens for this user
-    await revokeUnusedTokens({
-      tenantId,
-      userId: user.id,
-      type: "password_reset",
-    });
-
-    //logging event
-    await adminDb.insert(schema.riskLogs).values({
+    await tenantDb.insert(schema.riskLogs).values({
       tenantId,
       userId: user.id,
       mfaTriggered: false,
@@ -532,4 +436,6 @@ export async function userResetPassword(
       eventType: "password_reset_completed",
     });
   });
+  await resetAccountLimits({ tenantId, userId: user.id });
+  await resetLoginLimits({ to: tenantId, email });
 }

@@ -5,6 +5,10 @@ on:
     branches: [main, staging]
   pull_request:
 
+# The checks only read the code.
+permissions:
+  contents: read
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -111,6 +115,8 @@ jobs:
         run: pnpm -r typecheck
       - run: pnpm --filter @sentinelauth/sdk test
       - run: pnpm --filter @sentinelauth/react test
+      - run: pnpm --filter create-sentinelauth build
+      - run: pnpm --filter create-sentinelauth test
       - run: pnpm --filter dashboard build
       - run: pnpm --filter reference-app build
 

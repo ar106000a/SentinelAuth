@@ -9,6 +9,7 @@ import { generateOtp, sha256 } from "../utils/crypto.js";
 
 vi.mock("../services/email.service.js", () => ({
   sendOtpEmail: vi.fn().mockResolvedValue(undefined),
+  sendSecurityNotice: vi.fn().mockResolvedValue(undefined),
 }));
 
 vi.mock("../services/hibp.service.js", () => ({
@@ -42,6 +43,9 @@ function authHeaders() {
     Authorization: `Bearer ${tenantSecret}`,
   };
 }
+
+const CODE_REFUSED =
+  "That code is wrong or has expired. Check it, or ask for a new one.";
 
 describe("Per-token OTP Attempt Cap & Verification Paths", () => {
   // ─────────────────────────────────────────────────────────────────────────────
@@ -77,7 +81,8 @@ describe("Per-token OTP Attempt Cap & Verification Paths", () => {
         expect(res.status).toBe(401);
       }
 
-      // 5th wrong guess locks the token and returns 400
+      // 5th wrong guess locks the token, with the same answer as the others:
+      // a different one would show that the account exists.
       const lockRes = await app.fetch(
         new Request("http://localhost/api/auth/verify-email", {
           method: "POST",
@@ -85,9 +90,7 @@ describe("Per-token OTP Attempt Cap & Verification Paths", () => {
           body: JSON.stringify({ email, otp: "000000" }),
         })
       );
-      expect(lockRes.status).toBe(400);
-      const lockBody = (await lockRes.json()) as { error: { message: string } };
-      expect(lockBody.error.message.toLowerCase()).toContain("wrong code");
+      expect(lockRes.status).toBe(401);
 
       // Verify token row in DB
       const [tokenInDb] = await adminDb
@@ -319,9 +322,9 @@ describe("Per-token OTP Attempt Cap & Verification Paths", () => {
       expect(wrongRes.status).toBe(401);
       expect(expiredRes.status).toBe(401);
 
-      expect(unknownBody.error.message).toBe("Invalid or expired reset code");
-      expect(wrongBody.error.message).toBe("Invalid or expired reset code");
-      expect(expiredBody.error.message).toBe("Invalid or expired reset code");
+      expect(unknownBody.error.message).toBe(CODE_REFUSED);
+      expect(wrongBody.error.message).toBe(CODE_REFUSED);
+      expect(expiredBody.error.message).toBe(CODE_REFUSED);
     });
 
     it("revokes user's other unused reset_password tokens after a successful reset", async () => {
@@ -508,9 +511,9 @@ describe("Per-token OTP Attempt Cap & Verification Paths", () => {
       expect(wrongRes.status).toBe(401);
       expect(expiredRes.status).toBe(401);
 
-      expect(unknownBody.error.message).toBe("Invalid or expired reset code");
-      expect(wrongBody.error.message).toBe("Invalid or expired reset code");
-      expect(expiredBody.error.message).toBe("Invalid or expired reset code");
+      expect(unknownBody.error.message).toBe(CODE_REFUSED);
+      expect(wrongBody.error.message).toBe(CODE_REFUSED);
+      expect(expiredBody.error.message).toBe(CODE_REFUSED);
     });
   });
 
@@ -551,7 +554,7 @@ describe("Per-token OTP Attempt Cap & Verification Paths", () => {
         expect(res.status).toBe(401);
       }
 
-      // 5th wrong guess locks challenge token and returns 400
+      // 5th wrong guess locks challenge token
       const lockRes = await app.fetch(
         new Request("http://localhost/api/auth/mfa/verify", {
           method: "POST",
@@ -559,7 +562,7 @@ describe("Per-token OTP Attempt Cap & Verification Paths", () => {
           body: JSON.stringify({ sessionChallenge, code: "000000" }),
         })
       );
-      expect(lockRes.status).toBe(400);
+      expect(lockRes.status).toBe(401);
       const lockBody = (await lockRes.json()) as { error: { message: string } };
       expect(lockBody.error.message.toLowerCase()).toContain("wrong code");
 

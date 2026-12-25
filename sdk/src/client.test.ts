@@ -38,6 +38,37 @@ describe("HttpClient", () => {
     expect(options.headers.Authorization).toBe("Bearer test-secret-key");
   });
 
+  describe("when the server can't be reached", () => {
+    const failsWith = (error: unknown) =>
+      (global.fetch as ReturnType<typeof vi.fn>).mockRejectedValueOnce(error);
+
+    it.each([
+      ["no connection", new TypeError("Failed to fetch")],
+      ["no answer in time", new DOMException("timed out", "TimeoutError")],
+    ])("says so in plain words: %s", async (_what, error) => {
+      failsWith(error);
+      const failure: Error = await client
+        .post<never>("/test", {})
+        .catch((e) => e);
+      // Stays a TypeError: that is how callers tell it from a refusal.
+      expect(failure).toBeInstanceOf(TypeError);
+      expect(failure.message).toBe(
+        "Couldn't reach the sign-in server. Check your connection and try again."
+      );
+      expect(failure).toHaveProperty("cause", error);
+    });
+
+    it("gives up after 30 seconds", async () => {
+      const timeout = vi.spyOn(AbortSignal, "timeout");
+      mockFetchResponse({ success: true, data: {} });
+      await client.post("/test", {});
+      expect(timeout).toHaveBeenCalledWith(30_000);
+      const [, options] = (global.fetch as ReturnType<typeof vi.fn>).mock
+        .calls[0];
+      expect(options.signal).toBe(timeout.mock.results[0].value);
+    });
+  });
+
   it("propagates a trace ID without logging credentials or request bodies", async () => {
     setFlowTraceLogging(true);
     const logSpy = vi.spyOn(console, "info").mockImplementation(() => {});

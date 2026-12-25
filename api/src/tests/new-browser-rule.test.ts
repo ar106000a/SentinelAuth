@@ -28,6 +28,7 @@ import { getAnalyticsOverview } from "../services/analytics-overview.service.js"
 
 vi.mock("../services/email.service.js", () => ({
   sendOtpEmail: vi.fn().mockResolvedValue(undefined),
+  sendSecurityNotice: vi.fn().mockResolvedValue(undefined),
 }));
 
 const TENANT_EMAIL = "new-browser-rule@sentineltest.com";
@@ -116,11 +117,11 @@ async function signIn(account: Account, fingerprint?: string) {
   return data;
 }
 
-/** Enters the latest emailed code, as the SDK does: without a fingerprint. */
-async function enterCode(sessionChallenge: string) {
-  const code = vi.mocked(sendOtpEmail).mock.lastCall![1];
-  return post("mfa/verify", { sessionChallenge, code });
-}
+const lastCode = () => vi.mocked(sendOtpEmail).mock.lastCall![1];
+
+/** Enters an emailed code, as the SDK does: without a fingerprint. */
+const enterCode = (sessionChallenge: string, code = lastCode()) =>
+  post("mfa/verify", { sessionChallenge, code });
 
 async function latest(account: Account, eventType: string) {
   const [row] = await adminDb
@@ -332,10 +333,13 @@ describe("a browser is known only once the sign-in is complete", () => {
     const account = await established();
     await wrongPasswords(account, 4);
     const owner = await signIn(account, "owner-browser");
+    const ownersCode = lastCode();
     score(0.6);
     // Someone else with the password asks for a code meanwhile.
     await signIn(account, "attacker-browser");
-    expect((await enterCode(owner.sessionChallenge!)).status).toBe(200);
+    expect((await enterCode(owner.sessionChallenge!, ownersCode)).status).toBe(
+      200
+    );
 
     expect(await savedBrowsers(account)).toEqual([KNOWN, "owner-browser"]);
     const done = await latest(account, "login_success");

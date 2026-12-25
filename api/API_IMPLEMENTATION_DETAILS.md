@@ -46,8 +46,7 @@ This document provides a comprehensive, low-level technical specification of the
 - **Cache & State Store**: Redis via `ioredis` `v5.10.1`. Used for token-bucket rate limiting, sliding window credential stuffing counters, and multi-IP velocity anomaly tracking.
 - **Cryptographic Libraries**:
   - `argon2` `v0.44.0` for password hashing (Argon2id algorithm).
-  - `node-forge` `v1.4.0` for RSA-2048 keypair generation.
-  - Native Node.js `crypto` module for AES-256-OCB encryption/decryption, SHA-256/SHA-1 hashing, and cryptographically secure random values.
+  - Native Node.js `crypto` module for RSA-2048 key pairs, AES-256-OCB encryption/decryption, SHA-256/SHA-1 hashing, and cryptographically secure random values.
   - `jsonwebtoken` `v9.0.3` for signing and verifying RS256 Access Tokens and HS256 Refresh Tokens.
   - `otplib` `v13.4.1` for TOTP (Time-based One-Time Password) secret generation and verification.
   - `qrcode` `v1.5.4` for generating base64 QR Code Data URIs for TOTP setup.
@@ -106,6 +105,8 @@ SentinelAuth employs two distinct PostgreSQL connection pools:
    - Max Connections: `20`.
    - Purpose: Used for all tenant-scoped API request operations. Strict RLS policy enforcement.
 
+When Postgres restarts or the network fails, open connections break. The request holding one fails with its next query; an unused one is logged and replaced on the next query. Both need a listener for the connection's `error` event, because Node.js ends the process when nobody listens for one.
+
 ### Row-Level Security (RLS) & `withTenant` Helper (`src/db/with-tenant.ts`)
 
 Multi-tenancy isolation is enforced at the database layer via PostgreSQL RLS policies that inspect the dynamic session variable `app.current_tenant`.
@@ -149,6 +150,7 @@ Stores tenant (organization/application owner) accounts.
 - `turnstileSiteKey`, `turnstileSecretEncrypted` (`text`) — the tenant's own Cloudflare Turnstile keys (secret encrypted like the Google one).
 - `settings` (`jsonb`, Not Null, default: `{ riskThreshold: 0.7, failOpen: true }`)
 - `isVerified` (`boolean`, Not Null, default: `false`)
+- `mfaEnabled`, `mfaSecret`, `frozenAt`, `mfaResetRequestedAt` — two-factor of the dashboard login, like in `users`.
 - `privateKeyEncrypted` (`text`, Not Null, default: `"sample"`) — AES-256-OCB encrypted RSA Private Key.
 - `createdAt` (`timestamp`, defaultNow())
 - `updatedAt` (`timestamp`, defaultNow())
@@ -164,6 +166,7 @@ Stores end-user accounts created under specific tenants.
 - `isVerified` (`boolean`, Not Null, default: `false`)
 - `mfaEnabled` (`boolean`, Not Null, default: `false`)
 - `mfaSecret` (`text`, Nullable) — AES-256-OCB encrypted 32-character Base32 TOTP secret.
+- `frozenAt` (`timestamp`, Nullable) — set by "This wasn't me".
 - `lastLoginAt` (`timestamp`, Nullable)
 - `lastLoginIp` (`text`, Nullable)
 - `lastLoginLat` (`text`, Nullable)
@@ -212,8 +215,8 @@ One-time tokens for email verification, password resets, and MFA login challenge
 - `id` (`uuid`, Primary Key, `defaultRandom()`)
 - `tenantId` (`uuid`, Foreign Key -> `tenants.id`, `ON DELETE CASCADE`)
 - `userId` (`uuid`, Foreign Key -> `users.id`, Nullable, `ON DELETE CASCADE`)
-- `tokenHash` (`text`, Not Null) — SHA-256 hash of the OTP or session challenge.
-- `type` (`text`, Not Null) — Values: `"email_verification"`, `"password_reset"`, `"mfa_challenge"`.
+- `tokenHash` (`text`, Not Null) — for a session challenge (32 random bytes) its SHA-256 hash. For an emailed code an HMAC-SHA256 (`hashOtp()`) with a key derived from `MASTER_ENCRYPTION_KEY`, because a plain hash of six digits can be undone by trying them all.
+- `type` (`text`, Not Null) — Values: `"email_verification"`, `"password_reset"`, `"mfa_challenge"` (the session challenge), `"mfa_fallback"` (the emailed sign-in code, bound to its challenge), `"mfa_proof"` (emailed in place of a password), `"security_freeze"` and `"mfa_reset_cancel"` (links in emails).
 - `expiresAt` (`timestamp`, Not Null)
 - `usedAt` (`timestamp`, Nullable)
 - `createdAt` (`timestamp`, defaultNow())
@@ -224,7 +227,7 @@ Security audit log and risk telemetry repository.
 
 - `id` (`uuid`, Primary Key, `defaultRandom()`)
 - `tenantId` (`uuid`, Foreign Key -> `tenants.id`, `ON DELETE CASCADE`)
-- `userId` (`uuid`, Foreign Key -> `users.id`, Nullable, `ON DELETE SET NULL`) — Set to NULL on GDPR delete.
+- `userId` (`uuid`, Foreign Key -> `users.id`, Nullable, `ON DELETE SET NULL`) — Set to NULL when the user is deleted, together with the address, browser, fingerprint, location and `features`.
 - `eventType` (`text`, Not Null)
 - `riskScore` (`real`, Nullable)
 - `mfaTriggered` (`boolean`, Not Null, default: `false`)
@@ -267,7 +270,7 @@ argon2.hash(password, {
 
 ### RSA Keypair Generation & Master Key Encryption (AES-256-OCB)
 
-During tenant verification or key rotation, a 2048-bit RSA keypair is generated via `node-forge` (`e = 0x10001`).
+During tenant verification or key rotation, a 2048-bit RSA key pair is generated with `crypto.generateKeyPair()`, on another thread so that other requests don't wait for it.
 
 - The **Public Key** is stored unencrypted in PEM format in `tenants.publicKey`.
 - The **Private Key** is encrypted before DB storage using AES-256-OCB authenticated encryption (`crypto.createCipheriv("aes-256-ocb", key, iv, { authTagLength: 16 })`):
@@ -352,7 +355,7 @@ The assembled feature vector is transmitted via POST to `${env.AI_ENGINE_URL}/in
 
 - **Returned Body**: `{ risk_score: number, model_version: string }`.
 - Score is clamped to range `[0.0, 1.0]`.
-- **Fail-Open / Fail-Closed Logic**: If the AI Engine request fails or times out:
+- **Fail-Open / Fail-Closed Logic**: If the AI Engine request fails, times out or its answer holds no usable score:
   - If tenant setting `failOpen === true`: Returns neutral score `0.5`.
   - If tenant setting `failOpen === false`: Returns maximum risk score `1.0` (triggering step-up MFA or blocking access).
 
@@ -395,7 +398,25 @@ Blocks a source for 30 minutes after 20 failed logins in 10 minutes, whichever a
 
 - Failures are kept in the sorted set `stuffing:{source}`. Member: `${timestamp}:${email}`, score: timestamp. Window: 600 seconds.
 - At 20 the source is blocked by `block:{source}` with a 1800-second TTL. `credentialStuffingGuard` then answers HTTP 429 with `Retry-After`.
+- Codes (sign-up, password reset, two-factor) are counted the same way, but apart from passwords (`codesFrom()`), so mistyped codes never stop a password sign-in. Customers' own logins and codes have the same guards (`dashboardLoginGuard`, `customerCodeGuard`).
+- An IPv6 visitor counts as its `/64` network, since one visitor usually has a whole one.
 - A successful login calls `recordSuccessfulLogin(source, email)`, which removes only that email's failures. Clearing them all would let an attacker start over with an account of their own.
+
+### Limits on one account (`src/lib/account-limits.ts`)
+
+These hold wherever the requests come from, so changing address doesn't help. They use the token buckets of section 6.
+
+| What                                                                                            | At once | Per hour | Per day |
+| ----------------------------------------------------------------------------------------------- | ------- | -------- | ------- |
+| Wrong passwords for one login: an app and an email, or the dashboard and an email               | 100     | 50       | 300     |
+| Wrong two-factor codes, and wrong passwords or codes when turning two-factor off, for each user | 10      | 10       | 30      |
+| Emailed sign-in codes, for each user                                                            | 5       | 10       | 30      |
+
+- The token is taken before the check, so guesses sent at the same moment all count. It is given back unless the answer was wrong.
+- At the limit the check isn't run at all, not even for the right answer: HTTP 429 with `Retry-After`.
+- **Known addresses:** the last 20 addresses that gave the right password (`known-addresses:*`, 90 days) are let through the password limit, so a stranger's guesses don't keep the owner out.
+- An email without an account has the same password limit; otherwise the limit would show who has one.
+- A password reset clears all three and the known addresses. Deleting a user clears the known addresses too.
 
 ### The visitor's address (`visitorIp()` in `src/lib/client-ip.ts`)
 
@@ -488,13 +509,13 @@ Requests flow through middleware in the following order:
  1. onError Handler (Global exception handler)
        │
        ▼
- 2. logger() (Hono request/response logging)
+ 2. logger() (method, path, status and time; query strings are left out)
        │
        ▼
- 3. cors() (Origin: http://localhost:3001, Credentials: true)
+ 3. requestSizeLimit (64 KB, webhooks 1 MB; more -> 413 PAYLOAD_TOO_LARGE)
        │
        ▼
- 4. errorHandler (Try/catch wrapper for async downstream errors)
+ 4. cors() (/dashboard and /tenants: DASHBOARD_ORIGINS, with credentials)
        │
        ▼
  5. requestId (Injects/reads X-Request-ID header)
@@ -503,11 +524,16 @@ Requests flow through middleware in the following order:
  6. IP rate limit (before the API key is checked; see section 6)
        │
        ▼
- 7. tenantContext (/api/* -> Validates Bearer Secret Key, sets tenantId/Name/Settings)
+ 7. dashboardOriginGuard (/dashboard/* -> changes only from the dashboard)
        │
        ▼
- 8. Route Handlers (/health, /tenants, /dashboard, /api/auth)
+ 8. tenantContext (/api/* -> Validates Bearer Secret Key, sets tenantId/Name/Settings)
+       │
+       ▼
+ 9. Route Handlers (/health, /tenants, /dashboard, /api/auth)
 ```
+
+On `SIGTERM` the server stops accepting requests, finishes the ones that are running and the emails still being sent, then closes its connections (`src/lib/shutdown.ts`).
 
 ### Middleware Implementations (`src/middleware/`)
 
@@ -525,6 +551,8 @@ Requests flow through middleware in the following order:
   - Runs DB lookup within `withTenant(tenantId)` RLS context: checks `sessions` table for matching `tokenHash` and `userId`.
   - Validates `isRevoked === false` and `new Date() <= expiresAt`.
   - Sets context variable: `c.set("userId")`.
+- **`dashboardOriginGuard` (`src/middleware/dashboard-origin.ts`)**:
+  - For `/dashboard/*` requests that change something. `Origin` must be one of `DASHBOARD_ORIGINS`; without it, `Sec-Fetch-Site` must be `same-origin` or `none`, or missing too (a script). Otherwise `403 ORIGIN_NOT_ALLOWED`. `SameSite=Strict` alone doesn't keep out pages on our other subdomains.
 - **`dashboardAuth` (`src/middleware/dashboard-auth.ts`)**:
   - Protects dashboard administration routes.
   - Reads cookie `dashboard_session`.
@@ -632,6 +660,7 @@ Requests flow through middleware in the following order:
 
 - **Body**: `{ adminEmail: string, password: string }`
 - **Unverified account**: `403 EMAIL_NOT_VERIFIED` with any password, and a new code is emailed; see [Unverified accounts](#unverified-accounts).
+- **Limits**: `dashboardLoginGuard` per address and the password limit per login (section 5).
 - **Flow**: Authenticates tenant admin credentials -> Generates random 32-byte hex session token -> Inserts SHA-256 hash into `tenant_sessions` (24h TTL) -> Sets HttpOnly, SameSite=Strict cookie `dashboard_session`.
 
 #### `POST /dashboard/logout`
@@ -789,6 +818,11 @@ https:// {
 - **Flow**: New `sk_` key -> current hash moves to `previousSecretKeyHash`, valid 24 hours -> logs `secret_key_rolled`. No sessions are revoked.
 - **Response**: `secretKey` (shown once), `previousKeyExpiresAt`.
 
+#### `POST /dashboard/keys/secret/revoke-previous`
+
+- **Middleware**: `dashboardAuth`
+- **Flow**: Turns the previous secret key off at once instead of after 24 hours, for a key that leaked -> logs `previous_secret_key_revoked`.
+
 #### `POST /dashboard/keys/publishable/roll`
 
 - **Middleware**: `dashboardAuth`
@@ -805,7 +839,7 @@ https:// {
 
 - **Middleware**: `dashboardAuth`
 - **Query Params**: `eventType` (comma-separated list, each matching `^[a-z][a-z0-9_]{0,63}$`; unknown well-formed types return an empty page), `user` (email substring), `ip` (prefix), `minRisk` (0..1), `mfa` (`true`/`false`), `fromDate` (ISO), `toDate` (ISO), `page` (default 1), `limit` (1..100, default 20).
-- **Flow**: Queries `risk_logs` left-joined with `users` on `userId`, filtered by `tenantId` and the filters above (LIKE input is escaped). Returns `{ entries, total, page, limit, totalPages }`. Scored entries carry `features.score_source` (`model` or `fallback`), `features.model_version` and `features.risk_threshold`; `login_failed` carries `features.reason`; MFA-completed `login_success` carries `features.completed_via = "mfa"`.
+- **Flow**: Queries `risk_logs` left-joined with `users` on `userId`, filtered by `tenantId` and the filters above (LIKE input is escaped). Returns `{ entries, total, page, limit, totalPages }`. Scored entries carry `features.score_source` (`model` or `fallback`), `features.model_version` and `features.risk_threshold`; `login_failed` carries `features.reason`; MFA-completed `login_success` carries `features.completed_via` (`mfa`, `recovery_code` or `phone_replaced`).
 
 #### `GET /dashboard/audit-logs/event-types`
 
@@ -827,9 +861,24 @@ https:// {
 #### `DELETE /dashboard/users/:id`
 
 - **Middleware**: `dashboardAuth`
-- **Flow**: GDPR compliance deletion. Revokes all user sessions -> Deletes user `otp_tokens` -> Nullifies `userId` column in `risk_logs` to maintain anonymized telemetry -> Deletes user row from `users` table -> Logs `gdpr_user_deleted` risk log.
+- **Flow**: GDPR compliance deletion, in one transaction. Locks the user -> removes who, where and with which browser from their `risk_logs` rows (user, address, browser, fingerprint, location, `features`; event and time stay) -> deletes the user, and with it sessions, codes, devices and linked Google accounts -> logs `gdpr_user_deleted`. Then forgets the addresses they signed in from.
 
 ---
+
+### Owner Routes (`/dashboard/owner`)
+
+For the dashboard login named in `OWNER_EMAIL` only. Everyone else gets `404 NOT_FOUND`; the owner without two-factor gets `403 OWNER_NEEDS_TWO_FACTOR`. Every POST takes `{ "code": "123456" }`, a fresh code from the owner's authenticator app.
+
+- `GET /overview`: number of customers and users, and website visits of the last 30 days.
+- `GET /accounts?search=&status=active|unverified|suspended|closed&page=&limit=`: customers' accounts.
+- `POST /accounts/:id/suspend`, `/resume`, `/close`, `/reopen`: answers `{ deletesAt }`. `409` when it makes no sense, for the owner's own account, and (`PLAN_STILL_PAID`) when closing an account that still pays through Paddle.
+- `POST /accounts/:id/export`: the account's users, without passwords, secrets or addresses.
+
+While an account is suspended or closed, `/api/*` answers `403 APP_SUSPENDED`, and a dashboard login with the right password `403 ACCOUNT_SUSPENDED` or `ACCOUNT_CLOSED`.
+
+### Website Visits (`POST /visits`)
+
+Body `{ "page": "/pricing" }`, sent by our own website without cookies. Always answers 200; unknown pages and bots aren't counted.
 
 ### End-User Authentication Routes (`/api/auth`)
 
@@ -916,27 +965,36 @@ Browsers can send anything here, so it is only used for hints: the dashboard ask
 
 **When a new dashboard feature needs a new SDK:** keep it off by default, make new fields optional, let the SDK ask `GET /api/auth/providers` what is on, name the version it needs on its settings card, and warn there if older versions are in use.
 
-#### `POST /api/auth/mfa/verify`
+#### Two-factor (`services/two-factor.service.ts`)
 
-- **Body**: `{ sessionChallenge: string (64 hex), code: string (6 digits TOTP), fingerprint?: string }`
-- **Flow**: Validates `sessionChallenge` hash in `otp_tokens` -> Decrypts user's `mfaSecret` (AES-256-OCB) -> Verifies TOTP code via `otplib` -> Marks challenge used -> Updates user login metadata & `loginHourProfile` histogram -> Issues RS256 Access Token & HS256 Refresh Token (cookie) -> Creates `sessions` entry -> Logs `mfa_success` to `risk_logs`.
+The rules are the same for an app's users (`/api/auth/mfa/*`) and for a customer's own dashboard login (`/dashboard/mfa/*`, `userId` null). Answers are sent with `Cache-Control: no-store`.
 
-#### `POST /api/auth/mfa/setup`
+A recovery code replaces the phone, never the password, and only at the second step of a sign-in. Codes are 120 random bits in Crockford base32, stored as an HMAC-SHA256 with a key derived from `MASTER_ENCRYPTION_KEY` over set, account and code. Nothing changes until the new codes were confirmed: until then the change is a row in `mfa_enrollments`.
 
-- **Middleware**: `userAuth`
-- **Flow**: Verifies MFA is not already enabled -> Generates 32-character Base32 secret via `otplib` -> Generates OTP URI -> Encrypts secret via AES-256-OCB and stores in `users.mfaSecret` -> Generates QR Code Data URI via `qrcode` -> Returns `{ secret, qrCodeDataUri }`.
+#### `POST …/mfa/verify`
 
-#### `POST /api/auth/mfa/enable`
+- **Body**: `{ sessionChallenge, code }` or `{ sessionChallenge, recoveryCode }`
+- **Flow**: Five wrong answers end the sign-in. Wrong app codes also count against the account, wrong recovery codes don't, so nobody can lock the owner out of them. The challenge and the code are used up in the transaction that creates the session. A recovery code emails the owner and returns `recoveryCodesLeft`.
 
-- **Middleware**: `userAuth`
-- **Body**: `{ code: string (6 digits) }`
-- **Flow**: Decrypts `users.mfaSecret` -> Verifies TOTP code -> Updates `users.mfaEnabled = true` -> Logs `mfa_enabled`.
+#### `POST …/mfa/recover`, `/recover/confirm`, `/recover/finish`
 
-#### `POST /api/auth/mfa/disable`
+A lost phone. `{ sessionChallenge, recoveryCode }` emails the owner (no email, no change) and returns `{ setupToken, secret, qrCodeDataUri }`; `{ setupToken, code }` returns `{ recoveryCodes }`; `{ setupToken }` replaces the phone and the codes, ends all other sessions and signs in.
 
-- **Middleware**: `userAuth`
-- **Body**: `{ password?: string, code: string }`
-- **Flow**: Verifies the password when the account has one (Google-only accounts have none: the code alone) -> Verifies TOTP code -> Sets `users.mfaEnabled = false` and `users.mfaSecret = null` -> Logs `mfa_disabled`.
+#### `POST …/mfa/setup`, `/confirm`, `/enable`
+
+Signed in. `{ password }`, or `{ emailCode }` from `POST …/mfa/email-code` for accounts without a password, returns the QR code; `{ setupToken, code }` returns the codes; `{ setupToken }` turns two-factor on.
+
+#### `POST …/mfa/recovery-codes`, `/disable`
+
+Signed in. `{ password | emailCode, code }`. New codes count after `/enable` with their `setupToken`; the old ones work until then.
+
+#### `POST /dashboard/security-link`
+
+`{ token }` from the link in an email. "This wasn't me" sets `frozen_at` and ends sessions and open sign-ins: sign-ins then answer `ACCOUNT_FROZEN` after the right password. A frozen dashboard login doesn't affect the customer's app.
+
+#### `POST /dashboard/users/:id/reset-two-factor`
+
+`{ password, code? }` of the customer. Turns the user's two-factor off; for a frozen account it also removes the password. For customers themselves there is `scripts/customer-2fa.ts`.
 
 #### `POST /api/auth/refresh`
 
@@ -963,6 +1021,8 @@ AppError (statusCode: 500, code: "INTERNAL_ERROR")
  └── RateLimitError (429, "RATE_LIMITED") [property: retryAfter]
 ```
 
+`RateLimitError(seconds, reason?, advice?)` makes one message for people from its parts, for example "Too many wrong attempts. Try again in 2 minutes. If that wasn't you, reset your password.", and `Retry-After` for programs.
+
 ### Error Response Envelope Format:
 
 ```json
@@ -988,7 +1048,7 @@ AppError (statusCode: 500, code: "INTERNAL_ERROR")
 
 ### Unhandled & PostgreSQL Errors:
 
-- PostgreSQL duplicate constraint error code `23505` is caught by `errorHandler` and mapped to `409 Conflict`.
+- PostgreSQL duplicate constraint error code `23505` is caught by `answerError()` (`app.onError`) and mapped to `409 Conflict`.
 - Unhandled JavaScript exceptions are logged to stderr and return `500 Internal Server Error` without leaking stack traces.
 
 ---
@@ -1127,7 +1187,7 @@ SentinelAuth provides two refresh-token transport mechanisms:
 - Non-browser clients without an `Origin` header are permitted.
 - Browser requests validate `Origin` against `tenantSettings.allowedOrigins`.
 - Allowed origins receive uncredentialed CORS headers (`Access-Control-Allow-Origin: <origin>`, `Access-Control-Allow-Credentials` omitted).
-- Disallowed origins receive `403 Forbidden` before route handlers execute.
+- Disallowed origins receive `403 Forbidden` before route handlers execute. `tenantContext` first calls `letPageReadAnswer()`, so the page can read this and a wrong-key error (no credentials) and show the reason.
 - OPTIONS preflight on `/api/*` is handled prior to tenant authentication with `204 No Content`.
 
 ### 11.6 Maintenance Cleanup (`src/services/refresh-cleanup.service.ts`)

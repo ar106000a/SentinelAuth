@@ -74,6 +74,20 @@ export const tenants = pgTable(
       .notNull()
       .default({ riskThreshold: 0.7, failOpen: true, tokenTransport: "body" }),
     isVerified: boolean("is_verified").notNull().default(false),
+    // Two-factor authentication for the customer's own dashboard login. The
+    // secret is encrypted like the signing key.
+    mfaEnabled: boolean("mfa_enabled").notNull().default(false),
+    mfaSecret: text("mfa_secret"),
+    // As for users. Stops dashboard logins only, never the customer's app.
+    frozenAt: timestamp("frozen_at"),
+    // The customer lost their phone and their recovery codes: when we were
+    // asked to turn two-factor off. See scripts/customer-2fa.ts.
+    mfaResetRequestedAt: timestamp("mfa_reset_requested_at"),
+    // Set by us on the owner page. Suspended: nobody can sign in to the app or
+    // the dashboard until we undo it. Closed: the same, and everything is
+    // deleted after ACCOUNT_DELETION_DAYS.
+    suspendedAt: timestamp("suspended_at"),
+    closedAt: timestamp("closed_at"),
     privateKeyEncrypted: text("private_key_encrypted")
       .notNull()
       .default("sample"),

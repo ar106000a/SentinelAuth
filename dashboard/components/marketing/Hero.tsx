@@ -5,6 +5,7 @@ import { useGSAP } from "@gsap/react";
 import { gsap, prefersReducedMotion } from "@/lib/gsap";
 import Link from "next/link";
 import { buttonVariants } from "@/components/ui/Button";
+import { DASHBOARD_URL } from "@/lib/env";
 import { RiskGauge } from "@/components/marketing/RiskGauge";
 
 export function Hero() {
@@ -47,7 +48,7 @@ export function Hero() {
           </p>
           <div className="hero-cta mt-8 flex flex-wrap gap-3">
             <Link
-              href="/register"
+              href={`${DASHBOARD_URL}/register`}
               className={buttonVariants({ variant: "primary", size: "lg" })}
             >
               Get started

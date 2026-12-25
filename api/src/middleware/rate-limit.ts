@@ -1,6 +1,6 @@
 import { Context, Next } from "hono";
 import { apiKeyType } from "../lib/api-keys";
-import { clientIp, signInSource } from "../lib/client-ip";
+import { clientIp, signInSource, subscriberOf } from "../lib/client-ip";
 import {
   limit,
   ipLayer,
@@ -16,13 +16,12 @@ import {
 import { RateLimitError } from "../utils/error";
 
 /**
- * Takes one token from a bucket. Returns the 429 response when it is empty,
- * or null when the request may go on.
+ * Takes one token from a bucket, or throws the 429 answer when it is empty.
  *
  * The X-RateLimit-* headers describe the bucket with the fewest tokens left of
  * those charged so far: the one the caller will hit first.
  */
-async function charge(c: Context, layer: Layer): Promise<Response | null> {
+async function charge(c: Context, layer: Layer): Promise<void> {
   const result = await limit([layer]);
 
   const shown = c.get("rateLimitRemaining");
@@ -32,13 +31,7 @@ async function charge(c: Context, layer: Layer): Promise<Response | null> {
     c.header("X-RateLimit-Remaining", result.remaining.toString());
     c.header("X-RateLimit-Reset", result.resetInSeconds.toString());
   }
-  if (result.allowed) return null;
-
-  c.header("Retry-After", result.resetInSeconds.toString());
-  return c.json(
-    { error: "Too many requests", retryAfter: result.resetInSeconds },
-    429
-  );
+  if (!result.allowed) throw new RateLimitError(result.resetInSeconds);
 }
 
 // ─── Layer 3: IP (pre-auth) ───────────────────────────────────────────────────
@@ -56,7 +49,7 @@ export function preAuthRateLimit(config: RateLimitConfig) {
 }
 
 function preAuthLimiter(layerFor: (c: Context, ip: string) => Layer) {
-  return async (c: Context, next: Next): Promise<Response | void> => {
+  return async (c: Context, next: Next): Promise<void> => {
     if (isRateLimitDisabled()) {
       c.header("X-RateLimit-Limit", "Not implied");
       c.header("X-RateLimit-Remaining", "Not implied");
@@ -85,9 +78,7 @@ function preAuthLimiter(layerFor: (c: Context, ip: string) => Layer) {
       return;
     }
 
-    const denied = await charge(c, layerFor(c, ip));
-    if (denied) return denied;
-
+    await charge(c, layerFor(c, subscriberOf(ip)));
     await next();
   };
 }
@@ -146,7 +137,7 @@ export function apiTenantRateLimit(limitsFor: (c: Context) => ApiRateLimits) {
 }
 
 function tenantLimiter(layersFor: (c: Context, tenantId: string) => Layer[]) {
-  return async (c: Context, next: Next): Promise<Response | void> => {
+  return async (c: Context, next: Next): Promise<void> => {
     if (isRateLimitDisabled()) {
       await next();
       return;
@@ -162,8 +153,7 @@ function tenantLimiter(layersFor: (c: Context, tenantId: string) => Layer[]) {
 
     // In order: a caller over their own limit doesn't use up the tenant's.
     for (const layer of layersFor(c, tenantId)) {
-      const denied = await charge(c, layer);
-      if (denied) return denied;
+      await charge(c, layer);
     }
 
     await next();
@@ -172,19 +162,17 @@ function tenantLimiter(layersFor: (c: Context, tenantId: string) => Layer[]) {
 
 // ─── Sign-ups ─────────────────────────────────────────────────────────────────
 
-/** Takes one token from every layer, or throws the 429 a form can show. */
-async function chargeSignUp(c: Context, layers: Layer[]): Promise<void> {
+/** Takes one token from every layer, or throws the 429 answer. */
+async function chargeSignUp(layers: Layer[]): Promise<void> {
   if (isRateLimitDisabled()) return;
   const result = await limit(layers);
-  if (result.allowed) return;
-  c.header("Retry-After", result.resetInSeconds.toString());
-  throw new RateLimitError(result.resetInSeconds);
+  if (!result.allowed) throw new RateLimitError(result.resetInSeconds);
 }
 
 /** Sign-ups to a customer's app. Runs after tenantContext. */
 export async function signUpRateLimit(c: Context, next: Next): Promise<void> {
   const source = signInSource(c);
-  await chargeSignUp(c, [
+  await chargeSignUp([
     ...(source !== null ? [ipLayer(SIGN_UP_RATE_LIMITS.ip, source)] : []),
     tenantLayer(SIGN_UP_RATE_LIMITS.tenant, c.get("tenantId")),
   ]);
@@ -198,7 +186,9 @@ export async function customerSignUpRateLimit(
 ): Promise<void> {
   const ip = clientIp(c);
   if (ip !== null) {
-    await chargeSignUp(c, [ipLayer(CUSTOMER_SIGN_UP_RATE_LIMIT, ip)]);
+    await chargeSignUp([
+      ipLayer(CUSTOMER_SIGN_UP_RATE_LIMIT, subscriberOf(ip)),
+    ]);
   }
   await next();
 }

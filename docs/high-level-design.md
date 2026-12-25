@@ -56,17 +56,18 @@ The tenant's own backend never calls SentinelAuth to check a user. It verifies t
 
 ## 3. Components
 
-| Component      | Path                                      | Tech                                                   | Responsibility                                                                                                                                                                  |
-| -------------- | ----------------------------------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Core API       | `api/`                                    | Hono, TypeScript, Node 22, Drizzle ORM                 | Tenant onboarding, dashboard admin API, end-user auth (register, verify, login, MFA, refresh, logout, reset), threat detectors, audit logging, custom-domain checks             |
-| AI risk engine | `ai/`                                     | Python, FastAPI, XGBoost                               | `POST /infer`: turns 12 login fields into 9 features and returns a risk score in [0, 1] with the model version                                                                  |
-| Client SDK     | `sdk/` (`@sentinelauth/sdk`)              | TypeScript, Web Components (Shadow DOM), FingerprintJS | API client, session manager (silent restore, single-flight refresh, cross-tab sync), and themeable UI elements: login, register, password reset, OTP, MFA setup/disable, logout |
-| React bindings | `packages/react/` (`@sentinelauth/react`) | React 18/19, SSR-safe                                  | `SentinelAuthProvider`, `useAuth`, `SignedIn` / `SignedOut` / `RequireAuth`, and React wrappers for every component                                                             |
-| Shared types   | `packages/types/`                         | TypeScript                                             | Internal request/response types, bundled into the SDK since 0.2.0 (not published)                                                                                               |
-| Dashboard      | `dashboard/`                              | Next.js 15                                             | Tenant admin portal: overview analytics, users, audit logs, API keys, settings (risk threshold, fail-open, allowed origins, transport, custom domain)                           |
-| Reference app  | `reference-app/`                          | Next.js 16                                             | "Ledgerline", a complete themed demo tenant app                                                                                                                                 |
-| Sample app     | `sample-app/`                             | Next.js 16                                             | Minimal integration test bed                                                                                                                                                    |
-| Deployment     | `docker-compose.yml`, `deploy/`           | Docker Compose, Caddy                                  | Local stack; single-host production stack with automatic HTTPS                                                                                                                  |
+| Component      | Path                                                    | Tech                                                   | Responsibility                                                                                                                                                                  |
+| -------------- | ------------------------------------------------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Core API       | `api/`                                                  | Hono, TypeScript, Node 22, Drizzle ORM                 | Tenant onboarding, dashboard admin API, end-user auth (register, verify, login, MFA, refresh, logout, reset), threat detectors, audit logging, custom-domain checks             |
+| AI risk engine | `ai/`                                                   | Python, FastAPI, XGBoost                               | `POST /infer`: turns 12 login fields into 9 features and returns a risk score in [0, 1] with the model version                                                                  |
+| Client SDK     | `sdk/` (`@sentinelauth/sdk`)                            | TypeScript, Web Components (Shadow DOM), FingerprintJS | API client, session manager (silent restore, single-flight refresh, cross-tab sync), and themeable UI elements: login, register, password reset, OTP, MFA setup/disable, logout |
+| Setup command  | `packages/create-sentinelauth/` (`create-sentinelauth`) | Node 20+, no dependencies                              | `npm create sentinelauth`: a new Next.js app, or package, settings, pages and `SENTINELAUTH.md` in an existing project. Its pages come from `dashboard/lib/quickstart-files.ts` |
+| React bindings | `packages/react/` (`@sentinelauth/react`)               | React 18/19, SSR-safe                                  | `SentinelAuthProvider`, `useAuth`, `SignedIn` / `SignedOut` / `RequireAuth`, and React wrappers for every component                                                             |
+| Shared types   | `packages/types/`                                       | TypeScript                                             | Internal request/response types, bundled into the SDK since 0.2.0 (not published)                                                                                               |
+| Dashboard      | `dashboard/`                                            | Next.js 15                                             | Tenant admin portal: overview analytics, users, audit logs, API keys, settings (risk threshold, fail-open, allowed origins, transport, custom domain)                           |
+| Reference app  | `reference-app/`                                        | Next.js 16                                             | "Ledgerline", a complete themed demo tenant app                                                                                                                                 |
+| Sample app     | `sample-app/`                                           | Next.js 16                                             | Minimal integration test bed                                                                                                                                                    |
+| Deployment     | `docker-compose.yml`, `deploy/`                         | Docker Compose, Caddy                                  | Local stack; single-host production stack with automatic HTTPS                                                                                                                  |
 
 ---
 
@@ -84,13 +85,13 @@ flowchart LR
   F -- "/internal/*" --> L[X-Edge-Secret] --> R4[edge routes]
 ```
 
-| Route group    | Who calls it               | Examples                                                                                                                                                                                   |
-| -------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `/api/auth/*`  | End users, through the SDK | `register`, `verify-email`, `login`, `mfa/verify`, `refresh`, `logout`, `forgot-password`, `reset-password`, `mfa/setup`, `mfa/enable`, `mfa/disable`, `transport-confirm`, `cookie-clear` |
-| `/tenants/*`   | New tenant admins          | `register`, `verify-email`, `forgot-password`, `reset-password`                                                                                                                            |
-| `/dashboard/*` | Dashboard                  | `login`, `me`, `settings`, `users`, `audit-logs`, `audit-logs/event-types`, `analytics/*` (overview, login volume, MFA rate, risk distribution), `keys/rotate`, `domain`, `domain/verify`  |
-| `/internal/*`  | Edge proxy                 | `domain-allowed` (on-demand TLS check)                                                                                                                                                     |
-| `/health`      | Monitoring                 | Postgres and Redis status                                                                                                                                                                  |
+| Route group    | Who calls it               | Examples                                                                                                                                                                                                                                       |
+| -------------- | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/api/auth/*`  | End users, through the SDK | `register`, `verify-email`, `login`, `mfa/verify`, `refresh`, `logout`, `forgot-password`, `reset-password`, `mfa/setup`, `mfa/confirm`, `mfa/enable`, `mfa/recovery-codes`, `mfa/recover`, `mfa/disable`, `transport-confirm`, `cookie-clear` |
+| `/tenants/*`   | New tenant admins          | `register`, `verify-email`, `forgot-password`, `reset-password`                                                                                                                                                                                |
+| `/dashboard/*` | Dashboard                  | `login`, `mfa/*`, `security-link`, `me`, `settings`, `users`, `audit-logs`, `audit-logs/event-types`, `analytics/*` (overview, login volume, MFA rate, risk distribution), `keys/rotate`, `domain`, `domain/verify`                            |
+| `/internal/*`  | Edge proxy                 | `domain-allowed` (on-demand TLS check)                                                                                                                                                                                                         |
+| `/health`      | Monitoring                 | Postgres and Redis status                                                                                                                                                                                                                      |
 
 Code layout inside the API: **routes** parse and validate (Zod), **services** hold business logic with no HTTP context, **lib** holds Redis-backed detectors and helpers, **db** holds the schema, migrations and the tenant-scoped connection.
 
@@ -237,16 +238,19 @@ erDiagram
 | `sessions`              | End-user sessions, revocation flag, refresh idle and absolute expiry                                                                                                     |
 | `refresh_token_history` | Refresh-token chain per session, with the encrypted successor for the grace window                                                                                       |
 | `otp_tokens`            | Hashed one-time codes: email verification, password reset, MFA challenge, MFA email fallback; attempt counter                                                            |
+| `recovery_codes`        | Recovery codes as keyed hashes, per user or (without a user) for the dashboard login                                                                                     |
+| `mfa_enrollments`       | Changes to two-factor that are not confirmed yet; deleted when they are or after 30 minutes                                                                              |
 | `device_fingerprints`   | Fingerprint hashes seen per user                                                                                                                                         |
 | `risk_logs`             | Append-only audit log: event type, score, MFA flag, IP, user agent, location, feature JSON                                                                               |
+| `site_visits`           | How often each page of our own website was opened, per UTC day; totals only                                                                                              |
 
 **Audit event types:**
 
 - Sign-in: `login_success`, `login_failed` (reason: unknown email, email not verified or wrong password), `logout`
-- MFA: `mfa_triggered`, `mfa_success`, `mfa_failed`, `mfa_enabled`, `mfa_disabled`
+- MFA: `mfa_triggered`, `mfa_success`, `mfa_failed`, `mfa_enabled`, `mfa_disabled`, `mfa_recovery_code_used`, `mfa_recovery_codes_renewed`, `mfa_phone_replacement_started`, `mfa_phone_replaced`, `mfa_reset`, `account_frozen`, `account_unfrozen`
 - Account: `user_registered`, `email_verified`, `password_reset_requested`, `password_reset_completed`, `gdpr_user_deleted`
 - Threats: `credential_stuffing_detected`, `impossible_travel_detected`, `velocity_anomaly_detected`, `refresh_token_reuse_detected`
-- Tenant: `key_rotated`, `settings_updated`, `transport_changed`, `domain_changed`, `tenant_password_reset`
+- Tenant: `key_rotated`, `settings_updated`, `transport_changed`, `domain_changed`, `tenant_password_reset`, `tenant_suspended`, `tenant_resumed`, `tenant_closed`, `tenant_reopened`, `tenant_exported`, and the MFA events above with the prefix `tenant_` for the dashboard login
 
 **Isolation:**
 
@@ -254,6 +258,8 @@ erDiagram
 2. **Database:** PostgreSQL row-level security on all tenant tables. End-user requests run as the non-superuser `app_user` inside `withTenant()`, which sets `app.current_tenant` for the transaction. An unset tenant returns zero rows (fail-closed). The API refuses to start if any tenant table lacks forced RLS.
 
 Some paths use a second connection pool (`adminDb`) as the database owner, which bypasses RLS: API-key lookup, the dashboard's audit-log, analytics and user-management queries, key rotation, custom domains and a few counters. Those rely on the application filters alone. Moving them to a less privileged role is listed under known gaps.
+
+**Owner page** (`/dashboard/owner/*`): only for the dashboard login named in `OWNER_EMAIL`, and only with two-factor on; for everyone else it answers 404. Every change takes a fresh code. A suspended or closed account (`tenants.suspended_at`, `closed_at`) is refused in `tenantContext`, at the start of Google sign-in and at the dashboard login. The daily retention job deletes closed accounts after 14 days, and accounts whose email was never confirmed 14 days after sign-up.
 
 **GDPR erasure** deletes the user and nulls their identifiers in `risk_logs`, keeping the anonymised audit record.
 
@@ -299,7 +305,7 @@ Ledgerline (`reference-app/`) is the full worked example.
 
 **Local:** `scripts/setup-local.sh`, or `docker compose up -d postgres redis` plus `pnpm dev`. The `app` profile builds every service as an image.
 
-**Production (single host):** `deploy/docker-compose.prod.yml` runs Postgres, Redis, AI, API, dashboard, optional reference app, and Caddy for automatic HTTPS on `api.`, `dashboard.` and `demo.` subdomains of one domain. The planned target is one AWS EC2 instance (about $40–70 a month).
+**Production (single host):** `deploy/docker-compose.prod.yml` runs Postgres, Redis, AI, API, dashboard, optional reference app, and Caddy for automatic HTTPS on `api.`, `dashboard.` and `demo.` subdomains of one domain, with the public website on the domain itself. The planned target is one AWS EC2 instance (about $40–70 a month).
 
 **CI** (`.github/workflows/ci.yml`) runs on every pull request and on pushes to `main` and `staging`. Four required jobs: lint and formatting, API typecheck and tests, SDK/React/apps typecheck, tests and builds, and AI train-then-test. Roughly 660 tests in total.
 

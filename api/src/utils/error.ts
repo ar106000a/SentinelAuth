@@ -1,4 +1,5 @@
 import { ContentfulStatusCode } from "hono/utils/http-status";
+import { waitText } from "./wait";
 
 export class AppError extends Error {
   constructor(
@@ -51,9 +52,16 @@ export class SecurityViolationError extends AppError {
 }
 
 export class RateLimitError extends AppError {
-  constructor(retryAfter: number) {
-    super("Too many requests", 429, "RATE_LIMITED");
-    this.retryAfter = retryAfter;
+  constructor(
+    /** Seconds; sent as the Retry-After header by the error handler. */
+    public retryAfter: number,
+    reason: string = "Too many requests",
+    advice: string = ""
+  ) {
+    super(
+      `${reason}. Try again in ${waitText(retryAfter)}. ${advice}`.trim(),
+      429,
+      "RATE_LIMITED"
+    );
   }
-  public retryAfter: number;
 }

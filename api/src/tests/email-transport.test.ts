@@ -16,7 +16,11 @@ vi.mock("@aws-sdk/client-sesv2", () => ({
 vi.mock("../config/env.js", () => ({ env }));
 
 import { SESv2Client } from "@aws-sdk/client-sesv2";
-import { sendOtpEmail } from "../services/email.service.js";
+import {
+  sendOtpEmail,
+  sendSecurityNotice,
+  type SecurityNotice,
+} from "../services/email.service.js";
 
 describe("sendOtpEmail", () => {
   beforeEach(() => {
@@ -140,6 +144,53 @@ describe("email settings validation", () => {
     ).rejects.toThrow("process.exit(1)");
     expect(console.error).toHaveBeenCalledWith(
       expect.stringContaining("EMAIL_TRANSPORT=gmail requires")
+    );
+  });
+});
+
+describe("sendSecurityNotice", () => {
+  const link = "https://dash.example.com/account-security#token";
+  const notice = async (details: Partial<SecurityNotice>) => {
+    send.mockReset().mockResolvedValue({ MessageId: "m-1" });
+    Object.assign(env, {
+      EMAIL_TRANSPORT: "ses",
+      EMAIL_FROM: "no-reply@example.com",
+      DASHBOARD_URL: "https://dash.example.com",
+    });
+    await sendSecurityNotice("user@example.com", {
+      kind: "phone_replaced",
+      appName: "Acme",
+      at: new Date("2026-12-24T10:30:00Z"),
+      ipAddress: "39.32.0.1",
+      ...details,
+    });
+    const { Subject, Body } = send.mock.calls[0][0].input.Content.Simple;
+    return { subject: Subject.Data as string, html: Body.Html.Data as string };
+  };
+
+  it("says what happened, when and from where, with the button", async () => {
+    const { html } = await notice({ link });
+    expect(html).toContain("your Acme account");
+    expect(html).toContain("2026-12-24 10:30 UTC, from 39.32.0.1");
+    expect(html).toContain(`<a href="${link}">This wasn't me</a>`);
+  });
+
+  it("names our own dashboard for customers", async () => {
+    const { html } = await notice({ kind: "two_factor_off", appName: null });
+    expect(html).toContain("your SentinelAuth dashboard account");
+    expect(html).toContain("https://dash.example.com/contact");
+  });
+
+  it("doesn't let an app's name put markup in the email", async () => {
+    const { html } = await notice({ appName: "<img src=x>" });
+    expect(html).not.toContain("<img");
+  });
+
+  it("warns when the last code is gone", async () => {
+    const used = { kind: "recovery_code_used" } as const;
+    expect((await notice({ ...used, codesLeft: 3 })).html).toContain("3 left");
+    expect((await notice({ ...used, codesLeft: 0 })).html).toContain(
+      "your last one"
     );
   });
 });

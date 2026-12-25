@@ -329,6 +329,32 @@ describe("Phase 5 — SDK transport state, reconcile, forward & reverse migratio
     sdk.dispose();
   });
 
+  it("sends every try at the second step to the server that started it", async () => {
+    const fetchMock = global.fetch as ReturnType<typeof vi.fn>;
+    const sdk = new SentinelAuth({
+      apiUrl: "https://api.example.com",
+      publishableKey: "pk_key",
+    });
+    await sdk.ready;
+    const target = { baseUrl: "https://auth.acme.com", credentials: "include" };
+    (sdk as any).mfaTarget = target;
+    const failed = () =>
+      new Response(
+        JSON.stringify({ success: false, error: { code: "X", message: "x" } }),
+        { status: 401 }
+      );
+    for (const step of [
+      () => sdk.verifyMfa("c", "000000"),
+      () => sdk.verifyMfa("c", "111111"),
+      () => sdk.startPhoneReplacement("c", "AAAA"),
+      () => sdk.finishPhoneReplacement("s"),
+    ]) {
+      fetchMock.mockResolvedValueOnce(failed());
+      await expect(step()).rejects.toThrow();
+      expect(fetchMock.mock.lastCall![0]).toMatch(/^https:\/\/auth\.acme\.com/);
+    }
+  });
+
   it("strips refreshToken and transport from all public return values (login, verifyMfa, refresh)", async () => {
     const storage = createSpyStorage();
     const fetchMock = global.fetch as ReturnType<typeof vi.fn>;
@@ -904,7 +930,7 @@ describe("Phase 5 — SDK transport state, reconcile, forward & reverse migratio
     const signedOut = vi.fn();
     sdk.addEventListener("signed-out", signedOut);
 
-    await expect(sdk.logout()).rejects.toThrow("Network unavailable");
+    await expect(sdk.logout()).rejects.toThrow("Couldn't reach");
 
     const logoutCall = fetchMock.mock.calls.find(
       (call) => call[0] === `${HOST_URL}/api/auth/logout`

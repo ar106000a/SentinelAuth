@@ -1,6 +1,27 @@
 import { Hono } from "hono";
-import { AuthenticationError, ValidationError } from "../utils/error";
-import { loginTenant, logoutTenant } from "../services/tenant-auth.service";
+import { ValidationError } from "../utils/error";
+import {
+  confirmDashboardPhoneReplacement,
+  dashboardAccount,
+  finishDashboardPhoneReplacement,
+  loginTenant,
+  logoutTenant,
+  startDashboardPhoneReplacement,
+  verifyDashboardLogin,
+  type DashboardLogin,
+} from "../services/tenant-auth.service";
+import { openSecurityLink } from "../services/two-factor.service";
+import {
+  customerProofSchema,
+  mfaConfirmSchema,
+  mfaFinishSchema,
+  mfaRecoverSchema,
+  mfaVerifySchema,
+  securityLinkSchema,
+} from "../validators/mfa.validator";
+import { noStore, readBody, twoFactorSettings } from "./two-factor";
+import ownerRoutes from "./owner";
+import { findOwner } from "../services/owner.service";
 import { deleteCookie, setCookie } from "hono/cookie";
 import type { Context } from "hono";
 import { getCookieValues, parentCookieDomain } from "../lib/cookies";
@@ -22,6 +43,7 @@ import {
 } from "../services/google-signin.service";
 import {
   getTenantKeys,
+  revokePreviousSecretKey,
   rollPublishableKey,
   rollSecretKey,
   rotateSigningKey,
@@ -35,6 +57,7 @@ import { auditLogQuerySchema } from "../validators/audit-log.validator";
 import {
   gdprDeleteUser,
   listTenantUsers,
+  resetUserTwoFactor,
 } from "../services/user-management.service";
 import { userListQuerySchema } from "../validators/user-management.validator";
 import {
@@ -64,12 +87,14 @@ import {
 } from "../services/bot-check.service";
 import { botCheckUpdateSchema } from "../validators/bot-check.validator";
 import { loginSchema } from "../validators/dashboard.validator";
-import { clientIp, dashboardSource } from "../lib/client-ip";
+import { clientIp, dashboardSource, userAgent } from "../lib/client-ip";
+import { limitWrongPasswords } from "../lib/account-limits";
+import { countAttempt } from "../lib/credential-stuffing";
 import {
-  recordFailedAttempt,
-  recordSuccessfulLogin,
-} from "../lib/credential-stuffing";
-import { dashboardLoginGuard } from "../middleware/credential-stuffing";
+  customerCodeGuard,
+  customerCodeSource,
+  dashboardLoginGuard,
+} from "../middleware/credential-stuffing";
 import { tenantRateLimit } from "../middleware/rate-limit";
 import { DOMAIN_VERIFY_RATE_LIMIT } from "../lib/rate-limiter";
 import {
@@ -108,6 +133,33 @@ function clearParentDomainCookie(c: Context): void {
   });
 }
 
+const visitor = (c: Context) => ({
+  ipAddress: clientIp(c),
+  userAgent: userAgent(c),
+});
+
+/** Signs in: the session goes into a cookie that scripts can't read. */
+function loggedIn(
+  c: Context,
+  login: DashboardLogin & { recoveryCodesLeft?: number }
+) {
+  const { rawToken, ...result } = login;
+  clearParentDomainCookie(c);
+  setCookie(c, "dashboard_session", rawToken, {
+    httpOnly: true,
+    secure: env.NODE_ENV === "production",
+    sameSite: "Strict",
+    maxAge: 24 * 60 * 60,
+    path: "/",
+    ...sessionCookieDomain(),
+  });
+  return successResponse(
+    c,
+    { ...result, mfaRequired: false, message: "Logged in successfully" },
+    200
+  );
+}
+
 dashboard.post("/login", dashboardLoginGuard, async (c) => {
   const body = await c.req.json().catch(() => {
     throw new ValidationError("Request body must be valid json");
@@ -120,33 +172,77 @@ dashboard.post("/login", dashboardLoginGuard, async (c) => {
     );
   }
   const source = dashboardSource(c);
-  const { adminEmail } = parsed.data;
-  const result = await loginTenant(parsed.data).catch(async (error) => {
-    if (error instanceof AuthenticationError && source !== null) {
-      await recordFailedAttempt(source, adminEmail);
-    }
-    throw error;
-  });
-  if (source !== null) await recordSuccessfulLogin(source, adminEmail);
-
-  clearParentDomainCookie(c);
-  setCookie(c, "dashboard_session", result.rawToken, {
-    httpOnly: true,
-    secure: env.NODE_ENV === "production",
-    sameSite: "Strict",
-    maxAge: 24 * 60 * 60,
-    path: "/",
-    ...sessionCookieDomain(),
-  });
-  return successResponse(
-    c,
-    {
-      tenantId: result.tenantId,
-      tenantName: result.tenantName,
-      message: "Logged in successfully",
-    },
-    200
+  const email = parsed.data.adminEmail;
+  const result = await countAttempt(source, email, () =>
+    limitWrongPasswords({ to: "dashboard", email }, source, () =>
+      loginTenant(parsed.data)
+    )
   );
+
+  if (result.mfaRequired) return successResponse(c, result, 200);
+  return loggedIn(c, result);
+});
+
+// ─── Two-factor ───────────────────────────────────────────────────────────────
+dashboard.use("/mfa/*", noStore);
+
+dashboard.post("/mfa/verify", customerCodeGuard, async (c) => {
+  const { sessionChallenge, code, recoveryCode } = await readBody(
+    c,
+    mfaVerifySchema
+  );
+  const login = await countAttempt(
+    customerCodeSource(c),
+    sessionChallenge,
+    () =>
+      verifyDashboardLogin(sessionChallenge, { code, recoveryCode }, visitor(c))
+  );
+  return loggedIn(c, login);
+});
+
+dashboard.post("/mfa/recover", customerCodeGuard, async (c) => {
+  const { sessionChallenge, recoveryCode } = await readBody(
+    c,
+    mfaRecoverSchema
+  );
+  const phone = await countAttempt(
+    customerCodeSource(c),
+    sessionChallenge,
+    () =>
+      startDashboardPhoneReplacement(sessionChallenge, recoveryCode, visitor(c))
+  );
+  return successResponse(c, phone, 200);
+});
+
+dashboard.post("/mfa/recover/confirm", customerCodeGuard, async (c) => {
+  const { setupToken, code } = await readBody(c, mfaConfirmSchema);
+  const recoveryCodes = await confirmDashboardPhoneReplacement(
+    setupToken,
+    code
+  );
+  return successResponse(c, { recoveryCodes }, 200);
+});
+
+dashboard.post("/mfa/recover/finish", customerCodeGuard, async (c) => {
+  const { setupToken } = await readBody(c, mfaFinishSchema);
+  return loggedIn(
+    c,
+    await finishDashboardPhoneReplacement(setupToken, visitor(c))
+  );
+});
+
+dashboard.route(
+  "/mfa",
+  twoFactorSettings(dashboardAuth, (c) => dashboardAccount(c.get("tenantId")))
+);
+
+dashboard.route("/owner", ownerRoutes);
+
+// The button behind a link in our emails ("This wasn't me"). The link is the
+// proof: whoever opens it needn't be signed in, or have a dashboard at all.
+dashboard.post("/security-link", async (c) => {
+  const { token } = await readBody(c, securityLinkSchema);
+  return successResponse(c, await openSecurityLink(token, visitor(c)), 200);
 });
 
 // No session required: logging out must always work, including when the
@@ -174,6 +270,7 @@ dashboard.get("/me", dashboardAuth, async (c) => {
       tenantName: c.get("tenantName"),
       settings: c.get("tenantSettings"),
       plan: await getPlanSummary(c.get("tenantId")),
+      isOwner: (await findOwner(c.get("tenantId"))) !== null,
     },
     200
   );
@@ -341,6 +438,12 @@ dashboard.post("/keys/secret/roll", dashboardAuth, async (c) => {
   return successResponse(c, result, 200);
 });
 
+// For a key that leaked: without this it works for the rest of the 24 hours.
+dashboard.post("/keys/secret/revoke-previous", dashboardAuth, async (c) => {
+  await revokePreviousSecretKey(c.get("tenantId"), clientIp(c) ?? undefined);
+  return successResponse(c, { message: "The old secret key is off" }, 200);
+});
+
 dashboard.post("/keys/publishable/roll", dashboardAuth, async (c) => {
   const result = await rollPublishableKey(
     c.get("tenantId"),
@@ -403,6 +506,17 @@ dashboard.delete("/users/:id", dashboardAuth, async (c) => {
   }
 
   const result = await gdprDeleteUser(tenantId, userId);
+  return successResponse(c, result, 200);
+});
+
+dashboard.post("/users/:id/reset-two-factor", dashboardAuth, async (c) => {
+  const proof = await readBody(c, customerProofSchema);
+  const result = await resetUserTwoFactor(
+    c.get("tenantId"),
+    c.req.param("id") ?? "",
+    proof,
+    visitor(c)
+  );
   return successResponse(c, result, 200);
 });
 

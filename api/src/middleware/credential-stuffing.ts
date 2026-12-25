@@ -5,7 +5,7 @@ import {
 } from "../lib/credential-stuffing.js";
 import { RateLimitError } from "../utils/error";
 import { env } from "../config/env.js";
-import { dashboardSource, signInSource } from "../lib/client-ip.js";
+import { codesFrom, dashboardSource, signInSource } from "../lib/client-ip.js";
 import { isRateLimitDisabled } from "../lib/rate-limiter.js";
 
 /** Sign-ins to customers' apps. */
@@ -13,6 +13,14 @@ export const credentialStuffingGuard = blockGuard(signInSource);
 
 /** Customers' own logins to the dashboard. */
 export const dashboardLoginGuard = blockGuard(dashboardSource);
+
+/** Codes entered in customers' apps: sign-up, password reset, two-factor. */
+export const appCodeSource = codesFrom(signInSource);
+export const appCodeGuard = blockGuard(appCodeSource);
+
+/** Codes customers enter for their own account: sign-up, password reset. */
+export const customerCodeSource = codesFrom(dashboardSource);
+export const customerCodeGuard = blockGuard(customerCodeSource);
 
 function blockGuard(sourceOf: (c: Context) => string | null) {
   return (c: Context, next: Next) => refuseIfBlocked(c, next, sourceOf(c));
@@ -35,9 +43,10 @@ async function refuseIfBlocked(c: Context, next: Next, source: string | null) {
   const blocked = await isSourceBlocked(source);
 
   if (blocked) {
-    const retryAfter = await getBlockTimeRemaining(source);
-    c.header("Retry-After", retryAfter.toString());
-    throw new RateLimitError(retryAfter);
+    throw new RateLimitError(
+      await getBlockTimeRemaining(source),
+      "Too many wrong attempts"
+    );
   }
 
   await next();

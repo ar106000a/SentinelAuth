@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { botCheckTokenSchema } from "./bot-check.validator";
+import { emailSchema } from "./fields";
 
 export const MIN_PASSWORD_LENGTH = 12;
 
@@ -16,7 +17,7 @@ export const updateTenantSchema = z.object({ name: tenantNameSchema });
 
 export const registerTenantSchema = z.object({
   name: tenantNameSchema,
-  adminEmail: z.email("Must be a valid Email Address").toLowerCase().trim(),
+  adminEmail: emailSchema,
   password: z
     .string()
     .min(MIN_PASSWORD_LENGTH, "Password must be at least 12 characters long")
@@ -26,7 +27,7 @@ export const registerTenantSchema = z.object({
 export type RegisterTenantInput = z.infer<typeof registerTenantSchema>;
 
 export const verifyEmailSchema = z.object({
-  adminEmail: z.email().toLowerCase().trim(),
+  adminEmail: emailSchema,
   otp: z
     .string()
     .length(6, "otp must be exactly 6 digits")
@@ -40,11 +41,11 @@ export const verifyEmailSchema = z.object({
 export type VerifyEmailInput = z.infer<typeof verifyEmailSchema>;
 
 export const tenantForgotPasswordSchema = z.object({
-  adminEmail: z.email().toLowerCase().trim(),
+  adminEmail: emailSchema,
 });
 
 export const tenantResetPasswordSchema = z.object({
-  adminEmail: z.email().toLowerCase().trim(),
+  adminEmail: emailSchema,
   otp: z
     .string()
     .length(6, "OTP must be exactly 6 digits")

@@ -33,30 +33,31 @@ import { oauthExchangeSchema } from "../validators/oauth.validator";
 import { noteSdkVersion, sdkVersion } from "../services/sdk-version.service";
 import { successResponse } from "../utils/response";
 import { userAuth } from "../middleware/user-auth";
-import { adminDb } from "../db";
-import { tenants, users } from "../db/schema";
-import { and, eq } from "drizzle-orm";
 import {
-  disableMfa,
-  enableMfa,
-  getMfaStatus,
-  setupMfa,
+  confirmPhoneReplacement,
+  finishPhoneReplacement,
+  startPhoneReplacement,
   verifyMfaChallenge,
+  type MfaVerifyOutput,
 } from "../services/mfa.service";
 import {
-  mfaCodeSchema,
-  mfaDisableSchema,
+  mfaConfirmSchema,
+  mfaFinishSchema,
+  mfaRecoverSchema,
   mfaVerifySchema,
 } from "../validators/mfa.validator";
-import { credentialStuffingGuard } from "../middleware/credential-stuffing";
-import { signUpRateLimit } from "../middleware/rate-limit";
+import { noStore, readBody, twoFactorSettings } from "./two-factor";
 import {
-  recordFailedAttempt,
-  recordSuccessfulLogin,
-} from "../lib/credential-stuffing";
+  appCodeGuard,
+  appCodeSource,
+  credentialStuffingGuard,
+} from "../middleware/credential-stuffing";
+import { signUpRateLimit } from "../middleware/rate-limit";
+import { limitWrongPasswords } from "../lib/account-limits";
+import { countAttempt } from "../lib/credential-stuffing";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { env } from "../config/env";
-import { signInSource, visitorIp } from "../lib/client-ip";
+import { signInSource, userAgent, visitorIp } from "../lib/client-ip";
 import { verifyRefreshToken } from "../utils/jwt";
 
 import {
@@ -123,7 +124,7 @@ async function readOptionalRefreshBodyToken(
 
 const logoutMeta = (c: Context) => ({
   ipAddress: visitorIp(c),
-  userAgent: c.req.header("user-agent") ?? null,
+  userAgent: userAgent(c),
 });
 
 /**
@@ -196,7 +197,7 @@ auth.post("/register", signUpRateLimit, noteSdk, async (c) => {
   return successResponse(c, result, 201);
 });
 
-auth.post("/verify-email", async (c) => {
+auth.post("/verify-email", appCodeGuard, async (c) => {
   const tenantId = c.get("tenantId");
 
   const body = await c.req.json().catch(() => {
@@ -210,12 +211,10 @@ auth.post("/verify-email", async (c) => {
     );
   }
 
-  const result = await verifyUserEmail({
-    tenantId,
-    email: parsed.data.email,
-    otp: parsed.data.otp,
-    password: parsed.data.password,
-  });
+  const { email, otp, password } = parsed.data;
+  const result = await countAttempt(appCodeSource(c), email, () =>
+    verifyUserEmail({ tenantId, email, otp, password })
+  );
   return successResponse(c, result, 200);
 });
 
@@ -223,8 +222,6 @@ auth.post("/verify-email", async (c) => {
 auth.post("/login", credentialStuffingGuard, noteSdk, async (c) => {
   const tenantId = c.get("tenantId");
   const ip = visitorIp(c);
-  const source = signInSource(c);
-  const userAgent = c.req.header("user-agent") ?? "unknown";
   const body = await c.req.json().catch(() => {
     throw new ValidationError("Request body must be a valid json.");
   });
@@ -235,33 +232,28 @@ auth.post("/login", credentialStuffingGuard, noteSdk, async (c) => {
       parsed.error.issues.map((i) => i.message).join(", ")
     );
   }
-  try {
-    const { refreshToken, cookieMaxAgeSeconds, ...result } = await loginUser({
-      tenantId,
-      email: parsed.data.email,
-      password: parsed.data.password,
-      ipAddress: ip,
-      userAgent,
-      fingerprint: parsed.data.fingerprint ?? null,
-      traceId: c.get("requestId"),
-    });
-    if (source !== null) {
-      await recordSuccessfulLogin(source, parsed.data.email);
-    }
-    return loginResponse(c, { refreshToken, cookieMaxAgeSeconds, ...result });
-  } catch (error) {
-    //log failed attempt before re-throwing
-    if (
-      error instanceof AuthenticationError ||
-      error instanceof ForbiddenError
-    ) {
-      // The audit row (with user, IP and reason) is written by loginUser.
-      if (source !== null) {
-        await recordFailedAttempt(source, parsed.data.email);
-      }
-    }
-    throw error;
-  }
+  const { email, password, fingerprint } = parsed.data;
+  const source = signInSource(c);
+  const output = await countAttempt(
+    source,
+    email,
+    () =>
+      limitWrongPasswords({ to: tenantId, email }, source, () =>
+        loginUser({
+          tenantId,
+          email,
+          password,
+          ipAddress: ip,
+          userAgent: userAgent(c) ?? "unknown",
+          fingerprint: fingerprint ?? null,
+          traceId: c.get("requestId"),
+        })
+      ),
+    // Also "confirm your email first": it shows that there is an account.
+    (error) =>
+      error instanceof AuthenticationError || error instanceof ForbiddenError
+  );
+  return loginResponse(c, output);
 });
 
 // Which extra sign-in methods this app offers (drives the login component).
@@ -286,7 +278,7 @@ auth.post("/oauth/exchange", async (c) => {
     code: parsed.data.code,
     codeVerifier: parsed.data.codeVerifier,
     ipAddress: visitorIp(c),
-    userAgent: c.req.header("user-agent") ?? "unknown",
+    userAgent: userAgent(c) ?? "unknown",
     fingerprint: parsed.data.fingerprint ?? null,
     traceId: c.get("requestId"),
   });
@@ -518,7 +510,7 @@ auth.post("/forgot-password", async (c) => {
   );
 });
 
-auth.post("/reset-password", async (c) => {
+auth.post("/reset-password", appCodeGuard, async (c) => {
   const tenantId = c.get("tenantId");
   const ip = visitorIp(c);
 
@@ -533,13 +525,9 @@ auth.post("/reset-password", async (c) => {
     );
   }
 
-  await userResetPassword({
-    tenantId,
-    email: parsed.data.email,
-    otp: parsed.data.otp,
-    newPassword: parsed.data.newPassword,
-    ipAddress: ip ?? undefined,
-  });
+  await countAttempt(appCodeSource(c), parsed.data.email, () =>
+    userResetPassword({ tenantId, ...parsed.data, ipAddress: ip ?? undefined })
+  );
 
   return successResponse(
     c,
@@ -551,109 +539,17 @@ auth.post("/reset-password", async (c) => {
   );
 });
 
-// The access token doesn't carry the MFA flag, so apps ask for it here.
-auth.get("/mfa/status", userAuth, async (c) => {
-  const result = await getMfaStatus(c.get("tenantId"), c.get("userId"));
-  return successResponse(c, result, 200);
+// Two-factor. Everything that isn't here is for someone signed in.
+auth.use("/mfa/*", noStore);
+
+const signInMeta = (c: Context) => ({
+  ipAddress: visitorIp(c),
+  userAgent: userAgent(c),
 });
 
-auth.post("/mfa/setup", userAuth, async (c) => {
-  const tenantId = c.get("tenantId");
-  const userId = c.get("userId");
-
-  // Fetch tenant name and user email for QR code labeling
-  const [tenant] = await adminDb
-    .select({ name: tenants.name })
-    .from(tenants)
-    .where(eq(tenants.id, tenantId))
-    .limit(1);
-
-  const [user] = await adminDb
-    .select({ email: users.email })
-    .from(users)
-    .where(and(eq(users.id, userId), eq(users.tenantId, tenantId)))
-    .limit(1);
-
-  const result = await setupMfa(
-    userId,
-    tenantId,
-    tenant?.name ?? "SentinelAuth",
-    user?.email ?? ""
-  );
-
-  return successResponse(c, result, 200);
-});
-
-auth.post("/mfa/enable", userAuth, async (c) => {
-  const tenantId = c.get("tenantId");
-  const userId = c.get("userId");
-
-  const body = await c.req.json().catch(() => {
-    throw new ValidationError("Request body must be valid JSON");
-  });
-
-  const parsed = mfaCodeSchema.safeParse(body);
-  if (!parsed.success) {
-    throw new ValidationError(
-      parsed.error.issues.map((i) => i.message).join(", ")
-    );
-  }
-
-  await enableMfa(tenantId, userId, parsed.data.code);
-
-  return successResponse(c, { message: "MFA enabled successfully" }, 200);
-});
-
-auth.post("/mfa/disable", userAuth, async (c) => {
-  const tenantId = c.get("tenantId");
-  const userId = c.get("userId")!;
-
-  const body = await c.req.json().catch(() => {
-    throw new ValidationError("Request body must be valid JSON");
-  });
-
-  const parsed = mfaDisableSchema.safeParse(body);
-  if (!parsed.success) {
-    throw new ValidationError(
-      parsed.error.issues.map((i) => i.message).join(", ")
-    );
-  }
-
-  await disableMfa({
-    tenantId,
-    userId,
-    password: parsed.data.password,
-    code: parsed.data.code,
-  });
-
-  return successResponse(c, { message: "MFA disabled successfully" }, 200);
-});
-
-// Note: NOT behind userAuth — user isn't authenticated yet at this point
-auth.post("/mfa/verify", async (c) => {
-  const tenantId = c.get("tenantId");
-  const ip = visitorIp(c);
-  const body = await c.req.json().catch(() => {
-    throw new ValidationError("Request body must be valid JSON");
-  });
-
-  const parsed = mfaVerifySchema.safeParse(body);
-  if (!parsed.success) {
-    throw new ValidationError(
-      parsed.error.issues.map((i) => i.message).join(", ")
-    );
-  }
-
-  const { refreshToken, cookieMaxAgeSeconds, ...result } =
-    await verifyMfaChallenge({
-      tenantId,
-      sessionChallenge: parsed.data.sessionChallenge,
-      code: parsed.data.code,
-      ipAddress: ip ?? undefined,
-      userAgent: c.req.header("user-agent") ?? null,
-      fingerprint: parsed.data.fingerprint ?? null,
-    });
-
+/** Tokens for a finished second step, the refresh token as the app wants it. */
+function signedInResponse(c: Context, output: MfaVerifyOutput) {
+  const { refreshToken, cookieMaxAgeSeconds, ...result } = output;
   const tCtx = c.get("transportContext");
   const originHeader = c.req.header("Origin");
   const carrier = tCtx.cookieAllowed ? "cookie" : "body";
@@ -669,5 +565,66 @@ auth.post("/mfa/verify", async (c) => {
   }
 
   return successResponse(c, { ...result, refreshToken, transport }, 200);
+}
+
+auth.post("/mfa/verify", appCodeGuard, async (c) => {
+  const input = await readBody(c, mfaVerifySchema);
+  const output = await countAttempt(
+    appCodeSource(c),
+    input.sessionChallenge,
+    () =>
+      verifyMfaChallenge({
+        ...input,
+        ...signInMeta(c),
+        tenantId: c.get("tenantId"),
+      })
+  );
+  return signedInResponse(c, output);
 });
+
+// A lost phone: a recovery code, the new phone's first code, and then the
+// confirmation that the new recovery codes are saved.
+auth.post("/mfa/recover", appCodeGuard, async (c) => {
+  const input = await readBody(c, mfaRecoverSchema);
+  const phone = await countAttempt(
+    appCodeSource(c),
+    input.sessionChallenge,
+    () =>
+      startPhoneReplacement({
+        ...input,
+        ...signInMeta(c),
+        tenantId: c.get("tenantId"),
+      })
+  );
+  return successResponse(c, phone, 200);
+});
+
+auth.post("/mfa/recover/confirm", appCodeGuard, async (c) => {
+  const { setupToken, code } = await readBody(c, mfaConfirmSchema);
+  const recoveryCodes = await confirmPhoneReplacement(
+    c.get("tenantId"),
+    setupToken,
+    code
+  );
+  return successResponse(c, { recoveryCodes }, 200);
+});
+
+auth.post("/mfa/recover/finish", appCodeGuard, async (c) => {
+  const input = await readBody(c, mfaFinishSchema);
+  const output = await finishPhoneReplacement({
+    ...input,
+    ...signInMeta(c),
+    tenantId: c.get("tenantId"),
+  });
+  return signedInResponse(c, output);
+});
+
+auth.route(
+  "/mfa",
+  twoFactorSettings(userAuth, (c) => ({
+    tenantId: c.get("tenantId"),
+    userId: c.get("userId"),
+  }))
+);
+
 export default auth;

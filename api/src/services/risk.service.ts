@@ -56,6 +56,10 @@ export async function getRiskScore(
     );
 
     const score = res.data.risk_score;
+    // NaN is never over a threshold, so it would pass for "no risk".
+    if (!Number.isFinite(score)) {
+      throw new Error("its answer holds no usable score");
+    }
     traceFlowEvent({
       traceId,
       workspace: "api",

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Card } from "@/components/ui/Card";
 import { buttonVariants } from "@/components/ui/Button";
+import { getPricingStatus } from "@/lib/beta";
 import { LEGAL } from "@/lib/legal";
 import { SITE } from "@/lib/site";
 
@@ -9,7 +10,11 @@ export const metadata: Metadata = {
   title: "About · SentinelAuth",
   description:
     "Why SentinelAuth exists, how it is built, and who is behind it.",
+  alternates: { canonical: "/about" },
 };
+
+// The copy follows the API's BETA_ENDS_AT switch.
+export const dynamic = "force-dynamic";
 
 const principles = [
   {
@@ -39,7 +44,9 @@ const profiles = [
 const linkClass =
   "font-medium text-[var(--color-text-primary)] underline underline-offset-4";
 
-export default function AboutPage() {
+export default async function AboutPage() {
+  const { phase } = await getPricingStatus();
+
   return (
     <div className="mx-auto max-w-3xl px-6 py-16">
       <h1 className="text-display-xl text-balance">
@@ -93,16 +100,17 @@ export default function AboutPage() {
         </h2>
         <div className="text-body mt-4 max-w-2xl space-y-4 text-[var(--color-text-secondary)]">
           <p>
-            SentinelAuth is built and run by {LEGAL.OPERATOR_NAME}, an
-            independent developer in {LEGAL.JURISDICTION}. It began as a
-            final-year university project and is now in free public beta.
+            SentinelAuth is a self-funded startup based in {LEGAL.JURISDICTION},
+            founded in 2026 by {LEGAL.OPERATOR_NAME}, who built it and runs it.
+            {phase !== "live" &&
+              " It is in free public beta, and paid plans start when the beta ends."}
           </p>
           <p>
-            It is a one-person project, so when you{" "}
+            When you{" "}
             <Link href="/contact" className={linkClass}>
               write in
             </Link>
-            , the person who wrote the code is the one who answers.
+            , the founder answers.
           </p>
           {profiles.length > 0 && (
             <ul className="flex flex-wrap gap-x-5 gap-y-2">

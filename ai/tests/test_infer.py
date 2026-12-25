@@ -331,3 +331,10 @@ def test_failed_attempts_raise_score(client):
     many = score(client, is_new_device=1, recent_failed_attempts=6)
     assert many > few
 
+
+
+def test_websites_get_no_answer_they_can_read(client):
+    """Only the API talks to this service, never a browser."""
+    response = client.get("/health", headers={"Origin": "https://evil.example"})
+    assert response.status_code == 200
+    assert "access-control-allow-origin" not in response.headers

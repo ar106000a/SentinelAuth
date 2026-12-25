@@ -14,7 +14,13 @@ const iconButton =
  * <dialog> keeps focus inside, closes on Escape and returns focus to the
  * button.
  */
-export function MobileNav({ plan }: { plan: PlanSummary }) {
+export function MobileNav({
+  plan,
+  isOwner,
+}: {
+  plan: PlanSummary;
+  isOwner: boolean;
+}) {
   const ref = useRef<HTMLDialogElement>(null);
   const close = () => ref.current?.close();
 
@@ -56,7 +62,7 @@ export function MobileNav({ plan }: { plan: PlanSummary }) {
               <X className="h-5 w-5" aria-hidden="true" />
             </button>
           </div>
-          <MainNav onNavigate={close} />
+          <MainNav isOwner={isOwner} onNavigate={close} />
           <PlanCard plan={plan} onNavigate={close} />
         </div>
       </dialog>

@@ -13,6 +13,11 @@ import {
   tenantResetPassword,
 } from "../services/tenant-auth.service";
 import { clientIp } from "../lib/client-ip";
+import { countAttempt } from "../lib/credential-stuffing";
+import {
+  customerCodeGuard,
+  customerCodeSource,
+} from "../middleware/credential-stuffing";
 import { customerSignUpRateLimit } from "../middleware/rate-limit";
 import { getTenantJwks } from "../services/key-rotation.service";
 import { getOwnSiteKey } from "../services/bot-check.service";
@@ -47,7 +52,7 @@ tenants.post("/register", customerSignUpRateLimit, async (c) => {
   return successResponse(c, result, 201);
 });
 
-tenants.post("/verify-email", async (c) => {
+tenants.post("/verify-email", customerCodeGuard, async (c) => {
   const body = await c.req.json().catch(() => {
     throw new ValidationError("Request body must be a valid json");
   });
@@ -58,7 +63,11 @@ tenants.post("/verify-email", async (c) => {
       parsed.error.issues.map((i) => i.message).join(", ")
     );
   }
-  const result = await verifyTenantEmail(parsed.data);
+  const result = await countAttempt(
+    customerCodeSource(c),
+    parsed.data.adminEmail,
+    () => verifyTenantEmail(parsed.data)
+  );
   return successResponse(c, {
     ...result,
     message:
@@ -88,7 +97,7 @@ tenants.post("/forgot-password", async (c) => {
   );
 });
 
-tenants.post("/reset-password", async (c) => {
+tenants.post("/reset-password", customerCodeGuard, async (c) => {
   const body = await c.req.json().catch(() => {
     throw new ValidationError("Request body must be valid JSON");
   });
@@ -103,7 +112,9 @@ tenants.post("/reset-password", async (c) => {
     );
   }
 
-  await tenantResetPassword(parsed.data, ip ?? undefined);
+  await countAttempt(customerCodeSource(c), parsed.data.adminEmail, () =>
+    tenantResetPassword(parsed.data, ip ?? undefined)
+  );
 
   return successResponse(
     c,
