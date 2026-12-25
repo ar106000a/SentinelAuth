@@ -562,3 +562,38 @@ describe("the customer's AI assistant", () => {
     expect(commands).toHaveLength(1);
   });
 });
+
+describe("the command the website and the dashboard show", () => {
+  // They also know the API by addresses that only work for themselves.
+  const shown = async (...args: [string, string?]) => {
+    vi.resetModules();
+    vi.stubEnv("API_INTERNAL_URL", "http://api:3000");
+    vi.stubEnv(
+      "NEXT_PUBLIC_API_URL",
+      "https://dashboard.sentinelauth.org/_api"
+    );
+    const { setupCommand } =
+      await import("../../../dashboard/lib/setup-command");
+    vi.unstubAllEnvs();
+    return setupCommand(...args);
+  };
+
+  it("needs no address for our own server", async () => {
+    const plain = `npm create sentinelauth@latest ${KEY}`;
+    expect(await shown(KEY)).toBe(plain);
+    expect(
+      await shown(
+        KEY,
+        "https://api.sentinelauth.org/tenants/t1/.well-known/jwks.json"
+      )
+    ).toBe(plain);
+  });
+
+  it("names the public address of someone else's", async () => {
+    expect(
+      await shown(KEY, "https://auth.acme.com/tenants/t1/.well-known/jwks.json")
+    ).toBe(
+      `npm create sentinelauth@latest ${KEY} -- --api https://auth.acme.com`
+    );
+  });
+});

@@ -11,6 +11,7 @@ import {
   fetchTenantKeys,
   fetchTenantSettings,
   updateTenantSettings,
+  type TenantKeys,
 } from "@/lib/api";
 import { setupCommand } from "@/lib/setup-command";
 
@@ -19,27 +20,27 @@ const LOCAL = "http://localhost:3000";
 
 /**
  * The one command that adds sign-in to an app, with this tenant's key in it.
- * Shows nothing until the key is there: the rest of the page doesn't need it.
+ * Shows nothing until the keys are there: the rest of the page doesn't need it.
  */
-export function SetupCommand({ publishableKey }: { publishableKey?: string }) {
-  const [loadedKey, setLoadedKey] = useState<string | null>(null);
+export function SetupCommand({ keys: given }: { keys?: TenantKeys }) {
+  const [loaded, setLoaded] = useState<TenantKeys | null>(null);
   const [allowed, setAllowed] = useState<boolean | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!publishableKey) {
+    if (!given) {
       fetchTenantKeys()
-        .then((keys) => setLoadedKey(keys.publishableKey))
+        .then(setLoaded)
         .catch(() => {});
     }
     fetchTenantSettings()
       .then((s) => setAllowed(s.allowedOrigins.includes(LOCAL)))
       .catch(() => {});
-  }, [publishableKey]);
+  }, [given]);
 
-  const key = publishableKey ?? loadedKey;
-  if (!key) return null;
+  const keys = given ?? loaded;
+  if (!keys) return null;
 
   const allow = async () => {
     setSaving(true);
@@ -64,7 +65,7 @@ export function SetupCommand({ publishableKey }: { publishableKey?: string }) {
     }
   };
 
-  const command = setupCommand(key);
+  const command = setupCommand(keys.publishableKey, keys.jwksUrl);
   return (
     <Card className="p-6">
       <div className="flex items-start gap-3">

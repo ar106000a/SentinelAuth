@@ -269,6 +269,8 @@ deployment) are listed by release date.
 
 ### Fixed
 
+- The setup command in the quickstart and the dashboard uses the API's public
+  address. It named one that only worked inside the server.
 - **One slow outside service no longer holds up everyone's sign-ins.** The risk
   engine, the email provider and the breached-password check are called without
   keeping a database connection busy.
