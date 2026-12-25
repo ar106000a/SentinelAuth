@@ -25,6 +25,7 @@ import {
 } from "@/lib/api";
 import { SetupCommand } from "@/components/app/SetupCommand";
 import { Snippet } from "@/components/marketing/Snippet";
+import { publicApiUrl } from "@/lib/setup-command";
 import { useToast } from "@/lib/toast";
 
 type Action = "secret" | "old-secret" | "publishable" | "signing";
@@ -66,7 +67,7 @@ const CONFIRM: Record<
 /** The quickstart's .env.local with this app's values. */
 function envFile({ jwksUrl, publishableKey }: TenantKeys) {
   return [
-    `NEXT_PUBLIC_SENTINEL_API_URL=${jwksUrl.split("/tenants/")[0]}`,
+    `NEXT_PUBLIC_SENTINEL_API_URL=${publicApiUrl(jwksUrl)}`,
     `NEXT_PUBLIC_SENTINEL_PUBLISHABLE_KEY=${publishableKey}`,
     `SENTINEL_JWKS_URL=${jwksUrl}`,
   ].join("\n");
@@ -227,7 +228,7 @@ export function ApiKeysManager() {
       <div className="space-y-4">
         <LegacyBanner keys={keys} loadedAt={loadedAt} />
 
-        <SetupCommand publishableKey={keys.publishableKey} />
+        <SetupCommand keys={keys} />
 
         <Card className="p-6">
           <KeyHeading
