@@ -6,6 +6,7 @@ the dashboard's risk colours, low to high.
 | File                                                   | Use                                                                                       |
 | ------------------------------------------------------ | ----------------------------------------------------------------------------------------- |
 | `sentinelauth-icon.svg`, `png/sentinelauth-icon-*.png` | App icon on its dark tile: avatars, Google consent screen (120 px), UptimeRobot, favicons |
+| `png/sentinelauth-company-300.png`                     | The icon with square corners and no transparency, for company pages (LinkedIn)            |
 | `sentinelauth-mark.svg`                                | Mark alone, for dark backgrounds                                                          |
 | `sentinelauth-mark-light.svg`                          | Mark alone, for light backgrounds                                                         |
 | `sentinelauth-logo-dark.svg` / `-light.svg`            | Mark + wordmark, for dark / light backgrounds                                             |
