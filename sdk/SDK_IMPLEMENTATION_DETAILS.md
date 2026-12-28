@@ -242,7 +242,7 @@ All component events set `bubbles: true` and `composed: true`, allowing events t
 - **Workflow**:
   1. Displays `<sentinel-auth-login>`.
   2. If `LoginResponse` returns `mfaRequired: false`, dispatches `sentinel-auth-complete`.
-  3. If `mfaRequired: true`, captures `sessionChallenge`, switches view to MFA step (`<sentinel-auth-otp>`), and completes authentication via `sdk.verifyMfa(sessionChallenge, code)`.
+  3. If `mfaRequired: true`, captures `sessionChallenge`, switches view to MFA step (`<sentinel-auth-otp>`), and completes authentication via `sdk.verifyMfa(sessionChallenge, code)`. For an emailed code there is a "Send a new code" button (`sdk.resendMfaCode(sessionChallenge)`, `part="resend"`); if the sign-in has expired, it goes back to the sign-in form.
   4. If the email was never confirmed, shows `<sentinel-auth-verify-email>`, then signs in with the same email and password.
 - **Events Emitted**:
   - `sentinel-auth-complete` (`detail: LoginResponse | MfaVerifyResponse`)

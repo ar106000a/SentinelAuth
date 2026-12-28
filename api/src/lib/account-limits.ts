@@ -8,7 +8,7 @@
  * Someone can also use the limits up to keep the owner out. A new password
  * ends that at once: see resetAccountLimits() and resetLoginLimits().
  */
-import { AuthenticationError, RateLimitError } from "../utils/error";
+import { AppError, AuthenticationError, RateLimitError } from "../utils/error";
 import { giveBack, limit, type Layer } from "./rate-limiter";
 import { redis } from "./redis";
 
@@ -142,14 +142,49 @@ async function limitWrong<T>(
   return result;
 }
 
+const tooManyCodes = (seconds: number) =>
+  new RateLimitError(seconds, "We already emailed you several codes");
+
 /** Takes one of the sign-in codes that may be emailed to an account. */
 export async function takeSignInCode(account: Account): Promise<void> {
   const { allowed, resetInSeconds } = await limit(signInCodes(account));
-  if (allowed) return;
-  throw new RateLimitError(
-    resetInSeconds,
-    "We already emailed you several codes"
-  );
+  if (!allowed) throw tooManyCodes(resetInSeconds);
+}
+
+// Every code of a sign-in works until it expires, so that one that arrives late
+// is still good. With two more, three are right at any time: as many as for an
+// authenticator app.
+const moreCodes = (challengeId: string): Layer => ({
+  key: `ratelimit:more-codes:${challengeId}`,
+  cap: 2,
+  refill: 2 / DAY,
+});
+
+/**
+ * Takes one of the two more codes that may be emailed for a sign-in, and runs
+ * `send`. It isn't used up if sending fails.
+ */
+export async function withAnotherCode(
+  account: Account,
+  challengeId: string,
+  send: () => Promise<void>
+): Promise<void> {
+  const taken = [moreCodes(challengeId), ...signInCodes(account)];
+  const { allowed, failedIndex, resetInSeconds } = await limit(taken);
+  if (!allowed) {
+    if (failedIndex !== 0) throw tooManyCodes(resetInSeconds);
+    throw new AppError(
+      "We already sent you three codes for this sign-in. Enter the last one, or sign in again.",
+      429,
+      "RATE_LIMITED"
+    );
+  }
+  try {
+    await send();
+  } catch (error) {
+    await giveBack(taken);
+    throw error;
+  }
 }
 
 /** For an account that got a new password: old guesses don't count any more. */

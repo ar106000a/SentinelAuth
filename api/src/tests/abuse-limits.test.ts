@@ -278,6 +278,22 @@ describe("trying codes on many accounts", () => {
     expect(res.status).toBe(429);
   });
 
+  it("isn't forgiven for asking for another code", async () => {
+    const challenge = await startedSignIn(4);
+    for (let i = 0; i < 4; i++) {
+      await enterCode["an app's two-factor code"](ATTACKER, challenge);
+    }
+    const sent = await post("/api/auth/mfa/resend", fromBrowser(ATTACKER), {
+      sessionChallenge: challenge,
+    });
+    expect(sent.status).toBe(200);
+    for (let i = 4; i < WRONG_CODES_BEFORE_BLOCK; i++) {
+      await enterCode["an app's sign-up code"](ATTACKER, nobody(i));
+    }
+    const res = await enterCode["an app's sign-up code"](ATTACKER, nobody(99));
+    expect(res.status).toBe(429);
+  });
+
   it("is counted apart from passwords, which people reset when they forget", async () => {
     await guessDashboardPassword(WRONG_PASSWORDS_BEFORE_BLOCK);
     const res = await enterCode["a customer's reset code"](ATTACKER, OWNER);

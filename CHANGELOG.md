@@ -8,6 +8,10 @@ deployment) are listed by release date.
 
 ### Added
 
+- **"Send a new code"** when a sign-in asks for an emailed code, up to two times.
+  An earlier code that arrives late still works. New: `POST /api/auth/mfa/resend`,
+  `resendMfaCode()` in the SDK and in `useSentinelAuth()`. Needs the next SDK
+  version; self-hosters update the API first.
 - **Owner page** in the dashboard, for the login named in `OWNER_EMAIL` and only
   with two-factor on: all customers with their state, plan and number of users, and
   website visits. Suspend an account, close it (deleted after 14 days, can be undone
@@ -269,6 +273,12 @@ deployment) are listed by release date.
 
 ### Fixed
 
+- An emailed sign-in code works for 10 minutes, as the email says. The sign-in it
+  was for ended after 5.
+- The code step says that the sign-in looked unusual and that the account isn't
+  locked.
+- The README and the website no longer say that row-level security covers every
+  query. It covers the main sign-in queries.
 - The setup command in the quickstart and the dashboard uses the API's public
   address. It named one that only worked inside the server.
 - **One slow outside service no longer holds up everyone's sign-ins.** The risk

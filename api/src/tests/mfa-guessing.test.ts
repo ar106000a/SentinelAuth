@@ -8,10 +8,10 @@ import { and, eq } from "drizzle-orm";
 import { generateSecret } from "otplib";
 import app from "../index.js";
 import { adminDb } from "../db/index.js";
-import { riskLogs, tenants, users } from "../db/schema/index.js";
+import { otpTokens, riskLogs, tenants, users } from "../db/schema/index.js";
 import { sendOtpEmail } from "../services/email.service.js";
 import { backgroundWorkDone } from "../lib/background.js";
-import { encryptMfaSecret } from "../utils/crypto.js";
+import { encryptMfaSecret, sha256 } from "../utils/crypto.js";
 import { cleanupTenants, seedTenant } from "./utils/seed.js";
 import { generate } from "./utils/totp.js";
 
@@ -79,6 +79,27 @@ async function startSignIn(account: Account): Promise<string> {
 
 const enterCode = (sessionChallenge: string, code: string) =>
   post("mfa/verify", { sessionChallenge, code });
+
+const askForAnother = (sessionChallenge: string) =>
+  post("mfa/resend", { sessionChallenge });
+
+const openSignIn = (sessionChallenge: string) =>
+  eq(otpTokens.tokenHash, sha256(sessionChallenge));
+
+/** Minutes until a sign-in can't be finished any more. */
+async function minutesLeft(sessionChallenge: string): Promise<number> {
+  const [{ expiresAt }] = await adminDb
+    .select({ expiresAt: otpTokens.expiresAt })
+    .from(otpTokens)
+    .where(openSignIn(sessionChallenge));
+  return (expiresAt.getTime() - Date.now()) / 60_000;
+}
+
+const expireIn = (sessionChallenge: string, seconds: number) =>
+  adminDb
+    .update(otpTokens)
+    .set({ expiresAt: new Date(Date.now() + seconds * 1000) })
+    .where(openSignIn(sessionChallenge));
 
 /** Signs in completely and returns the access token. */
 async function signIn(account: Account, code: string): Promise<string> {
@@ -279,6 +300,99 @@ describe("an emailed code", () => {
   });
 });
 
+describe("asking for another emailed code", () => {
+  it.each(["first", "second"])(
+    "sends one for the same sign-in, and the %s one works",
+    async (which) => {
+      const account = await createAccount("emailed");
+      const challenge = await startSignIn(account);
+
+      expect((await askForAnother(challenge)).status).toBe(200);
+      const codes = codesEmailedTo(account);
+      expect(codes).toHaveLength(2);
+      const code = codes[which === "first" ? 0 : 1];
+      expect((await enterCode(challenge, code)).status).toBe(200);
+    }
+  );
+
+  it("keeps the sign-in open for as long as the email says the code works", async () => {
+    const challenge = await startSignIn(await createAccount("emailed"));
+    expect(await minutesLeft(challenge)).toBeGreaterThan(9);
+
+    await expireIn(challenge, 30);
+    expect((await askForAnother(challenge)).status).toBe(200);
+    expect(await minutesLeft(challenge)).toBeGreaterThan(9);
+  });
+
+  it("works twice for one sign-in, also when asked all at once", async () => {
+    const account = await createAccount("emailed");
+    const challenge = await startSignIn(account);
+
+    const answers = await Promise.all(
+      Array.from({ length: 4 }, () => askForAnother(challenge))
+    );
+    expect(answers.map(({ status }) => status).sort()).toEqual([
+      200, 200, 429, 429,
+    ]);
+    expect(codesEmailedTo(account)).toHaveLength(3);
+    expect((await askForAnother(await startSignIn(account))).status).toBe(200);
+  });
+
+  it("counts towards the 5 codes an account is sent at once", async () => {
+    const account = await createAccount("emailed");
+    let challenge = "";
+    for (let i = 0; i < 4; i++) challenge = await startSignIn(account);
+
+    expect((await askForAnother(challenge)).status).toBe(200);
+    expect((await askForAnother(challenge)).status).toBe(429);
+    expect(codesEmailedTo(account)).toHaveLength(5);
+  });
+
+  it("gives no new tries", async () => {
+    const account = await createAccount("emailed");
+    const challenge = await startSignIn(account);
+    const wrong = await wrongCodes(account, 5);
+    for (const code of wrong.slice(0, 4)) await enterCode(challenge, code);
+    expect((await askForAnother(challenge)).status).toBe(200);
+    // The new code could be the wrong one we picked: one in a million.
+    await enterCode(challenge, wrong[4]);
+
+    const code = codesEmailedTo(account)[1];
+    expect((await enterCode(challenge, code)).status).toBe(401);
+    expect((await askForAnother(challenge)).status).toBe(401);
+  });
+
+  it("isn't possible with an authenticator app", async () => {
+    const account = await createAccount("authenticator");
+    const res = await askForAnother(await startSignIn(account));
+    expect(res.status).toBe(400);
+    expect(codesEmailedTo(account)).toHaveLength(0);
+  });
+
+  it("isn't possible for a sign-in that is finished, expired or unknown", async () => {
+    const account = await createAccount("emailed");
+    const finished = await startSignIn(account);
+    await enterCode(finished, codesEmailedTo(account)[0]);
+    const expired = await startSignIn(account);
+    await expireIn(expired, -1);
+
+    for (const challenge of [finished, expired, "0".repeat(64)]) {
+      expect((await askForAnother(challenge)).status).toBe(401);
+    }
+    expect(codesEmailedTo(account)).toHaveLength(2);
+  });
+
+  it("doesn't use one up when the email can't be sent", async () => {
+    const account = await createAccount("emailed");
+    const challenge = await startSignIn(account);
+    vi.mocked(sendOtpEmail).mockRejectedValueOnce(new Error("no connection"));
+    expect((await askForAnother(challenge)).status).toBe(500);
+
+    expect((await askForAnother(challenge)).status).toBe(200);
+    expect((await askForAnother(challenge)).status).toBe(200);
+  });
+});
+
 describe("a sign-in started before a password reset", () => {
   it.each(["authenticator", "emailed"] as const)(
     "can't be finished after it (%s code)",
@@ -292,6 +406,7 @@ describe("a sign-in started before a password reset", () => {
       await resetPassword(account);
 
       expect((await enterCode(challenge, code)).status).toBe(401);
+      expect((await askForAnother(challenge)).status).toBe(401);
     }
   );
 });

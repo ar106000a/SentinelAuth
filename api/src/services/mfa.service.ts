@@ -11,10 +11,11 @@ import {
   type User,
 } from "../db/schema";
 import { and, eq, gte, isNull, sql } from "drizzle-orm";
-import { consumeToken } from "../lib/otp-attempts";
+import { withAnotherCode } from "../lib/account-limits";
+import { consumeToken, SIGN_IN_CODE_MS } from "../lib/otp-attempts";
 import { RECOVERY_CODE_COUNT } from "../lib/recovery-codes";
-import { AuthenticationError } from "../utils/error";
-import { hashOtp, sha256 } from "../utils/crypto";
+import { AuthenticationError, ValidationError } from "../utils/error";
+import { generateOtp, hashOtp, sha256 } from "../utils/crypto";
 import { randomUUID } from "crypto";
 import { hashToken, signJwt } from "../utils/jwt";
 import { env } from "../config/env";
@@ -22,7 +23,8 @@ import { lookupIp } from "../lib/geoip";
 import { accountFrozen, logEvent, type Visitor } from "./account";
 import { checkAndRecordDeviceFingerprint } from "./device-fingerprint.service";
 import { issueInitialRefreshToken } from "./refresh-issuance.service";
-import { recordActiveUser } from "./metering.service";
+import { sendOtpEmail } from "./email.service";
+import { recordActiveUser, sendCounted } from "./metering.service";
 import {
   checkSecondStep,
   confirmRecovery,
@@ -81,12 +83,13 @@ export interface MfaVerifyOutput {
 async function findSignIn(
   tenantId: string,
   sessionChallenge: string
-): Promise<OpenSignIn & { userId: string }> {
+): Promise<OpenSignIn & { userId: string; email: string }> {
   const [found] = await withTenant(tenantId, (client: PoolClient) =>
     drizzle(client, { schema })
       .select({
         challengeId: otpTokens.id,
         userId: users.id,
+        email: users.email,
         mfaEnabled: users.mfaEnabled,
         mfaSecret: users.mfaSecret,
       })
@@ -105,6 +108,53 @@ async function findSignIn(
   );
   if (!found) throw invalidChallenge();
   return { ...found, account: { tenantId, userId: found.userId } };
+}
+
+/**
+ * Emails another code for a sign-in that waits for one, and keeps the sign-in
+ * open for as long as that code works. The tries stay the same: five in all.
+ */
+export async function resendSignInCode(
+  tenantId: string,
+  sessionChallenge: string
+): Promise<void> {
+  const signIn = await findSignIn(tenantId, sessionChallenge);
+  const { account, challengeId, userId, email } = signIn;
+  if (signIn.mfaEnabled && signIn.mfaSecret) {
+    throw new ValidationError("Enter the code from your authenticator app.");
+  }
+
+  await withAnotherCode(account, challengeId, async () => {
+    const { rawOtp, otpHash } = generateOtp(challengeId);
+    // Sent before it is stored. Otherwise someone could pile up valid codes
+    // while sending fails, and guess one of them.
+    await sendCounted(tenantId, "existing", () =>
+      sendOtpEmail(email, rawOtp, "mfa_challenge")
+    );
+    const expiresAt = new Date(Date.now() + SIGN_IN_CODE_MS);
+    await withTenant(tenantId, async (client: PoolClient) => {
+      const tenantDb = drizzle(client, { schema });
+      const open = await tenantDb
+        .update(otpTokens)
+        .set({ expiresAt })
+        .where(
+          and(
+            eq(otpTokens.id, challengeId),
+            isNull(otpTokens.usedAt),
+            sql`expires_at > NOW()`
+          )
+        )
+        .returning({ id: otpTokens.id });
+      if (open.length === 0) throw invalidChallenge();
+      await tenantDb.insert(otpTokens).values({
+        tenantId,
+        userId,
+        tokenHash: otpHash,
+        type: "mfa_fallback",
+        expiresAt,
+      });
+    });
+  });
 }
 
 const checkAnswer = (
@@ -294,7 +344,8 @@ async function completeSignIn(
         and(
           eq(riskLogs.userId, user.id),
           eq(riskLogs.eventType, "mfa_triggered"),
-          gte(riskLogs.createdAt, new Date(Date.now() - 30 * 60 * 1000)),
+          // Longer than a sign-in stays open: 30 minutes with two more codes.
+          gte(riskLogs.createdAt, new Date(Date.now() - 60 * 60 * 1000)),
           sql`${riskLogs.features}->>'challenge_id' = ${challengeId}`
         )
       )

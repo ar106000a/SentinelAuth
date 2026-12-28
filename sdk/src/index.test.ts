@@ -404,6 +404,24 @@ describe("SentinelAuth", () => {
       expect(result.accessToken).toBe("jwt");
     });
 
+    it("resendMfaCode asks for another emailed code for the same sign-in", async () => {
+      mockFetchResponse({ success: true, data: { message: "Sent" } });
+      const sdk = new SentinelAuth({
+        apiUrl: "https://api.example.com",
+        publishableKey: "pk_key",
+      });
+
+      const result = await sdk.resendMfaCode("a".repeat(64));
+
+      const [url, options] = (global.fetch as ReturnType<typeof vi.fn>).mock
+        .calls[0];
+      expect(url).toBe("https://api.example.com/api/auth/mfa/resend");
+      expect(JSON.parse(options.body)).toEqual({
+        sessionChallenge: "a".repeat(64),
+      });
+      expect(result).toEqual({ message: "Sent" });
+    });
+
     it("signs in with a recovery code, or with a new phone", async () => {
       const sdk = new SentinelAuth({
         apiUrl: "https://api.example.com",
