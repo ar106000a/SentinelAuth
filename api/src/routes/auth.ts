@@ -36,6 +36,7 @@ import { userAuth } from "../middleware/user-auth";
 import {
   confirmPhoneReplacement,
   finishPhoneReplacement,
+  resendSignInCode,
   startPhoneReplacement,
   verifyMfaChallenge,
   type MfaVerifyOutput,
@@ -44,6 +45,7 @@ import {
   mfaConfirmSchema,
   mfaFinishSchema,
   mfaRecoverSchema,
+  mfaResendSchema,
   mfaVerifySchema,
 } from "../validators/mfa.validator";
 import { noStore, readBody, twoFactorSettings } from "./two-factor";
@@ -580,6 +582,18 @@ auth.post("/mfa/verify", appCodeGuard, async (c) => {
       })
   );
   return signedInResponse(c, output);
+});
+
+// Not through countAttempt(): getting another code proves nothing, so it must
+// not forgive earlier wrong ones.
+auth.post("/mfa/resend", appCodeGuard, async (c) => {
+  const { sessionChallenge } = await readBody(c, mfaResendSchema);
+  await resendSignInCode(c.get("tenantId"), sessionChallenge);
+  return successResponse(
+    c,
+    { message: "We sent another code. It can take a minute to arrive." },
+    200
+  );
 });
 
 // A lost phone: a recovery code, the new phone's first code, and then the

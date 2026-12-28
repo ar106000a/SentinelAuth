@@ -139,6 +139,9 @@ if (result?.mfaRequired) {
 }
 ```
 
+When `result.mfaMethod` is `"email"`, `auth.resendMfaCode(result.sessionChallenge)`
+sends another code, up to two times. Earlier codes keep working until they expire.
+
 `handleOAuthCallback()` throws a `SentinelAuthError` with a readable message
 when the user cancelled or Google sign-in failed (`error.code`:
 `access_denied`, `account_exists`, `email_not_verified`, `google_failed`,

@@ -85,13 +85,13 @@ flowchart LR
   F -- "/internal/*" --> L[X-Edge-Secret] --> R4[edge routes]
 ```
 
-| Route group    | Who calls it               | Examples                                                                                                                                                                                                                                       |
-| -------------- | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/api/auth/*`  | End users, through the SDK | `register`, `verify-email`, `login`, `mfa/verify`, `refresh`, `logout`, `forgot-password`, `reset-password`, `mfa/setup`, `mfa/confirm`, `mfa/enable`, `mfa/recovery-codes`, `mfa/recover`, `mfa/disable`, `transport-confirm`, `cookie-clear` |
-| `/tenants/*`   | New tenant admins          | `register`, `verify-email`, `forgot-password`, `reset-password`                                                                                                                                                                                |
-| `/dashboard/*` | Dashboard                  | `login`, `mfa/*`, `security-link`, `me`, `settings`, `users`, `audit-logs`, `audit-logs/event-types`, `analytics/*` (overview, login volume, MFA rate, risk distribution), `keys/rotate`, `domain`, `domain/verify`                            |
-| `/internal/*`  | Edge proxy                 | `domain-allowed` (on-demand TLS check)                                                                                                                                                                                                         |
-| `/health`      | Monitoring                 | Postgres and Redis status                                                                                                                                                                                                                      |
+| Route group    | Who calls it               | Examples                                                                                                                                                                                                                                                     |
+| -------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `/api/auth/*`  | End users, through the SDK | `register`, `verify-email`, `login`, `mfa/verify`, `mfa/resend`, `refresh`, `logout`, `forgot-password`, `reset-password`, `mfa/setup`, `mfa/confirm`, `mfa/enable`, `mfa/recovery-codes`, `mfa/recover`, `mfa/disable`, `transport-confirm`, `cookie-clear` |
+| `/tenants/*`   | New tenant admins          | `register`, `verify-email`, `forgot-password`, `reset-password`                                                                                                                                                                                              |
+| `/dashboard/*` | Dashboard                  | `login`, `mfa/*`, `security-link`, `me`, `settings`, `users`, `audit-logs`, `audit-logs/event-types`, `analytics/*` (overview, login volume, MFA rate, risk distribution), `keys/rotate`, `domain`, `domain/verify`                                          |
+| `/internal/*`  | Edge proxy                 | `domain-allowed` (on-demand TLS check)                                                                                                                                                                                                                       |
+| `/health`      | Monitoring                 | Postgres and Redis status                                                                                                                                                                                                                                    |
 
 Code layout inside the API: **routes** parse and validate (Zod), **services** hold business logic with no HTTP context, **lib** holds Redis-backed detectors and helpers, **db** holds the schema, migrations and the tenant-scoped connection.
 
@@ -307,7 +307,7 @@ Ledgerline (`reference-app/`) is the full worked example.
 
 **Production (single host):** `deploy/docker-compose.prod.yml` runs Postgres, Redis, AI, API, dashboard, optional reference app, and Caddy for automatic HTTPS on `api.`, `dashboard.` and `demo.` subdomains of one domain, with the public website on the domain itself. The planned target is one AWS EC2 instance (about $40–70 a month).
 
-**CI** (`.github/workflows/ci.yml`) runs on every pull request and on pushes to `main` and `staging`. Four required jobs: lint and formatting, API typecheck and tests, SDK/React/apps typecheck, tests and builds, and AI train-then-test. Roughly 660 tests in total.
+**CI** (`.github/workflows/ci.yml`) runs on every pull request and on pushes to `main` and `staging`. Four required jobs: lint and formatting, API typecheck and tests, SDK/React/apps typecheck, tests and builds, and AI train-then-test. More than 1,200 tests in total.
 
 **Branches:** topic branches are squash-merged into `staging`; `staging` is merged into protected `main`.
 

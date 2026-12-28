@@ -284,6 +284,10 @@ export class SentinelAuthLoginElement extends HTMLElementBase {
     void this.submit();
   };
 
+  showError(message: string) {
+    this.errorEl.textContent = message;
+  }
+
   /** Signs in with the email and password in the form. */
   async submit() {
     this.errorEl.textContent = "";

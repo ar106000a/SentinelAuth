@@ -148,6 +148,11 @@ export function useSentinelAuth() {
     [sdk]
   );
 
+  const resendMfaCode = useCallback(
+    (sessionChallenge: string) => sdk.resendMfaCode(sessionChallenge),
+    [sdk]
+  );
+
   const verifyRecoveryCode = useCallback(
     (
       sessionChallenge: string,
@@ -205,6 +210,7 @@ export function useSentinelAuth() {
     newRecoveryCodes,
     disableMfa,
     verifyMfa,
+    resendMfaCode,
     verifyRecoveryCode,
     startPhoneReplacement,
     confirmPhoneReplacement,

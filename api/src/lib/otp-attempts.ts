@@ -7,6 +7,9 @@ import { hashOtp, timingSafeEqual } from "../utils/crypto";
 
 export const MAX_ATTEMPTS = 5;
 
+/** How long an emailed sign-in code works, as the email says. */
+export const SIGN_IN_CODE_MS = 10 * 60 * 1000;
+
 type AnyDb = Pick<NodePgDatabase<Record<string, unknown>>, "update">;
 
 /**

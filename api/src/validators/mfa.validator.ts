@@ -36,6 +36,7 @@ export const mfaVerifySchema = z
   .refine((v) => (v.code === undefined) !== (v.recoveryCode === undefined), {
     message: "Send either a code or a recovery code",
   });
+export const mfaResendSchema = z.object({ sessionChallenge });
 export const mfaRecoverSchema = z.object({ sessionChallenge, recoveryCode });
 export const securityLinkSchema = z.object({
   token: z.string().max(200),

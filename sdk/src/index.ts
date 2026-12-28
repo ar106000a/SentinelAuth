@@ -572,6 +572,14 @@ export class SentinelAuth extends EventTarget {
     return this.finishSecondStep("verify", { sessionChallenge, code });
   }
 
+  /**
+   * Emails another code for the same sign-in, up to two times. Only when
+   * `mfaMethod` is "email". Earlier codes keep working until they expire.
+   */
+  async resendMfaCode(sessionChallenge: string): Promise<{ message: string }> {
+    return this.secondStep("resend", { sessionChallenge });
+  }
+
   /** In place of the phone, once. `recoveryCodesLeft` says how many remain. */
   async verifyRecoveryCode(
     sessionChallenge: string,

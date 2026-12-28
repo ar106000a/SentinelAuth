@@ -34,6 +34,7 @@ import { lookupIp } from "../lib/geoip";
 import { computeHourFamiliarity } from "../lib/hour-familiarity";
 import { computeGeoVelocity, isImpossibleTravel } from "../lib/geo-velocity";
 import { takeSignInCode } from "../lib/account-limits";
+import { SIGN_IN_CODE_MS } from "../lib/otp-attempts";
 import {
   checkAndRecordDeviceFingerprint,
   isUnseenDevice,
@@ -419,7 +420,9 @@ export async function completeLogin(
         userId: user.id,
         tokenHash: sha256(sessionChallenge),
         type: "mfa_challenge",
-        expiresAt: new Date(Date.now() + 5 * 60 * 1000),
+        expiresAt: new Date(
+          Date.now() + (emailed ? SIGN_IN_CODE_MS : 5 * 60 * 1000)
+        ),
       });
       if (emailed) {
         await tenantDb.insert(schema.otpTokens).values({
@@ -427,7 +430,7 @@ export async function completeLogin(
           userId: user.id,
           tokenHash: otpHash,
           type: "mfa_fallback",
-          expiresAt: new Date(Date.now() + 10 * 60 * 1000),
+          expiresAt: new Date(Date.now() + SIGN_IN_CODE_MS),
         });
       }
       await tenantDb.insert(schema.riskLogs).values({

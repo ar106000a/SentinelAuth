@@ -369,7 +369,7 @@ describe("sentinel-auth-flow", () => {
   });
 });
 
-describe("sentinel-auth-flow without the phone", () => {
+describe("sentinel-auth-flow at the second step", () => {
   async function atSecondStep(
     mfaMethod: "totp" | "email",
     overrides: Partial<SentinelAuth> = {}
@@ -399,6 +399,57 @@ describe("sentinel-auth-flow without the phone", () => {
   it("offers recovery codes only to people with an authenticator app", async () => {
     expect((await atSecondStep("email")).q(".recovery-link").hidden).toBe(true);
     expect((await atSecondStep("totp")).q(".recovery-link").hidden).toBe(false);
+  });
+
+  it("says why there is a code, without sounding like a locked account", async () => {
+    const heading = (await atSecondStep("email")).q(".mfa-heading").textContent;
+    expect(heading).toContain("unusual");
+    expect(heading).toContain("isn't locked");
+  });
+
+  it("sends another code by email, not for an authenticator app", async () => {
+    expect((await atSecondStep("totp")).q(".resend").hidden).toBe(true);
+
+    const { sdk, q, step } = await atSecondStep("email", {
+      resendMfaCode: vi
+        .fn()
+        .mockResolvedValueOnce({ message: "We sent a new code." })
+        .mockRejectedValueOnce(new Error("No more codes")),
+    });
+    expect(q(".resend").hidden).toBe(false);
+    q(".resend").click();
+    expect(q(".resend").disabled).toBe(true);
+    await tick();
+    expect(sdk.resendMfaCode).toHaveBeenCalledWith("challenge");
+    expect(q(".resend").disabled).toBe(false);
+    expect(q(".resend-status").textContent).toBe("We sent a new code.");
+    expect(q(".resend-status").classList.contains("error")).toBe(false);
+
+    q(".resend").click();
+    await tick();
+    expect(q(".resend-status").textContent).toBe("No more codes");
+    expect(q(".resend-status").classList.contains("error")).toBe(true);
+    expect(step()).toContain("mfa-step");
+  });
+
+  it("goes back to the sign-in form when the sign-in has expired", async () => {
+    const { el, q, step } = await atSecondStep("email", {
+      resendMfaCode: vi
+        .fn()
+        .mockRejectedValue(
+          Object.assign(new Error("Invalid challenge"), { statusCode: 401 })
+        ),
+    });
+    q(".resend").click();
+    await tick();
+    expect(step()).toContain("login-step");
+    const login = q("sentinel-auth-login").shadowRoot;
+    expect(login.querySelector(".error").textContent).toContain("expired");
+
+    // The next sign-in starts with a clean code step.
+    submitLogin(el, "user@example.com", "password123");
+    await tick();
+    expect(q(".resend-status").textContent).toBe("");
   });
 
   it("signs in once with a recovery code", async () => {

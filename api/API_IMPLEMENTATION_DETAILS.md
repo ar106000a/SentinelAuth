@@ -976,6 +976,11 @@ A recovery code replaces the phone, never the password, and only at the second s
 - **Body**: `{ sessionChallenge, code }` or `{ sessionChallenge, recoveryCode }`
 - **Flow**: Five wrong answers end the sign-in. Wrong app codes also count against the account, wrong recovery codes don't, so nobody can lock the owner out of them. The challenge and the code are used up in the transaction that creates the session. A recovery code emails the owner and returns `recoveryCodesLeft`.
 
+#### `POST /api/auth/mfa/resend`
+
+- **Body**: `{ sessionChallenge }`
+- **Flow**: Emails another code for an open sign-in whose code comes by email (400 for an authenticator app), and keeps the sign-in open for another 10 minutes. Two per sign-in, and each counts towards the codes an account may be sent. Earlier codes work until they expire, so a late email is still good. The five tries stay the same, and earlier wrong codes from that address still count.
+
 #### `POST …/mfa/recover`, `/recover/confirm`, `/recover/finish`
 
 A lost phone. `{ sessionChallenge, recoveryCode }` emails the owner (no email, no change) and returns `{ setupToken, secret, qrCodeDataUri }`; `{ setupToken, code }` returns `{ recoveryCodes }`; `{ setupToken }` replaces the phone and the codes, ends all other sessions and signs in.
