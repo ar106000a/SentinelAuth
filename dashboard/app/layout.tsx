@@ -4,6 +4,7 @@ import "./globals.css";
 import { ToastProvider } from "@/lib/toast";
 import { Toaster } from "@/components/ui/Toast";
 import { SITE_URL } from "@/lib/env";
+import { THEME_SCRIPT } from "@/lib/theme";
 
 // Fonts are self-hosted (app/fonts, SIL Open Font License) so builds never
 // depend on Google Fonts being reachable. Each file is a variable font
@@ -49,7 +50,12 @@ export default function RootLayout({
     <html
       lang="en"
       className={`${spaceGrotesk.variable} ${inter.variable} ${jetbrainsMono.variable}`}
+      // The script below may add data-theme before React starts.
+      suppressHydrationWarning
     >
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+      </head>
       <body>
         <ToastProvider>
           {children}

@@ -127,6 +127,7 @@ export function SetupCommand({ keys: given }: { keys?: TenantKeys }) {
       </p>
       <div className="[&>*]:mb-0 [&>*]:mt-2">
         <Snippet
+          language="text"
           file="Prompt"
           code={`Run "${command}" in this project, then do what SENTINELAUTH.md says.`}
         />

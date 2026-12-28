@@ -150,7 +150,7 @@ export function AuditLogTable() {
   }, [key, page]);
 
   const filterInputClass =
-    "h-10 w-full min-w-0 rounded-[var(--radius-sm)] border border-[var(--color-border-strong)] bg-[var(--color-surface-raised)] px-3 text-sm text-[var(--color-text-primary)] outline-none transition-colors focus-visible:border-[var(--color-focus)] focus-visible:ring-2 focus-visible:ring-[var(--color-focus)] focus-visible:ring-offset-0";
+    "h-10 w-full min-w-0 rounded-[var(--radius-sm)] border border-[var(--color-border-strong)] bg-[var(--color-field)] px-3 text-sm text-[var(--color-text-primary)] outline-none transition-colors focus-visible:border-[var(--color-focus)] focus-visible:ring-2 focus-visible:ring-[var(--color-focus)] focus-visible:ring-offset-0";
 
   const listedTypes = new Set(EVENT_GROUPS.flatMap((g) => g.types));
   const otherTypes = [...counts.keys()].filter((t) => !listedTypes.has(t));

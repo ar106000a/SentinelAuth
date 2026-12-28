@@ -15,6 +15,7 @@ import {
   chartTooltipContentStyle,
   chartTooltipLabelStyle,
 } from "@/lib/chart-theme";
+import { CHART_NEUTRAL } from "@/lib/tokens";
 import type { OwnerOverview } from "@/lib/api";
 
 const shortDay = (day: string) =>
@@ -45,7 +46,7 @@ export function VisitsChart({
         <Bar
           dataKey="visitors"
           name="Visitors"
-          fill="var(--color-text-secondary)"
+          fill={CHART_NEUTRAL.bar}
           radius={[4, 4, 0, 0]}
         />
       </BarChart>

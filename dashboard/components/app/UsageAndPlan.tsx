@@ -122,7 +122,7 @@ function StatusNote({ billing }: { billing: BillingOverview }) {
       <Card className="flex gap-3 border-[var(--color-risk-mid)]/40 p-5">
         <AlertTriangle
           aria-hidden="true"
-          className="mt-0.5 h-4 w-4 shrink-0 text-[var(--color-risk-mid)]"
+          className="mt-0.5 h-4 w-4 shrink-0 text-[var(--color-warning)]"
         />
         <p className="text-body">
           You&apos;ve used {Math.floor(nearest.share * 100)}% of this

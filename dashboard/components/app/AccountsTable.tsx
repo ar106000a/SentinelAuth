@@ -205,7 +205,7 @@ export function AccountsTable() {
               page: 1,
             }))
           }
-          className="h-10 rounded-[var(--radius-sm)] border border-[var(--color-border-strong)] bg-[var(--color-surface-raised)] px-3 text-sm text-[var(--color-text-primary)]"
+          className="h-10 rounded-[var(--radius-sm)] border border-[var(--color-border-strong)] bg-[var(--color-field)] px-3 text-sm text-[var(--color-text-primary)]"
         >
           <option value="">All</option>
           <option value="active">Active</option>

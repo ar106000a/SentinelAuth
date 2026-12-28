@@ -1,8 +1,12 @@
 @import "tailwindcss";
 
+/* light:… applies in the light theme only. */
+@custom-variant light (&:where([data-theme="light"], [data-theme="light"] *));
+
 /* =========================================================================
    SENTINELAUTH DASHBOARD — DESIGN TOKENS
-   Single dark theme. The risk gradient (green → amber → red) is the one
+   Dark by default; the light theme below overrides the colours only. The
+   risk gradient (green → amber → red) is the one
    signature device of this product — it appears on risk scores, the
    loading/signal line, and nowhere else as decoration. Everything else
    stays quiet and neutral so the gradient keeps its meaning.
@@ -15,6 +19,7 @@
   --color-surface-hover: #1a1e24;
   --color-surface-raised: #1c2127;
   --color-surface-elevated: var(--color-surface-raised);
+  --color-field: #1c2127; /* form fields */
 
   /* --- Borders ----------------------------------------------------------*/
   --color-border: #22262c;
@@ -40,6 +45,9 @@
   --color-success: var(--color-risk-low);
   --color-warning: var(--color-risk-mid);
 
+  /* --- Primary buttons under the pointer -------------------------------*/
+  --color-primary-hover: #ffffff;
+
   /* --- Focus ring — visible, never a new hue ---------------------------*/
   --color-focus: #e7e9ea;
 
@@ -59,15 +67,62 @@
   --animate-toast-in: toast-in 0.2s ease-out;
 
   /* --- Code syntax highlighting -----------------------------------------
-     Scoped to code/terminal blocks only — a conventional, desaturated
-     IDE-style palette. Deliberately NOT reused as product UI accents and
-     deliberately distinct from the risk-gradient hexes, so a code block
-     never reads as carrying risk-score meaning. */
-  --color-code-keyword: #89b4fa;
-  --color-code-component: #f9c97c;
-  --color-code-string: #a6e3a1;
-  --color-code-property: #94e2d5;
-  --color-code-comment: #6c7086;
+     VS Code's own colours, dark here and light below (two of the light ones
+     a little darker, to read well). Only for code blocks:
+     never for anything else, so they don't mix with the risk colours. */
+  --color-code-keyword: #569cd6;
+  --color-code-control: #c586c0;
+  --color-code-string: #ce9178;
+  --color-code-number: #b5cea8;
+  --color-code-function: #dcdcaa;
+  --color-code-component: #4ec9b0;
+  --color-code-property: #9cdcfe;
+  --color-code-tag: #569cd6;
+  --color-code-bracket: #808080;
+  --color-code-comment: #6a9955;
+}
+
+/* The light theme (brand/README.md, "Light" column). lib/theme.ts sets the
+   attribute. Status colours are darker than the gauge's, which are too pale
+   to read as text on white. */
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  --color-base: #f6f7f9;
+  --color-surface: #ffffff;
+  --color-surface-hover: #f0f2f5;
+  --color-surface-raised: #e9ecf0;
+  --color-field: #ffffff;
+
+  --color-border: #e1e5ea;
+  --color-border-strong: #c9cfd7;
+
+  --color-text-primary: #0b0d10;
+  --color-text-secondary: #555c69;
+  --color-text-tertiary: #656c79;
+
+  --color-risk-low: #17a653;
+  --color-risk-mid: #e09400;
+  --color-risk-high: #e5193f;
+
+  --color-danger: #c8102f;
+  --color-danger-hover: #a90d27;
+  --color-success: #0d6e35;
+  --color-warning: #855400;
+
+  --color-primary-hover: #2a2f37;
+  --color-focus: #0b0d10;
+
+  --color-code-keyword: #0000ff;
+  --color-code-control: #af00db;
+  --color-code-string: #a31515;
+  --color-code-number: #08734b;
+  --color-code-function: #795e26;
+  --color-code-component: #1f6d84;
+  --color-code-property: #001080;
+  --color-code-tag: #800000;
+  --color-code-bracket: #800000;
+  --color-code-comment: #008000;
 }
 
 @keyframes signal-sweep {
@@ -95,6 +150,18 @@
 
 html {
   color-scheme: dark;
+}
+
+/* Switching theme: the new page grows out of the switch as a circle
+   (components/ui/ThemeSwitch.tsx) on top of the old one, which stays still. */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+/* Without this, each button's own colour fade would lag behind the circle. */
+[data-theme-switching] * {
+  transition: none !important;
 }
 
 body {

@@ -8,6 +8,10 @@ deployment) are listed by release date.
 
 ### Added
 
+- **Light theme** for the website and the dashboard, with a switch in the
+  header. Dark stays the default. The choice is kept in a cookie,
+  `sentinel_theme`, set only when the switch is used and named in the Privacy Policy.
+- **Coloured code** on the quickstart and API keys pages, as in VS Code.
 - **"Send a new code"** when a sign-in asks for an emailed code, up to two times.
   An earlier code that arrives late still works. New: `POST /api/auth/mfa/resend`,
   `resendMfaCode()` in the SDK and in `useSentinelAuth()`. Needs the next SDK

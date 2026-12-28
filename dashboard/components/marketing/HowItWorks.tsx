@@ -4,7 +4,7 @@ import { useRef } from "react";
 import { useGSAP } from "@gsap/react";
 import { gsap, ScrollTrigger } from "@/lib/gsap";
 import { riskColor } from "@/lib/risk";
-import { RISK_GRADIENT_HEX } from "@/lib/tokens";
+import { RISK_GRADIENT } from "@/lib/tokens";
 import { CodeWindow } from "@/components/marketing/CodeWindow";
 
 const STEPS = [
@@ -130,15 +130,15 @@ export function HowItWorks() {
                 style={{
                   background:
                     i === 2
-                      ? `${RISK_GRADIENT_HEX.high}22`
+                      ? `color-mix(in srgb, ${RISK_GRADIENT.high} 13%, transparent)`
                       : i === 1
-                        ? `${RISK_GRADIENT_HEX.mid}22`
+                        ? `color-mix(in srgb, ${RISK_GRADIENT.mid} 13%, transparent)`
                         : "var(--color-surface-raised)",
                   color:
                     i === 2
-                      ? RISK_GRADIENT_HEX.high
+                      ? "var(--color-danger)"
                       : i === 1
-                        ? RISK_GRADIENT_HEX.mid
+                        ? "var(--color-warning)"
                         : "var(--color-text-secondary)",
                 }}
               >
@@ -179,7 +179,7 @@ export function HowItWorks() {
             </div>
 
             <div ref={decisionLineRef}>
-              <p style={{ color: RISK_GRADIENT_HEX.high }}>
+              <p style={{ color: "var(--color-danger)" }}>
                 ⚠ threshold exceeded (0.50)
               </p>
               <p className="mt-1 text-[var(--color-text-primary)]">

@@ -9,20 +9,7 @@
  * instead of re-deriving its own color logic.
  */
 
-import { RISK_GRADIENT_HEX } from "@/lib/tokens";
-
-function hexToRgb(hex: string) {
-  const n = parseInt(hex.slice(1), 16);
-  return { r: (n >> 16) & 0xff, g: (n >> 8) & 0xff, b: n & 0xff };
-}
-
-const RISK_LOW = hexToRgb(RISK_GRADIENT_HEX.low);
-const RISK_MID = hexToRgb(RISK_GRADIENT_HEX.mid);
-const RISK_HIGH = hexToRgb(RISK_GRADIENT_HEX.high);
-
-function lerp(a: number, b: number, t: number) {
-  return Math.round(a + (b - a) * t);
-}
+import { RISK_GRADIENT } from "@/lib/tokens";
 
 /** Clamp a risk score into [0, 1] — inference can, in theory, hand back an edge value. */
 function clamp01(score: number) {
@@ -30,21 +17,19 @@ function clamp01(score: number) {
 }
 
 /**
- * Returns an `rgb(...)` string for a risk score, interpolated across the
- * two gradient segments (low→mid for the bottom half, mid→high for the
- * top half).
+ * Returns a CSS colour for a risk score, mixed from the two nearest gradient
+ * colours (low→mid for the bottom half, mid→high for the top half). The mixing
+ * is left to the browser, so the result follows the theme.
  */
 export function riskColor(score: number): string {
   const s = clamp01(score);
-  const from = s <= 0.5 ? RISK_LOW : RISK_MID;
-  const to = s <= 0.5 ? RISK_MID : RISK_HIGH;
+  const [from, to] =
+    s <= 0.5
+      ? [RISK_GRADIENT.low, RISK_GRADIENT.mid]
+      : [RISK_GRADIENT.mid, RISK_GRADIENT.high];
   const t = s <= 0.5 ? s / 0.5 : (s - 0.5) / 0.5;
 
-  const r = lerp(from.r, to.r, t);
-  const g = lerp(from.g, to.g, t);
-  const b = lerp(from.b, to.b, t);
-
-  return `rgb(${r}, ${g}, ${b})`;
+  return `color-mix(in srgb, ${to} ${(t * 100).toFixed(1)}%, ${from})`;
 }
 
 export type RiskTier = "low" | "elevated" | "high";

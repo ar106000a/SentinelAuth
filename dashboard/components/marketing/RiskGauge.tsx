@@ -4,7 +4,7 @@ import { useRef } from "react";
 import { useGSAP } from "@gsap/react";
 import { gsap } from "@/lib/gsap";
 import { riskColor } from "@/lib/risk";
-import { RISK_GRADIENT_HEX } from "@/lib/tokens";
+import { RISK_GRADIENT } from "@/lib/tokens";
 
 const SIZE = { width: 280, height: 170 };
 const CX = 140;
@@ -70,9 +70,9 @@ export function RiskGauge() {
             y2="0"
             gradientUnits="userSpaceOnUse"
           >
-            <stop offset="0%" stopColor={RISK_GRADIENT_HEX.low} />
-            <stop offset="50%" stopColor={RISK_GRADIENT_HEX.mid} />
-            <stop offset="100%" stopColor={RISK_GRADIENT_HEX.high} />
+            <stop offset="0%" stopColor={RISK_GRADIENT.low} />
+            <stop offset="50%" stopColor={RISK_GRADIENT.mid} />
+            <stop offset="100%" stopColor={RISK_GRADIENT.high} />
           </linearGradient>
         </defs>
 

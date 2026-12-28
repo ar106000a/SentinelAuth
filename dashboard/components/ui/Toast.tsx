@@ -12,7 +12,7 @@ const VARIANT_CONFIG: Record<
   // same reasoning as the Button danger variant: this product already has
   // a green and a red with meaning, no need for a third pair.
   default: { icon: Info, accentClass: "text-[var(--color-text-secondary)]" },
-  success: { icon: CheckCircle2, accentClass: "text-[var(--color-risk-low)]" },
+  success: { icon: CheckCircle2, accentClass: "text-[var(--color-success)]" },
   danger: { icon: AlertCircle, accentClass: "text-[var(--color-danger)]" },
 };
 

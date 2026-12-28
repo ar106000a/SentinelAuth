@@ -221,8 +221,9 @@ const sections: LegalSection[] = [
     body: (
       <>
         <p>
-          We use only what is strictly needed to keep you signed in. No tracking
-          or advertising cookies, so there is no cookie banner.
+          We use only what is needed to keep you signed in and to remember the
+          theme you chose. No tracking or advertising cookies, so there is no
+          cookie banner.
         </p>
         <table>
           <thead>
@@ -250,13 +251,23 @@ const sections: LegalSection[] = [
               <td>Keeps an end user signed in to that app.</td>
               <td>Up to 30 days</td>
             </tr>
+            <tr>
+              <td>
+                <code>sentinel_theme</code>
+              </td>
+              <td>The website and the dashboard</td>
+              <td>
+                Remembers light or dark. Set only if you use the theme switch.
+              </td>
+              <td>1 year</td>
+            </tr>
           </tbody>
         </table>
         <p>
-          Both are HttpOnly (page scripts can&apos;t read them), sent only over
-          HTTPS and only to the site that set them. Apps that don&apos;t use a
-          custom domain keep the equivalent sign-in token in the browser&apos;s
-          local storage for that app&apos;s site instead.
+          The first two are HttpOnly (page scripts can&apos;t read them), sent
+          only over HTTPS and only to the site that set them. Apps that
+          don&apos;t use a custom domain keep the equivalent sign-in token in
+          the browser&apos;s local storage for that app&apos;s site instead.
         </p>
       </>
     ),

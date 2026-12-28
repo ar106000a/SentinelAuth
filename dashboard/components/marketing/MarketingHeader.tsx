@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { LogoMark } from "@/components/brand/LogoMark";
 import { buttonVariants } from "@/components/ui/Button";
+import { ThemeSwitch } from "@/components/ui/ThemeSwitch";
 import { MobileNav } from "@/components/marketing/MobileNav";
 import { sessionCookieHeader } from "@/lib/session-cookie";
 import { API_URL, DASHBOARD_URL } from "@/lib/env";
@@ -53,22 +54,24 @@ export async function MarketingHeader() {
           ))}
         </nav>
 
-        <div className="hidden items-center gap-3 md:flex">
-          <Link
-            href={`${DASHBOARD_URL}${authenticated ? "/app" : "/login"}`}
-            className="text-body text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]"
-          >
-            {authenticated ? "Dashboard" : "Sign in"}
-          </Link>
-          <Link
-            href={`${DASHBOARD_URL}/register`}
-            className={buttonVariants({ variant: "primary", size: "sm" })}
-          >
-            Get started
-          </Link>
+        <div className="flex items-center gap-1 md:gap-3">
+          <ThemeSwitch />
+          <div className="hidden items-center gap-3 md:flex">
+            <Link
+              href={`${DASHBOARD_URL}${authenticated ? "/app" : "/login"}`}
+              className="text-body text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]"
+            >
+              {authenticated ? "Dashboard" : "Sign in"}
+            </Link>
+            <Link
+              href={`${DASHBOARD_URL}/register`}
+              className={buttonVariants({ variant: "primary", size: "sm" })}
+            >
+              Get started
+            </Link>
+          </div>
+          <MobileNav />
         </div>
-
-        <MobileNav />
       </div>
     </header>
   );

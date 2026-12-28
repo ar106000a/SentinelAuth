@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { Snippet } from "@/components/marketing/Snippet";
+import { Snippet, trimCode } from "@/components/marketing/Snippet";
 import { DASHBOARD_URL } from "@/lib/env";
 import { API_URL, NEXT_FILES, PLAIN_FILES } from "@/lib/quickstart-files";
 import { setupCommand } from "@/lib/setup-command";
 import { SITE } from "@/lib/site";
+import { sourceTokens } from "@/lib/source-tokens";
 
 export const metadata: Metadata = {
   title: "Quickstart · SentinelAuth",
@@ -14,12 +15,22 @@ export const metadata: Metadata = {
   alternates: { canonical: "/quickstart" },
 };
 
+function SourceFile({ path, code }: { path: string; code: string }) {
+  return (
+    <Snippet
+      file={path}
+      code={code}
+      tokens={sourceTokens(path, trimCode(code))}
+    />
+  );
+}
+
 function NextFile({ path }: { path: keyof typeof NEXT_FILES }) {
-  return <Snippet file={path} code={NEXT_FILES[path]} />;
+  return <SourceFile path={path} code={NEXT_FILES[path]} />;
 }
 
 function PlainFile({ path }: { path: keyof typeof PLAIN_FILES }) {
-  return <Snippet file={path} code={PLAIN_FILES[path]} />;
+  return <SourceFile path={path} code={PLAIN_FILES[path]} />;
 }
 
 interface Step {
@@ -97,7 +108,11 @@ const steps: Step[] = [
           Paste the block you copied in step 1. It looks like this, with your
           own key and tenant ID filled in:
         </p>
-        <NextFile path=".env.local" />
+        <Snippet
+          file=".env.local"
+          code={NEXT_FILES[".env.local"]}
+          language="env"
+        />
       </>
     ),
   },

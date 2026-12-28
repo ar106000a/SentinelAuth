@@ -117,7 +117,7 @@ export function BotCheckCard() {
       {enabled && oldSdkSeenAt ? (
         <div role="alert" className="flex gap-3">
           <AlertTriangle
-            className="mt-0.5 h-5 w-5 shrink-0 text-[var(--color-risk-mid)]"
+            className="mt-0.5 h-5 w-5 shrink-0 text-[var(--color-warning)]"
             aria-hidden="true"
           />
           <p className="text-caption text-[var(--color-text-primary)]">
