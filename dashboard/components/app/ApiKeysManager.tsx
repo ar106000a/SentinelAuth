@@ -102,7 +102,7 @@ function LegacyBanner({
       className="flex gap-3 border-[var(--color-risk-mid)]/40 p-5"
     >
       <AlertTriangle
-        className="mt-0.5 h-5 w-5 shrink-0 text-[var(--color-risk-mid)]"
+        className="mt-0.5 h-5 w-5 shrink-0 text-[var(--color-warning)]"
         aria-hidden="true"
       />
       <div className="text-body space-y-1">
@@ -249,7 +249,7 @@ export function ApiKeysManager() {
             }
           />
           <div className="[&>*]:mb-0">
-            <Snippet file=".env.local" code={envFile(keys)} />
+            <Snippet file=".env.local" code={envFile(keys)} language="env" />
           </div>
         </Card>
 

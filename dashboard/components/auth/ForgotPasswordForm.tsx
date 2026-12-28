@@ -42,7 +42,7 @@ export function ForgotPasswordForm() {
     return (
       <div className="space-y-4 text-center">
         <CheckCircle2
-          className="mx-auto h-8 w-8 text-[var(--color-risk-low)]"
+          className="mx-auto h-8 w-8 text-[var(--color-success)]"
           aria-hidden="true"
         />
         <div className="space-y-1">

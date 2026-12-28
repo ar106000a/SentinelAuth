@@ -50,7 +50,7 @@ export function PlanCard({
           onNavigate?.();
           navigate(PAGE);
         }}
-        className="mt-3 flex h-9 items-center justify-center rounded-[var(--radius-sm)] bg-[var(--color-text-primary)] text-sm font-medium text-[var(--color-base)] transition-colors hover:bg-white"
+        className="mt-3 flex h-9 items-center justify-center rounded-[var(--radius-sm)] bg-[var(--color-text-primary)] text-sm font-medium text-[var(--color-base)] transition-colors hover:bg-[var(--color-primary-hover)]"
       >
         {live ? "See Pro" : "See what you get"}
       </a>

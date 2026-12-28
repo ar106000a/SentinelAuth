@@ -4,7 +4,7 @@ import { useRef } from "react";
 import { useGSAP } from "@gsap/react";
 import { LogIn, Activity, CheckCircle2, ShieldAlert } from "lucide-react";
 import { gsap, ScrollTrigger } from "@/lib/gsap";
-import { RISK_GRADIENT_HEX } from "@/lib/tokens";
+import { RISK_GRADIENT } from "@/lib/tokens";
 
 // Geometry — laid out by hand once, referenced by both the JSX and the
 // timeline below so line endpoints and node positions can't drift apart.
@@ -176,7 +176,7 @@ export function HowItWorks() {
           y1={diamondTip.bottom.y}
           x2={D2.x}
           y2={D2.y + D2.h / 2}
-          stroke={RISK_GRADIENT_HEX.high}
+          stroke={RISK_GRADIENT.high}
           strokeWidth={2}
         />
 
@@ -264,7 +264,7 @@ export function HowItWorks() {
             <div className="flex h-full items-center gap-2 px-4">
               <CheckCircle2
                 className="h-4 w-4 shrink-0"
-                style={{ color: RISK_GRADIENT_HEX.low }}
+                style={{ color: RISK_GRADIENT.low }}
               />
               <span className="text-body">Pass through</span>
             </div>
@@ -279,13 +279,13 @@ export function HowItWorks() {
             height={D2.h}
             rx={10}
             fill="var(--color-surface)"
-            stroke={RISK_GRADIENT_HEX.high}
+            stroke={RISK_GRADIENT.high}
           />
           <foreignObject x={D2.x} y={D2.y} width={D2.w} height={D2.h}>
             <div className="flex h-full items-center gap-2 px-4">
               <ShieldAlert
                 className="h-4 w-4 shrink-0"
-                style={{ color: RISK_GRADIENT_HEX.high }}
+                style={{ color: RISK_GRADIENT.high }}
               />
               <span className="text-body">MFA challenge</span>
             </div>
@@ -297,7 +297,7 @@ export function HowItWorks() {
           cx={diamondTip.bottom.x}
           cy={diamondTip.bottom.y}
           r={5}
-          fill={RISK_GRADIENT_HEX.high}
+          fill={RISK_GRADIENT.high}
         />
       </svg>
     </section>

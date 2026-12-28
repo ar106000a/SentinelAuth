@@ -15,6 +15,7 @@ import {
   chartTooltipContentStyle,
   chartTooltipLabelStyle,
 } from "@/lib/chart-theme";
+import { CHART_NEUTRAL } from "@/lib/tokens";
 import type { LoginVolumeBucket } from "@/lib/api";
 
 export interface LoginVolumeChartProps {
@@ -44,11 +45,7 @@ export function LoginVolumeChart({
           labelStyle={chartTooltipLabelStyle}
           cursor={{ fill: "var(--color-surface-raised)" }}
         />
-        <Bar
-          dataKey="count"
-          fill="var(--color-text-secondary)"
-          radius={[4, 4, 0, 0]}
-        />
+        <Bar dataKey="count" fill={CHART_NEUTRAL.bar} radius={[4, 4, 0, 0]} />
       </BarChart>
     </ResponsiveContainer>
   );

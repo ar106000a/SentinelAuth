@@ -1,5 +1,6 @@
 "use client";
 
+import { currentTheme } from "@/lib/theme";
 import { useCallback, useEffect, useRef, type RefObject } from "react";
 import { fetchSignUpCheck } from "@/lib/api";
 
@@ -79,7 +80,7 @@ export function useBotCheck(containerRef: RefObject<HTMLDivElement | null>) {
             action: "sign-up",
             appearance: "interaction-only",
             size: "flexible",
-            theme: "dark",
+            theme: currentTheme(),
             callback: (answer: string) => set("passed", answer),
             "expired-callback": () => set("working"),
             "timeout-callback": () => set("needs_click"),

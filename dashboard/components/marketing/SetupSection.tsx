@@ -6,16 +6,19 @@ import { gsap, prefersReducedMotion } from "@/lib/gsap";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { CodeWindow } from "@/components/marketing/CodeWindow";
+import { CODE_CLASS, type CodeKind } from "@/lib/code-tokens";
 
 type Seg = {
   text: string;
-  cls?: "keyword" | "component" | "string" | "property" | "comment";
+  cls?: CodeKind;
 };
 type Line = { indent: number; segs: Seg[] };
 
 const K = (t: string): Seg => ({ text: t, cls: "keyword" });
+const I = (t: string): Seg => ({ text: t, cls: "control" });
 const C = (t: string): Seg => ({ text: t, cls: "component" });
 const S = (t: string): Seg => ({ text: t, cls: "string" });
+const T = (t: string): Seg => ({ text: t, cls: "tag" });
 const P = (t: string): Seg => ({ text: t, cls: "property" });
 const plain = (t: string): Seg => ({ text: t });
 
@@ -24,11 +27,11 @@ const LINES: Line[] = [
   {
     indent: 0,
     segs: [
-      K("import"),
+      I("import"),
       plain(" { "),
       C("SentinelAuthLoginFlow"),
       plain(" } "),
-      K("from"),
+      I("from"),
       plain(" "),
       S('"@sentinelauth/react"'),
       plain(";"),
@@ -37,9 +40,9 @@ const LINES: Line[] = [
   {
     indent: 0,
     segs: [
-      K("import"),
+      I("import"),
       plain(" { useRouter } "),
-      K("from"),
+      I("from"),
       plain(" "),
       S('"next/navigation"'),
       plain(";"),
@@ -49,19 +52,21 @@ const LINES: Line[] = [
   {
     indent: 0,
     segs: [
-      K("export default function"),
+      I("export default"),
+      plain(" "),
+      K("function"),
       plain(" "),
       C("LoginPage"),
       plain("() {"),
     ],
   },
   { indent: 1, segs: [K("const"), plain(" router = useRouter();")] },
-  { indent: 1, segs: [K("return"), plain(" (")] },
+  { indent: 1, segs: [I("return"), plain(" (")] },
   {
     indent: 2,
     segs: [
       plain("<"),
-      C("main"),
+      T("main"),
       plain(" "),
       P("style"),
       plain("={{ maxWidth: 400, margin: "),
@@ -92,18 +97,10 @@ const LINES: Line[] = [
       plain(">Forgot password?</a>"),
     ],
   },
-  { indent: 2, segs: [plain("</"), C("main"), plain(">")] },
+  { indent: 2, segs: [plain("</"), T("main"), plain(">")] },
   { indent: 1, segs: [plain(");")] },
   { indent: 0, segs: [plain("}")] },
 ];
-
-const TOKEN_CLASS: Record<NonNullable<Seg["cls"]>, string> = {
-  keyword: "text-[var(--color-code-keyword)]",
-  component: "text-[var(--color-code-component)]",
-  string: "text-[var(--color-code-string)]",
-  property: "text-[var(--color-code-property)]",
-  comment: "text-[var(--color-code-comment)] italic",
-};
 
 function renderLine(line: Line): ReactNode {
   return (
@@ -112,7 +109,7 @@ function renderLine(line: Line): ReactNode {
         <span
           key={i}
           className={
-            seg.cls ? TOKEN_CLASS[seg.cls] : "text-[var(--color-text-primary)]"
+            seg.cls ? CODE_CLASS[seg.cls] : "text-[var(--color-text-primary)]"
           }
         >
           {seg.text}

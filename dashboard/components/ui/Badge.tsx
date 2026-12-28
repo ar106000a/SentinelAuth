@@ -57,7 +57,7 @@ export function RiskBadge({
 const BADGE_STYLES = {
   neutral:
     "border-[var(--color-border-strong)] text-[var(--color-text-secondary)]",
-  success: "border-[var(--color-risk-low)] text-[var(--color-risk-low)]",
+  success: "border-[var(--color-success)] text-[var(--color-success)]",
   danger: "border-[var(--color-danger)] text-[var(--color-danger)]",
 };
 

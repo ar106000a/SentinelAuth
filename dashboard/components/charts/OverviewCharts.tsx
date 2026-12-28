@@ -18,7 +18,7 @@ import {
   chartTooltipLabelStyle,
 } from "@/lib/chart-theme";
 import { riskColor } from "@/lib/risk";
-import { RISK_GRADIENT_HEX } from "@/lib/tokens";
+import { CHART_NEUTRAL, RISK_GRADIENT } from "@/lib/tokens";
 import type { AnalyticsOverview } from "@/lib/api";
 
 const tooltipProps = {
@@ -34,9 +34,9 @@ const tooltipProps = {
  * name every series, so identity never rests on color alone.
  */
 export const ACTIVITY_SERIES = [
-  { key: "success", label: "Signed in", color: "#8b92a0" },
-  { key: "mfa", label: "MFA challenged", color: RISK_GRADIENT_HEX.mid },
-  { key: "failed", label: "Failed", color: RISK_GRADIENT_HEX.high },
+  { key: "success", label: "Signed in", color: CHART_NEUTRAL.bar },
+  { key: "mfa", label: "MFA challenged", color: RISK_GRADIENT.mid },
+  { key: "failed", label: "Failed", color: RISK_GRADIENT.high },
 ] as const;
 
 function shortDate(iso: string) {
@@ -175,7 +175,7 @@ export function HourlyChart({
         <Bar
           dataKey="count"
           name="Sign-ins"
-          fill="var(--color-text-secondary)"
+          fill={CHART_NEUTRAL.bar}
           radius={[4, 4, 0, 0]}
         />
       </BarChart>
@@ -214,8 +214,11 @@ export function RankedBars({
           </div>
           <div className="mt-1 h-1.5 rounded-full bg-[var(--color-surface-raised)]">
             <div
-              className="h-1.5 rounded-full bg-[var(--color-text-secondary)]"
-              style={{ width: `${(item.count / max) * 100}%` }}
+              className="h-1.5 rounded-full"
+              style={{
+                width: `${(item.count / max) * 100}%`,
+                background: CHART_NEUTRAL.bar,
+              }}
             />
           </div>
         </li>

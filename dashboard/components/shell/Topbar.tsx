@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { LogOut } from "lucide-react";
+import { ThemeSwitch } from "@/components/ui/ThemeSwitch";
 import { SignalLine } from "@/components/ui/SignalLine";
 import { MobileNav } from "./MobileNav";
 import { useNavigation } from "@/lib/navigation";
@@ -68,15 +69,18 @@ export function Topbar({ tenantName, plan, isOwner }: TopbarProps) {
             </PlanBadge>
           </Link>
         </div>
-        <button
-          type="button"
-          onClick={handleLogout}
-          disabled={loggingOut}
-          className="flex h-10 shrink-0 items-center gap-2 rounded-[var(--radius-sm)] px-3 text-sm text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text-primary)] disabled:opacity-40"
-        >
-          <LogOut className="h-4 w-4" aria-hidden="true" />
-          Log out
-        </button>
+        <div className="flex shrink-0 items-center gap-1">
+          <ThemeSwitch />
+          <button
+            type="button"
+            onClick={handleLogout}
+            disabled={loggingOut}
+            className="flex h-10 shrink-0 items-center gap-2 rounded-[var(--radius-sm)] px-3 text-sm text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text-primary)] disabled:opacity-40"
+          >
+            <LogOut className="h-4 w-4" aria-hidden="true" />
+            Log out
+          </button>
+        </div>
       </div>
     </header>
   );
