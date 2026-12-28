@@ -50,7 +50,7 @@ const PILLARS = [
         icon: ShieldCheck,
         title: "RLS-enforced isolation",
         description:
-          "Every query runs through Postgres row-level security scoped to app.current_tenant — isolation enforced at the database layer.",
+          "Queries filter by tenant, and Postgres row-level security is a second layer under the main sign-in paths.",
       },
       {
         icon: KeyRound,

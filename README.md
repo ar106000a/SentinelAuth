@@ -33,17 +33,17 @@ Built from the ground up as a real product — not a proof of concept — with t
 
 ## ✨ Why SentinelAuth
 
-|                                          |                                                                                                                                                                                                       |
-| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 🧠 **Adaptive MFA**                      | Every login is scored. A code is asked for when the score crosses the limit you set, or when the signs of an attack are clear.                                                                        |
-| 🌍 **Impossible Travel Detection**       | Haversine-distance geo-velocity calculation flags logins that would require faster-than-a-jet travel between sessions.                                                                                |
-| 🔒 **Database-Level Tenant Isolation**   | PostgreSQL Row-Level Security enforces tenant boundaries at the database engine — not just application code. A bug in a query can't leak data across tenants.                                         |
-| 🔑 **Per-Tenant Cryptography**           | Every tenant gets an independent RSA key pair for JWT signing. Private keys are AES-256-OCB encrypted at rest and never leave the platform.                                                           |
-| 🕵️ **Active Threat Detection**           | Redis-backed credential stuffing detection (sliding window, IP-level) and login velocity anomaly detection (distributed account-targeting, account-level) — two independent, complementary detectors. |
-| 🧩 **Drop-in, Themeable UI**             | Framework-agnostic Web Components (Shadow DOM + CSS custom properties) for login, registration, OTP, and MFA — restyle to match any brand without fighting encapsulation.                             |
-| ⚛️ **First-Class React/Next.js Support** | A dedicated `@sentinelauth/react` wrapper — not just "technically works in React," but idiomatic hooks and components with SSR handled correctly out of the box.                                      |
-| 🔄 **Dual Refresh Token Transport**      | Supports both HttpOnly cookies for first-party domains and body/storage transport with family rotation, grace-window recovery, and cross-tab Web Locks synchronization for cross-origin SPAs.         |
-| 🛡️ **Compromised Password Prevention**   | Have I Been Pwned integration via k-anonymity — checked at registration and every password change, without ever transmitting the real password or full hash.                                          |
+|                                          |                                                                                                                                                                                                                                |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 🧠 **Adaptive MFA**                      | Every login is scored. A code is asked for when the score crosses the limit you set, or when the signs of an attack are clear.                                                                                                 |
+| 🌍 **Impossible Travel Detection**       | Haversine-distance geo-velocity calculation flags logins that would require faster-than-a-jet travel between sessions.                                                                                                         |
+| 🔒 **Database-Level Tenant Isolation**   | Every tenant table has PostgreSQL Row-Level Security, and the API won't start without it. The main sign-in queries run under it, on top of their own tenant filter. Some dashboard and admin queries rely on the filter alone. |
+| 🔑 **Per-Tenant Cryptography**           | Every tenant gets an independent RSA key pair for JWT signing. Private keys are AES-256-OCB encrypted at rest and never leave the platform.                                                                                    |
+| 🕵️ **Active Threat Detection**           | Redis-backed credential stuffing detection (sliding window, IP-level) and login velocity anomaly detection (distributed account-targeting, account-level) — two independent, complementary detectors.                          |
+| 🧩 **Drop-in, Themeable UI**             | Framework-agnostic Web Components (Shadow DOM + CSS custom properties) for login, registration, OTP, and MFA — restyle to match any brand without fighting encapsulation.                                                      |
+| ⚛️ **First-Class React/Next.js Support** | A dedicated `@sentinelauth/react` wrapper — not just "technically works in React," but idiomatic hooks and components with SSR handled correctly out of the box.                                                               |
+| 🔄 **Dual Refresh Token Transport**      | Supports both HttpOnly cookies for first-party domains and body/storage transport with family rotation, grace-window recovery, and cross-tab Web Locks synchronization for cross-origin SPAs.                                  |
+| 🛡️ **Compromised Password Prevention**   | Have I Been Pwned integration via k-anonymity — checked at registration and every password change, without ever transmitting the real password or full hash.                                                                   |
 
 Refresh-token transport is selected by tenant settings and reconciled by the
 SDK; applications should not set a client-side `tokenTransport` option. The
@@ -74,9 +74,9 @@ current API and migration guidance.
 
 **Design principles that shaped every decision:**
 
-- **Security by default** — Argon2id password hashing, hashed-not-raw token storage, RLS always active, no configuration required to be secure.
+- **Security by default** — Argon2id password hashing, hashed-not-raw token storage, RLS on every tenant table, no configuration required to be secure.
 - **Fail-open, deliberately** — Every optional risk signal (HIBP, AI engine, GeoIP, device fingerprint) degrades to its most permissive value on failure. A third-party outage never locks a legitimate user out.
-- **Defence in depth** — Tenant isolation enforced at both the application layer (explicit query filters) _and_ the database layer (RLS policies) — redundant by design, not by accident.
+- **Defence in depth** — Queries filter by tenant in the application, and RLS policies in the database are a second layer under the main sign-in queries.
 - **Append-only audit trail** — Every security-relevant event (logins, MFA triggers, key rotations, threat detections) is logged immutably, with GDPR-compliant deletion that nullifies personal identifiers while preserving the audit record.
 
 ---
