@@ -833,6 +833,38 @@ describe("Phase 5 — SDK transport state, reconcile, forward & reverse migratio
     sdk.dispose();
   });
 
+  it("login never goes around the page's own server when that can't be reached", async () => {
+    const ownServer: TransportMeta = {
+      marker: "body",
+      hostUrl: window.location.origin,
+      version: 0,
+      preferHost: true,
+      failedAt: null,
+      failedVersion: null,
+    };
+    const fetchMock = global.fetch as ReturnType<typeof vi.fn>;
+    fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
+
+    const sdk = new SentinelAuth({
+      apiUrl: API_URL,
+      publishableKey: API_KEY,
+      storage: createSpyStorage({ [metaKey]: JSON.stringify(ownServer) }),
+    });
+    await sdk.ready;
+
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      await expect(sdk.login("u@acme.com", "Pass!123")).rejects.toThrow(
+        "Couldn't reach the sign-in server"
+      );
+      expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(
+        Array(attempt).fill(
+          withVersion(`${window.location.origin}/api/auth/login`)
+        )
+      );
+    }
+    sdk.dispose();
+  });
+
   it("preferHost login uses custom host with include, and falls back to apiUrl on TypeError", async () => {
     const initialMeta: TransportMeta = {
       marker: "body",

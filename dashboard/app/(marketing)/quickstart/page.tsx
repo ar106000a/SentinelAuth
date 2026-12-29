@@ -3,7 +3,12 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { Snippet, trimCode } from "@/components/marketing/Snippet";
 import { DASHBOARD_URL } from "@/lib/env";
-import { API_URL, NEXT_FILES, PLAIN_FILES } from "@/lib/quickstart-files";
+import {
+  API_URL,
+  NEXT_FILES,
+  PLAIN_FILES,
+  SERVER_FILES,
+} from "@/lib/quickstart-files";
 import { setupCommand } from "@/lib/setup-command";
 import { SITE } from "@/lib/site";
 import { sourceTokens } from "@/lib/source-tokens";
@@ -31,6 +36,10 @@ function NextFile({ path }: { path: keyof typeof NEXT_FILES }) {
 
 function PlainFile({ path }: { path: keyof typeof PLAIN_FILES }) {
   return <SourceFile path={path} code={PLAIN_FILES[path]} />;
+}
+
+function ServerFile({ path }: { path: keyof typeof SERVER_FILES }) {
+  return <SourceFile path={path} code={SERVER_FILES[path]} />;
 }
 
 interface Step {
@@ -296,8 +305,10 @@ const nextSteps: { title: string; body: ReactNode }[] = [
     body: (
       <>
         Run sign-in on <code>auth.yourapp.com</code> and keep refresh tokens in
-        HttpOnly cookies. A <Link href="/pricing">Pro</Link> feature, set up in{" "}
-        <strong>Settings → Custom domain</strong>.
+        HttpOnly cookies, whatever framework you use. A{" "}
+        <Link href="/pricing">Pro</Link> feature, set up in{" "}
+        <strong>Settings → Custom domain</strong>. With Next.js,{" "}
+        <a href="#next-server">your own server</a> can keep them on any plan.
       </>
     ),
   },
@@ -315,6 +326,7 @@ const nextSteps: { title: string; body: ReactNode }[] = [
 const tocItems = [
   { id: "command", label: "The quick way: one command" },
   ...steps.map((s, i) => ({ id: s.id, label: `${i + 1}. ${s.title}` })),
+  { id: "next-server", label: "Next.js: keep sessions on your server" },
   { id: "without-react", label: "Without React" },
   { id: "production", label: "Before you go live" },
   { id: "next", label: "Next steps" },
@@ -415,6 +427,68 @@ export default function QuickstartPage() {
       ))}
 
       <section
+        id="next-server"
+        aria-labelledby="next-server-title"
+        className="mt-12 scroll-mt-24 border-t border-[var(--color-border)] pt-8"
+      >
+        <h2 id="next-server-title" className="text-display-md">
+          Next.js: keep sessions on your server
+        </h2>
+        <div className="legal-prose mt-4">
+          <p>
+            The steps above keep the refresh token in the browser&apos;s
+            storage. With <code>@sentinelauth/nextjs</code>, your own Next.js
+            server keeps it in an HttpOnly cookie on your domain, where page
+            scripts can&apos;t read it, and server components can ask who is
+            signed in. It works on every plan with Next.js 15 and 16. The
+            sign-up, password and two-factor pages stay as they are.
+          </p>
+          <Snippet code="npm install @sentinelauth/nextjs" />
+          <p>
+            Your server signs in with your <strong>secret key</strong>. Add it
+            next to the other settings, without <code>NEXT_PUBLIC_</code> in the
+            name:
+          </p>
+          <Snippet
+            file=".env.local"
+            code={SERVER_FILES[".env.local"]}
+            language="env"
+          />
+          <p>One route handles sign-in, at exactly this path:</p>
+          <ServerFile path="app/api/auth/[...sentinel]/route.ts" />
+          <p>The proxy renews sessions before a page is made:</p>
+          <ServerFile path="proxy.ts" />
+          <p>In the layout, only the import changes:</p>
+          <ServerFile path="app/layout.tsx" />
+          <p>
+            Pages can now check the session on the server. <code>auth()</code>{" "}
+            works in route handlers and server actions too, and replaces{" "}
+            <code>RequireAuth</code> and the token check of step 8.
+          </p>
+          <ServerFile path="app/dashboard/page.tsx" />
+          <ServerFile path="app/dashboard/sign-out.tsx" />
+          <p>
+            Let the sign-in page ask the server as well. If it asked the
+            browser, the two could disagree and send people back and forth.
+          </p>
+          <ServerFile path="app/login/page.tsx" />
+          <ServerFile path="app/login/login-form.tsx" />
+          <p>
+            <strong>In production</strong>, your server has to tell us each
+            visitor&apos;s address. On Vercel it does so by itself. Elsewhere,
+            set <code>SENTINEL_VISITOR_IP</code>; until then, sign-in stops with
+            an error that names the setting. The{" "}
+            <a
+              href={`${SITE.GITHUB_URL}/tree/main/packages/nextjs#in-production-say-where-the-visitors-address-is`}
+            >
+              README
+            </a>{" "}
+            has the values for Cloudflare, nginx and others.
+          </p>
+        </div>
+      </section>
+
+      <section
         id="without-react"
         aria-labelledby="without-react-title"
         className="mt-12 scroll-mt-24 border-t border-[var(--color-border)] pt-8"
@@ -475,7 +549,8 @@ export default function QuickstartPage() {
             </li>
             <li>
               If your own server signs people in with the secret key (
-              <code>sk_…</code>), send each visitor&apos;s address in the{" "}
+              <code>sk_…</code>) and without <code>@sentinelauth/nextjs</code>,
+              send each visitor&apos;s address in the{" "}
               <code>X-SentinelAuth-Client-IP</code> header. Send the
               visitor&apos;s, not your proxy&apos;s. Without it, SentinelAuth
               can&apos;t tell your visitors apart, so it can&apos;t block

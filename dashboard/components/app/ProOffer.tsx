@@ -32,7 +32,7 @@ const PRO_FEATURES: { title: string; why: string }[] = [
     why: "Sign-in runs on auth.yourapp.com instead of ours.",
   },
   {
-    title: "HttpOnly cookie sessions",
+    title: "HttpOnly cookie sessions for any framework",
     why: "Scripts on your pages can\u2019t read the refresh token.",
   },
   {
