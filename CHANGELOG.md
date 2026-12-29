@@ -153,6 +153,8 @@ deployment) are listed by release date.
   visitor. The request log leaves out query strings.
 - The API's database user can only reach the tables that hold tenants' own data.
 - Every package was brought up to date; `pnpm audit --prod` reports nothing.
+- **The website and dashboard run on Next.js 16.** Security fixes for version 15 end
+  on 31 January 2027. Nothing changes for visitors or self-hosters.
 - Self-hosting: the containers sit on separate networks with fewer rights and
   capped logs, and Caddy limits request sizes. The local `docker-compose.yml`
   listens on this computer only. See the new update commands in

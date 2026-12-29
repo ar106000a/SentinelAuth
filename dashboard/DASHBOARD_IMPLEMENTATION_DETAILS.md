@@ -9,13 +9,13 @@ this is read.
 
 ## 1. What this is
 
-The tenant-admin dashboard for SentinelAuth, a Next.js 15 (App Router) +
+The tenant-admin dashboard for SentinelAuth, a Next.js 16 (App Router) +
 Tailwind v4 app living in the monorepo at `dashboard/`, separate from the
 SDK's end-user auth surface (`sdk/`, `packages/react/`). It talks to the
 `api` package's `/tenants/*` and `/dashboard/*` routes only — never the
 `/api/auth/*` end-user routes, which belong to the SDK's trust domain.
 
-Runs on port **3001** in dev (`next dev --turbopack -p 3001`) — this isn't
+Runs on port **3001** in dev (`next dev -p 3001`) — this isn't
 arbitrary, it's the exact origin the API's CORS config allows with
 credentials.
 
