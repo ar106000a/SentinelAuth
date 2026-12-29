@@ -9,6 +9,7 @@ import { SITE_URL } from "@/lib/env";
 const PAGES = [
   "/",
   "/quickstart",
+  "/risk-check",
   "/pricing",
   "/about",
   "/contact",

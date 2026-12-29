@@ -8,6 +8,11 @@ deployment) are listed by release date.
 
 ### Added
 
+- **Risk check API (beta)** for apps that keep their own login: the server asks
+  `POST /api/risk/checks` how risky a sign-in looks and reports how it ended. It
+  only reports, and gives no score without a history. Free, up to 50,000 checks a
+  month per app. With a "Risk check" page in the dashboard and a guide at
+  `/risk-check`. Migration `0020`; the Privacy Policy and Terms say what is stored.
 - **Light theme** for the website and the dashboard, with a switch in the
   header. Dark stays the default. The choice is kept in a cookie,
   `sentinel_theme`, set only when the switch is used and named in the Privacy Policy.

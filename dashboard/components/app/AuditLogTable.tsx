@@ -39,6 +39,9 @@ import { cn } from "@/lib/cn";
 
 const PAGE_SIZE = 20;
 
+export const filterInputClass =
+  "h-10 w-full min-w-0 rounded-[var(--radius-sm)] border border-[var(--color-border-strong)] bg-[var(--color-field)] px-3 text-sm text-[var(--color-text-primary)] outline-none transition-colors focus-visible:border-[var(--color-focus)] focus-visible:ring-2 focus-visible:ring-[var(--color-focus)] focus-visible:ring-offset-0";
+
 interface Filters {
   /** A single type, "group:<label>", "scored", or "" for all. */
   event: string;
@@ -80,7 +83,7 @@ function formatDateTime(value: string): string {
 }
 
 /** Debounce text filters so typing doesn't fire a request per keystroke. */
-function useDebounced<T>(value: T, ms: number): T {
+export function useDebounced<T>(value: T, ms: number): T {
   const [debounced, setDebounced] = useState(value);
   useEffect(() => {
     const t = setTimeout(() => setDebounced(value), ms);
@@ -148,9 +151,6 @@ export function AuditLogTable() {
     load(effective, page);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, page]);
-
-  const filterInputClass =
-    "h-10 w-full min-w-0 rounded-[var(--radius-sm)] border border-[var(--color-border-strong)] bg-[var(--color-field)] px-3 text-sm text-[var(--color-text-primary)] outline-none transition-colors focus-visible:border-[var(--color-focus)] focus-visible:ring-2 focus-visible:ring-[var(--color-focus)] focus-visible:ring-offset-0";
 
   const listedTypes = new Set(EVENT_GROUPS.flatMap((g) => g.types));
   const otherTypes = [...counts.keys()].filter((t) => !listedTypes.has(t));

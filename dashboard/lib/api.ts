@@ -555,6 +555,90 @@ export function fetchAuditEventTypes() {
   );
 }
 
+export type RiskCheckOutcome =
+  | "completed"
+  | "challenge_passed"
+  | "challenge_failed"
+  | "account_takeover";
+
+export type RiskCheckWarning =
+  | "no_outcomes"
+  | "devices_not_kept"
+  | "shared_device"
+  | "no_location"
+  | "same_address"
+  | "no_failures";
+
+/** Checks of apps that keep their own login (api/src/routes/risk.ts). */
+export interface RiskCheckReport {
+  days: number;
+  limit: number;
+  usedThisMonth: number;
+  totals: {
+    checks: number;
+    scored: number;
+    noHistory: number;
+    engineUnavailable: number;
+    users: number;
+    usersWithEnoughHistory: number;
+    withOutcome: number;
+    takeoversWithoutScore: number;
+  };
+  /** By hundredths, lowest first; scores nobody got are left out. */
+  scores: {
+    percent: number;
+    total: number;
+    confirmed: number;
+    failed: number;
+    takeovers: number;
+  }[];
+  warnings: RiskCheckWarning[];
+}
+
+export interface RiskCheckEntry {
+  id: string;
+  userId: string;
+  score: number | null;
+  status: string;
+  signals: string[];
+  outcome: RiskCheckOutcome | null;
+  ipAddress: string;
+  createdAt: string;
+}
+
+export interface RiskCheckPage {
+  entries: RiskCheckEntry[];
+  total: number;
+  page: number;
+  totalPages: number;
+}
+
+export const fetchRiskCheckReport = () =>
+  apiFetch<RiskCheckReport>(
+    "/dashboard/risk-check?days=30",
+    {},
+    { redirectOnAuthError: true }
+  );
+
+export function fetchRiskChecks(filters: Record<string, string>, page: number) {
+  const query = new URLSearchParams({ page: String(page) });
+  for (const [name, value] of Object.entries(filters)) {
+    if (value) query.set(name, value);
+  }
+  return apiFetch<RiskCheckPage>(`/dashboard/risk-check/checks?${query}`);
+}
+
+export const reportTakeover = (checkId: string) =>
+  apiFetch<unknown>(`/dashboard/risk-check/checks/${checkId}/takeover`, {
+    method: "POST",
+  });
+
+export const deleteRiskUser = (userId: string) =>
+  apiFetch<unknown>("/dashboard/risk-check/users/delete", {
+    method: "POST",
+    body: JSON.stringify({ userId }),
+  });
+
 export interface AnalyticsOverview {
   range: { days: number; from: string };
   riskThreshold: number;
@@ -703,9 +787,15 @@ export interface BillingOverview {
     emails: number;
     activeUsers: number;
     extraEmails: number;
+    riskChecks: number;
     resetsAt: string;
   };
-  limits: { emails: number; activeUsers: number; emailCeiling: number };
+  limits: {
+    emails: number;
+    activeUsers: number;
+    emailCeiling: number;
+    riskChecks: number;
+  };
   signupsPaused: boolean;
   extraEmails: {
     /** This app can turn extra emails on now. */

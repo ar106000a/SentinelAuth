@@ -30,6 +30,8 @@ export const tenantUsage = pgTable(
     // Distinct users who completed a sign-in. Kept as a number so it stays
     // right after a user is deleted.
     activeUsers: integer("active_users").notNull().default(0),
+    // Sign-ins scored through the risk check API.
+    riskChecks: integer("risk_checks").notNull().default(0),
     // Highest limit warning already emailed this month: 0, 80 or 100.
     emailsWarned: integer("emails_warned").notNull().default(0),
     usersWarned: integer("users_warned").notNull().default(0),
