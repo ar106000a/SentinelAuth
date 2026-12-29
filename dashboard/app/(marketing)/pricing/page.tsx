@@ -188,6 +188,15 @@ const questions: Question[] = [
     a: `On Pro, you can pay ${usd(PRICING.EXTRA_EMAILS_USD_PER_THOUSAND)} per 1,000 emails over the monthly limit. Turn them on in the dashboard and set a monthly maximum. They are added to your next bill, only full thousands are charged, and at your maximum they stop.`,
   },
   {
+    q: "What does the risk check API cost?",
+    a: (
+      <>
+        <Link href="/risk-check">The risk check API</Link> is free while it is
+        in beta. We&apos;ll email you at least 30 days before that changes.
+      </>
+    ),
+  },
+  {
     q: "What if I need more than Pro?",
     a: (
       <>

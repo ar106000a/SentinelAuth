@@ -64,7 +64,7 @@ The tenant's own backend never calls SentinelAuth to check a user. It verifies t
 | Setup command  | `packages/create-sentinelauth/` (`create-sentinelauth`) | Node 20+, no dependencies                              | `npm create sentinelauth`: a new Next.js app, or package, settings, pages and `SENTINELAUTH.md` in an existing project. Its pages come from `dashboard/lib/quickstart-files.ts` |
 | React bindings | `packages/react/` (`@sentinelauth/react`)               | React 18/19, SSR-safe                                  | `SentinelAuthProvider`, `useAuth`, `SignedIn` / `SignedOut` / `RequireAuth`, and React wrappers for every component                                                             |
 | Shared types   | `packages/types/`                                       | TypeScript                                             | Internal request/response types, bundled into the SDK since 0.2.0 (not published)                                                                                               |
-| Dashboard      | `dashboard/`                                            | Next.js 15                                             | Tenant admin portal: overview analytics, users, audit logs, API keys, settings (risk threshold, fail-open, allowed origins, transport, custom domain)                           |
+| Dashboard      | `dashboard/`                                            | Next.js 16                                             | Tenant admin portal: overview analytics, users, audit logs, API keys, settings (risk threshold, fail-open, allowed origins, transport, custom domain)                           |
 | Reference app  | `reference-app/`                                        | Next.js 16                                             | "Ledgerline", a complete themed demo tenant app                                                                                                                                 |
 | Sample app     | `sample-app/`                                           | Next.js 16                                             | Minimal integration test bed                                                                                                                                                    |
 | Deployment     | `docker-compose.yml`, `deploy/`                         | Docker Compose, Caddy                                  | Local stack; single-host production stack with automatic HTTPS                                                                                                                  |
@@ -85,13 +85,14 @@ flowchart LR
   F -- "/internal/*" --> L[X-Edge-Secret] --> R4[edge routes]
 ```
 
-| Route group    | Who calls it               | Examples                                                                                                                                                                                                                                                     |
-| -------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `/api/auth/*`  | End users, through the SDK | `register`, `verify-email`, `login`, `mfa/verify`, `mfa/resend`, `refresh`, `logout`, `forgot-password`, `reset-password`, `mfa/setup`, `mfa/confirm`, `mfa/enable`, `mfa/recovery-codes`, `mfa/recover`, `mfa/disable`, `transport-confirm`, `cookie-clear` |
-| `/tenants/*`   | New tenant admins          | `register`, `verify-email`, `forgot-password`, `reset-password`                                                                                                                                                                                              |
-| `/dashboard/*` | Dashboard                  | `login`, `mfa/*`, `security-link`, `me`, `settings`, `users`, `audit-logs`, `audit-logs/event-types`, `analytics/*` (overview, login volume, MFA rate, risk distribution), `keys/rotate`, `domain`, `domain/verify`                                          |
-| `/internal/*`  | Edge proxy                 | `domain-allowed` (on-demand TLS check)                                                                                                                                                                                                                       |
-| `/health`      | Monitoring                 | Postgres and Redis status                                                                                                                                                                                                                                    |
+| Route group    | Who calls it                            | Examples                                                                                                                                                                                                                                                     |
+| -------------- | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `/api/auth/*`  | End users, through the SDK              | `register`, `verify-email`, `login`, `mfa/verify`, `mfa/resend`, `refresh`, `logout`, `forgot-password`, `reset-password`, `mfa/setup`, `mfa/confirm`, `mfa/enable`, `mfa/recovery-codes`, `mfa/recover`, `mfa/disable`, `transport-confirm`, `cookie-clear` |
+| `/api/risk/*`  | Customers' servers, with the secret key | `checks`, `checks/:id/outcome`, `failures`, `users/delete`                                                                                                                                                                                                   |
+| `/tenants/*`   | New tenant admins                       | `register`, `verify-email`, `forgot-password`, `reset-password`                                                                                                                                                                                              |
+| `/dashboard/*` | Dashboard                               | `login`, `mfa/*`, `security-link`, `me`, `settings`, `users`, `audit-logs`, `audit-logs/event-types`, `analytics/*` (overview, login volume, MFA rate, risk distribution), `keys/rotate`, `domain`, `domain/verify`, `risk-check/*`                          |
+| `/internal/*`  | Edge proxy                              | `domain-allowed` (on-demand TLS check)                                                                                                                                                                                                                       |
+| `/health`      | Monitoring                              | Postgres and Redis status                                                                                                                                                                                                                                    |
 
 Code layout inside the API: **routes** parse and validate (Zod), **services** hold business logic with no HTTP context, **lib** holds Redis-backed detectors and helpers, **db** holds the schema, migrations and the tenant-scoped connection.
 
@@ -214,6 +215,16 @@ A background job rechecks domains every 6 hours. While a domain is `degraded`, t
 
 **Audit fields.** Every scored event records the score, `score_source` (model or fallback), `model_version` and the `risk_threshold` in force at the time.
 
+### Risk check API (beta)
+
+For apps that keep their own login. Their server calls `POST /api/risk/checks` after a correct password and gets a score, the signals and how much history there is. It only reports.
+
+- **History** is the app's own earlier checks with `learned = true` in `risk_checks`, read in one query. Nothing is copied to other tables, so deleting checks deletes what they taught. A check is learned when the sign-in completed with a score under 0.7 (or none), or when the user passed the app's own challenge. `account_takeover` unlearns that device.
+- **No made-up scores.** Without a history or without the engine the score is `null`, never the fallback above.
+- **Order:** history and Redis, release the connection, engine (1 second at most), then one transaction for the row and the month's count. No database connection waits for the engine.
+- **Limits:** 50,000 checks per app and month; 20 a second with bursts of 400. Reported wrong passwords have a bucket of their own and exist only in Redis, for an hour.
+- **Isolation:** every query on `risk_checks` goes through `withTenant()`, the dashboard's included. Only the daily purge doesn't.
+
 ---
 
 ## 7. Data model and tenant isolation
@@ -228,6 +239,7 @@ erDiagram
   users ||--o{ device_fingerprints : "known devices"
   tenants ||--o{ risk_logs : "audit trail"
   users |o--o{ risk_logs : "nulled on erasure"
+  tenants ||--o{ risk_checks : "sign-ins of its own login"
 ```
 
 | Table                   | Holds                                                                                                                                                                    |
@@ -242,6 +254,7 @@ erDiagram
 | `mfa_enrollments`       | Changes to two-factor that are not confirmed yet; deleted when they are or after 30 minutes                                                                              |
 | `device_fingerprints`   | Fingerprint hashes seen per user                                                                                                                                         |
 | `risk_logs`             | Append-only audit log: event type, score, MFA flag, IP, user agent, location, feature JSON                                                                               |
+| `risk_checks`           | Sign-ins scored through the risk check API: the customer's user ID, device hash, IP, location, score, signals, outcome. Rows with `learned` set are the user's history   |
 | `site_visits`           | How often each page of our own website was opened, per UTC day; totals only                                                                                              |
 
 **Audit event types:**
@@ -298,6 +311,8 @@ The full integration for a Next.js app is roughly ten small files:
 7. On the backend, verify `Authorization: Bearer <token>` against the tenant's JWKS URL (`/tenants/<id>/.well-known/jwks.json`) or its PEM public key (RS256, issuer `sentinelauth`). Client-side guards are UX only.
 
 Ledgerline (`reference-app/`) is the full worked example.
+
+An app that keeps its own login calls only the risk check API; the guide is the website's `/risk-check`.
 
 ---
 

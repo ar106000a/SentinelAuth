@@ -21,6 +21,7 @@ import {
   EXTRA_EMAILS,
   FOUNDING_APPS,
   PLANS,
+  RISK_CHECKS_PER_MONTH,
   type Limits,
 } from "../config/plans";
 import { ConflictError, ForbiddenError, NotFoundError } from "../utils/error";
@@ -136,13 +137,14 @@ export async function getUsage(tenantId: string, month = usageMonth()) {
       emails: tenantUsage.emails,
       activeUsers: tenantUsage.activeUsers,
       extraEmails: tenantUsage.extraEmails,
+      riskChecks: tenantUsage.riskChecks,
     })
     .from(tenantUsage)
     .where(
       and(eq(tenantUsage.tenantId, tenantId), eq(tenantUsage.month, month))
     )
     .limit(1);
-  return row ?? { emails: 0, activeUsers: 0, extraEmails: 0 };
+  return row ?? { emails: 0, activeUsers: 0, extraEmails: 0, riskChecks: 0 };
 }
 
 /** Whether new sign-ups are paused by a limit. */
@@ -326,9 +328,15 @@ export interface BillingOverview {
     activeUsers: number;
     /** Emails over the limit that will be charged for. */
     extraEmails: number;
+    riskChecks: number;
     resetsAt: string;
   };
-  limits: { emails: number; activeUsers: number; emailCeiling: number };
+  limits: {
+    emails: number;
+    activeUsers: number;
+    emailCeiling: number;
+    riskChecks: number;
+  };
   signupsPaused: boolean;
   extraEmails: {
     /** This app can turn extra emails on now. */
@@ -373,6 +381,7 @@ export async function getBillingOverview(
       emails: limits.emails,
       activeUsers: limits.activeUsers,
       emailCeiling: limits.emailCeiling,
+      riskChecks: RISK_CHECKS_PER_MONTH,
     },
     signupsPaused: signupsPaused(limits, usage),
     extraEmails: {

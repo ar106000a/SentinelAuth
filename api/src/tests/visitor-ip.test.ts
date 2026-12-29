@@ -34,6 +34,8 @@ const PASSWORD = "SecurePassword!123";
 const SERVER_US = "8.8.8.8";
 const PAKISTAN = "39.32.0.1";
 const BRITAIN = "81.2.69.142";
+// In Pakistan too, but the data doesn't know the city.
+const PAKISTAN_NO_CITY = "182.176.0.1";
 
 let tenantId: string;
 let userId: string;
@@ -264,6 +266,34 @@ describe("location checks", () => {
     const [features] = vi.mocked(getRiskScore).mock.lastCall!;
     expect(features.ip_address).toBe(BRITAIN);
     expect(features.geo_velocity_kmh).toBeGreaterThan(900);
+  });
+
+  it.each([
+    ["to", PAKISTAN, PAKISTAN_NO_CITY],
+    ["from", PAKISTAN_NO_CITY, PAKISTAN],
+  ])(
+    "doesn't flag a switch %s an address known only by its country",
+    async (_direction, before, now) => {
+      await signIn(viaServer(before));
+      await lastLoginWasAMinuteAgo();
+      await signIn(viaServer(now));
+
+      expect(await events("impossible_travel_detected")).toHaveLength(0);
+      const [features] = vi.mocked(getRiskScore).mock.lastCall!;
+      expect(features.ip_address).toBe(now);
+      expect(features.geo_lat).not.toBeNull();
+      expect(features.geo_velocity_kmh).toBe(0);
+    }
+  );
+
+  it("flags a jump between countries though neither city is known", async () => {
+    await signIn(viaServer(PAKISTAN_NO_CITY));
+    await lastLoginWasAMinuteAgo();
+    await signIn(viaServer(SERVER_US));
+
+    expect(await loggedAddresses("impossible_travel_detected")).toEqual([
+      SERVER_US,
+    ]);
   });
 
   it("doesn't flag anyone because the app's servers are in several countries", async () => {

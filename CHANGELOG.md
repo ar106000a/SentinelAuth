@@ -12,6 +12,11 @@ deployment) are listed by release date.
   `@sentinelauth/nextjs` 0.1.0, Next.js 15 and 16): refresh tokens in HttpOnly
   cookies on their domain, and `auth()` for server components and route handlers.
   Free on every plan. Needs the next SDK version.
+- **Risk check API (beta)** for apps that keep their own login: the server asks
+  `POST /api/risk/checks` how risky a sign-in looks and reports how it ended. It
+  only reports, and gives no score without a history. Free, up to 50,000 checks a
+  month per app. With a "Risk check" page in the dashboard and a guide at
+  `/risk-check`. Migration `0020`; the Privacy Policy and Terms say what is stored.
 - **Light theme** for the website and the dashboard, with a switch in the
   header. Dark stays the default. The choice is kept in a cookie,
   `sentinel_theme`, set only when the switch is used and named in the Privacy Policy.
@@ -152,6 +157,8 @@ deployment) are listed by release date.
   visitor. The request log leaves out query strings.
 - The API's database user can only reach the tables that hold tenants' own data.
 - Every package was brought up to date; `pnpm audit --prod` reports nothing.
+- **The website and dashboard run on Next.js 16.** Security fixes for version 15 end
+  on 31 January 2027. Nothing changes for visitors or self-hosters.
 - Self-hosting: the containers sit on separate networks with fewer rights and
   capped logs, and Caddy limits request sizes. The local `docker-compose.yml`
   listens on this computer only. See the new update commands in
@@ -281,6 +288,10 @@ deployment) are listed by release date.
 
 ### Fixed
 
+- **Two addresses in the same area no longer look like impossible travel**, such as
+  home Wi-Fi and then mobile data. IP addresses are located only roughly, so the
+  first 100 km between two sign-ins don't count. This also covers mobile addresses
+  that can only be placed in a country, not in a city.
 - An emailed sign-in code works for 10 minutes, as the email says. The sign-in it
   was for ended after 5.
 - The code step says that the sign-in looked unusual and that the account isn't

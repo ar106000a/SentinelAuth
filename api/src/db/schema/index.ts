@@ -4,6 +4,7 @@ export * from "./users";
 export * from "./sessions";
 export * from "./otp-tokens";
 export * from "./risk-logs";
+export * from "./risk-checks";
 export * from "./device-fingerprints";
 export * from "./refresh-token-history";
 export * from "./user-identities";

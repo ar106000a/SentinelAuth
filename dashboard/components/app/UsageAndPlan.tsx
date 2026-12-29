@@ -35,7 +35,7 @@ function formatDate(value: string) {
 const errorText = (err: unknown) =>
   err instanceof ApiError ? err.message : "Something went wrong. Try again.";
 
-function Meter({
+export function Meter({
   label,
   used,
   limit,
@@ -264,6 +264,13 @@ export function UsageAndPlan() {
             used={billing.usage.activeUsers}
             limit={billing.limits.activeUsers}
           />
+          {billing.usage.riskChecks > 0 && (
+            <Meter
+              label="Risk checks"
+              used={billing.usage.riskChecks}
+              limit={billing.limits.riskChecks}
+            />
+          )}
         </div>
       </Card>
 

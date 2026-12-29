@@ -28,6 +28,13 @@ export const EXTRA_EMAILS = {
   MAX_CAP_USD: 500,
 } as const;
 
+/**
+ * Risk checks (routes/risk.ts) an app gets per UTC calendar month while that
+ * API is in beta, whatever its plan. The guide and the pricing page say the
+ * same from dashboard/lib/pricing.ts; billing.test.ts checks they match.
+ */
+export const RISK_CHECKS_PER_MONTH = 50_000;
+
 /** The first apps of the beta get the founding discount. */
 export const FOUNDING_APPS = 50;
 

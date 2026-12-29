@@ -5,6 +5,7 @@
  * in the privacy policy hold. Starts with the API and runs daily:
  *   - risk_logs (security log: IP, device, location) older than
  *     RISK_LOG_RETENTION_DAYS;
+ *   - risk_checks (the same for apps with their own login), likewise;
  *   - device_fingerprints not seen for RISK_LOG_RETENTION_DAYS;
  *   - end-user sessions a day past their last possible expiry;
  *   - dashboard sessions past expiry;
@@ -28,6 +29,7 @@ export const RETENTION_INTERVAL_MS = 24 * 60 * 60 * 1000; // daily
 /** WHERE clauses per table. $1 is the retention period in days. */
 const PURGES = {
   risk_logs: `created_at < NOW() - ($1 || ' days')::interval`,
+  risk_checks: `created_at < NOW() - ($1 || ' days')::interval`,
   device_fingerprints: `last_seen_at < NOW() - ($1 || ' days')::interval`,
   sessions: `COALESCE(refresh_absolute_expires_at, expires_at) < NOW() - INTERVAL '1 day'`,
   tenant_sessions: `expires_at < NOW()`,

@@ -33,7 +33,8 @@ export async function getRiskScore(
   features: LoginFeatureVector,
   failOpen: boolean,
   traceId: string = randomUUID(),
-  onOutcome?: (outcome: RiskScoreOutcome) => void
+  onOutcome?: (outcome: RiskScoreOutcome) => void,
+  timeoutMs: number = env.AI_ENGINE_TIMEOUT_MS
 ): Promise<number> {
   const startedAt = Date.now();
   traceFlowEvent({
@@ -50,7 +51,7 @@ export async function getRiskScore(
       `${env.AI_ENGINE_URL}/infer`,
       features,
       {
-        timeout: env.AI_ENGINE_TIMEOUT_MS,
+        timeout: timeoutMs,
         headers: { "X-Request-ID": traceId },
       }
     );

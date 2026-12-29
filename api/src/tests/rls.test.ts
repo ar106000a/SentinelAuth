@@ -7,6 +7,7 @@ import {
   otpTokens,
   riskLogs,
   deviceFingerprints,
+  riskChecks,
 } from "../db/schema";
 import { withTenant } from "../db/with-tenant";
 import { drizzle } from "drizzle-orm/node-postgres";
@@ -64,6 +65,17 @@ afterAll(async () => {
   //   await pool.end(); //setup.ts is ending the pool globally for all test files
 });
 
+const riskCheck = (tenantId: string) => ({
+  tenantId,
+  userId: "same-id-in-both-apps",
+  deviceHash: "hash",
+  ipAddress: "39.32.0.1",
+  status: "no_history",
+  signals: [],
+  missing: [],
+  history: "none",
+});
+
 describe("RLS tenant isolation", () => {
   it("tenant A can only see their own users", async () => {
     const result = await withTenant(tenantAId, async (client: PoolClient) => {
@@ -102,11 +114,50 @@ describe("RLS tenant isolation", () => {
   });
 
   it("queries without tenant context return zero rows under app_user", async () => {
-    const tables = [users, sessions, otpTokens, riskLogs, deviceFingerprints];
+    await adminDb.insert(riskChecks).values(riskCheck(tenantAId));
+    const tables = [
+      users,
+      sessions,
+      otpTokens,
+      riskLogs,
+      deviceFingerprints,
+      riskChecks,
+    ];
 
     for (const table of tables) {
       await expect(db.select().from(table)).resolves.toHaveLength(0);
     }
+  });
+});
+
+describe("risk checks of two apps", () => {
+  it("are out of each other's reach, also for the same user ID", async () => {
+    await adminDb.insert(riskChecks).values(riskCheck(tenantBId));
+    const seen = await withTenant(tenantAId, (client) =>
+      drizzle(client, { schema }).select().from(riskChecks)
+    );
+    expect(new Set(seen.map((row) => row.tenantId))).toEqual(
+      new Set([tenantAId])
+    );
+    const deleted = await withTenant(tenantAId, (client) =>
+      drizzle(client, { schema })
+        .delete(riskChecks)
+        .where(eq(riskChecks.tenantId, tenantBId))
+        .returning()
+    );
+    expect(deleted).toEqual([]);
+  });
+
+  it("can't be written for another app", async () => {
+    await expect(
+      withTenant(tenantAId, (client) =>
+        drizzle(client, { schema })
+          .insert(riskChecks)
+          .values(riskCheck(tenantBId))
+      )
+    ).rejects.toMatchObject({
+      cause: { message: expect.stringContaining("row-level security") },
+    });
   });
 });
 

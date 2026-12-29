@@ -13,6 +13,8 @@ export const PRICING = {
   PRO_MONTHLY_EMAILS: 50_000,
   /** Pro apps can choose to pay for emails over the limit. Full thousands only. */
   EXTRA_EMAILS_USD_PER_THOUSAND: 0.5,
+  /** The risk check API while it is in beta, on every plan. */
+  RISK_CHECKS_PER_MONTH: 50_000,
   /** The first apps created during the beta get the founding discount. */
   FOUNDING_APPS: 50,
   FOUNDING_DISCOUNT_PERCENT: 50,
