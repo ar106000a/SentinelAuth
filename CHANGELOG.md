@@ -277,6 +277,10 @@ deployment) are listed by release date.
 
 ### Fixed
 
+- **Two addresses in the same area no longer look like impossible travel**, such as
+  home Wi-Fi and then mobile data. IP addresses are located only roughly, so the
+  first 100 km between two sign-ins don't count. This also covers mobile addresses
+  that can only be placed in a country, not in a city.
 - An emailed sign-in code works for 10 minutes, as the email says. The sign-in it
   was for ended after 5.
 - The code step says that the sign-in looked unusual and that the account isn't

@@ -1,6 +1,16 @@
 const EARTH_RADIUS_KM = 6371;
 const IMPOSSIBLE_TRAVEL_THRESHOLD_KMH = 900; // commercial jet speed
 
+/**
+ * How far apart two addresses can be placed although nobody moved: about 50 km
+ * of error for each. In the GeoIP data, most addresses with a known city have
+ * an accuracy radius of 50 km or less.
+ */
+const LOCATION_ERROR_KM = 100;
+
+/** Shorter times count as this long: clocks can be slightly off. */
+const MIN_ELAPSED_MS = 60 * 1000;
+
 export function haversineDistanceKm(
   lat1: number,
   lng1: number,
@@ -21,6 +31,10 @@ export function haversineDistanceKm(
   return EARTH_RADIUS_KM * c;
 }
 
+/**
+ * The slowest speed in km/h that explains both sign-ins, given how roughly IP
+ * addresses are located. 0 when a location or the previous sign-in is unknown.
+ */
 export function computeGeoVelocity(
   previousLat: number | null,
   previousLng: number | null,
@@ -46,16 +60,14 @@ export function computeGeoVelocity(
     currentLng
   );
 
-  // Time elapsed in hours
-  const elapsedMs = Date.now() - previousLoginAt.getTime();
-  const elapsedHours = elapsedMs / (1000 * 60 * 60);
+  const travelledKm = Math.max(0, distanceKm - LOCATION_ERROR_KM);
 
-  // Avoid division by zero — if logins are within 1 second, treat as same session
-  if (elapsedHours < 1 / 3600) {
-    return 0.0;
-  }
+  const elapsedMs = Math.max(
+    MIN_ELAPSED_MS,
+    Date.now() - previousLoginAt.getTime()
+  );
 
-  return distanceKm / elapsedHours;
+  return travelledKm / (elapsedMs / (1000 * 60 * 60));
 }
 
 export function isImpossibleTravel(velocityKmh: number): boolean {

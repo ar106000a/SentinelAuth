@@ -166,6 +166,7 @@ describe("Impossible travel detection", () => {
     await adminDb
       .update(users)
       .set({
+        lastLoginIp: "111.68.96.1",
         lastLoginLat: "33.6844",
         lastLoginLng: "73.0479",
         lastLoginAt: new Date(Date.now() - 60 * 1000), // 1 minute ago

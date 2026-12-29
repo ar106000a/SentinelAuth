@@ -30,7 +30,7 @@ import {
   isVelocityAnomalyFlagged,
   recordLoginAttempt,
 } from "../lib/velocity-anomaly";
-import { lookupIp } from "../lib/geoip";
+import { lookupIp, onlySameCountryKnown } from "../lib/geoip";
 import { computeHourFamiliarity } from "../lib/hour-familiarity";
 import { computeGeoVelocity, isImpossibleTravel } from "../lib/geo-velocity";
 import { takeSignInCode } from "../lib/account-limits";
@@ -258,13 +258,15 @@ export async function completeLogin(
   const previousLng = user.lastLoginLng ? parseFloat(user.lastLoginLng) : null;
   const previousLoginAt = user.lastLoginAt;
 
-  const geoVelocityKmh = computeGeoVelocity(
-    previousLat,
-    previousLng,
-    previousLoginAt,
-    currentLocation?.lat ?? null,
-    currentLocation?.lng ?? null
-  );
+  const geoVelocityKmh = onlySameCountryKnown(user.lastLoginIp, ipAddress)
+    ? 0
+    : computeGeoVelocity(
+        previousLat,
+        previousLng,
+        previousLoginAt,
+        currentLocation?.lat ?? null,
+        currentLocation?.lng ?? null
+      );
   const impossibleTravel = isImpossibleTravel(geoVelocityKmh);
 
   // Record the attempt for velocity anomaly detection, and check whether an
