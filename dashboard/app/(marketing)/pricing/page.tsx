@@ -77,7 +77,7 @@ const plansFor = (phase: Phase, foundingOpen: boolean): Plan[] => [
       `Optional extra emails: ${usd(PRICING.EXTRA_EMAILS_USD_PER_THOUSAND)} per 1,000, with a maximum you set`,
       "Everything in Free",
       "Your own auth domain (auth.yourapp.com)",
-      "HttpOnly cookie sessions on that domain",
+      "HttpOnly cookie sessions for any framework",
       "Email support",
     ],
     cta: {

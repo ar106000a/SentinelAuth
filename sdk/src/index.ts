@@ -303,7 +303,14 @@ export class SentinelAuth extends EventTarget {
         { email, password, fingerprint }
       );
     } catch (err) {
-      if (target.baseUrl !== apiTarget.baseUrl && err instanceof TypeError) {
+      // Not around the page's own server (@sentinelauth/nextjs): the refresh
+      // token would end up in the page, and the server would know no session.
+      const isOwnServer = target.baseUrl === globalThis.location?.origin;
+      if (
+        target.baseUrl !== apiTarget.baseUrl &&
+        !isOwnServer &&
+        err instanceof TypeError
+      ) {
         await this.sessionManager.clearPreferHost();
         target = apiTarget;
         result = await this.http.postWithTarget<LoginResponse>(

@@ -218,6 +218,138 @@ export async function GET(req: Request) {
 `,
 } as const;
 
+/**
+ * What changes when the app's own server keeps the session. The same files are
+ * in packages/nextjs/example, and a test there compares them.
+ */
+export const SERVER_FILES = {
+  ".env.local": `
+SENTINEL_SECRET_KEY=sk_your_key
+`,
+
+  "app/api/auth/[...sentinel]/route.ts": `
+export { GET, POST } from "@sentinelauth/nextjs";
+`,
+
+  "proxy.ts": `
+import { sentinelProxy } from "@sentinelauth/nextjs";
+
+// Keeps people signed in. On Next.js 15 this file is middleware.ts, and the
+// function is called middleware.
+export const proxy = sentinelProxy();
+
+export const config = {
+  matcher: ["/((?!api/auth|_next/static|_next/image|favicon.ico).*)"],
+};
+`,
+
+  "app/layout.tsx": `
+import { SentinelAuthProvider } from "@sentinelauth/nextjs/client";
+
+export default function RootLayout({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
+  return (
+    <html lang="en">
+      <body>
+        <SentinelAuthProvider
+          apiUrl={process.env.NEXT_PUBLIC_SENTINEL_API_URL!}
+          publishableKey={process.env.NEXT_PUBLIC_SENTINEL_PUBLISHABLE_KEY!}
+        >
+          {children}
+        </SentinelAuthProvider>
+      </body>
+    </html>
+  );
+}
+`,
+
+  "app/login/page.tsx": `
+import { auth } from "@sentinelauth/nextjs";
+import Link from "next/link";
+import { redirect } from "next/navigation";
+import { LoginForm } from "./login-form";
+
+export default async function LoginPage() {
+  // The server decides here too. If this page asked useAuth() and the dashboard
+  // auth(), they could disagree and send people back and forth.
+  if (await auth()) redirect("/dashboard");
+
+  return (
+    <main style={{ width: "100%", maxWidth: 400, margin: "4rem auto" }}>
+      <h1>Sign in</h1>
+      <LoginForm />
+      <p>
+        New here? <Link href="/signup">Create an account</Link>
+      </p>
+    </main>
+  );
+}
+`,
+
+  "app/login/login-form.tsx": `
+"use client";
+import { SentinelAuthLoginFlow } from "@sentinelauth/react";
+import { useRouter } from "next/navigation";
+
+// Loads the page afresh: Next.js may have fetched it before the sign-in.
+const enter = () => window.location.assign("/dashboard");
+
+export function LoginForm() {
+  const router = useRouter();
+  return (
+    <SentinelAuthLoginFlow
+      onSuccess={enter}
+      onForgotPassword={() => router.push("/forgot-password")}
+    />
+  );
+}
+`,
+
+  "app/dashboard/page.tsx": `
+import { auth } from "@sentinelauth/nextjs";
+import Link from "next/link";
+import { redirect } from "next/navigation";
+import { SignOut } from "./sign-out";
+
+export default async function Dashboard() {
+  const session = await auth();
+  if (!session) redirect("/login");
+
+  return (
+    <main style={{ width: "100%", maxWidth: 400, margin: "4rem auto" }}>
+      <h1>Dashboard</h1>
+      <p>Signed in as {session.user.email}</p>
+      <p>
+        <Link href="/dashboard/security">Two-factor authentication</Link>
+      </p>
+      <SignOut />
+    </main>
+  );
+}
+`,
+
+  "app/dashboard/sign-out.tsx": `
+"use client";
+import { SentinelAuthLogoutButton } from "@sentinelauth/react";
+
+// Loads the next page afresh, so that nothing of the signed-in pages is left.
+const leave = () => window.location.assign("/login");
+
+export function SignOut() {
+  return (
+    <SentinelAuthLogoutButton
+      label="Sign out"
+      onSuccess={leave}
+      onError={leave}
+    />
+  );
+}
+`,
+} as const;
+
 /** The same pages without a framework, for a bundler such as Vite. */
 export const PLAIN_FILES = {
   "auth.js": `

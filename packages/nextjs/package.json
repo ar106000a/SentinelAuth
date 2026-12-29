@@ -1,0 +1,79 @@
+{
+  "name": "@sentinelauth/nextjs",
+  "version": "0.1.0",
+  "description": "SentinelAuth for Next.js servers: sessions in HttpOnly cookies on your own domain, and auth() in server components, route handlers and proxy.",
+  "main": "dist/index.js",
+  "module": "dist/index.mjs",
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "tsup",
+    "dev": "tsup --watch",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src",
+    "test": "vitest run",
+    "prepublishOnly": "pnpm run build && pnpm run test"
+  },
+  "peerDependencies": {
+    "@sentinelauth/react": "workspace:^",
+    "next": "^15.0.0 || ^16.0.0",
+    "react": "^18.0.0 || ^19.0.0"
+  },
+  "dependencies": {
+    "jose": "^6.0.0"
+  },
+  "devDependencies": {
+    "@sentinelauth/react": "workspace:^",
+    "@sentinelauth/sdk": "workspace:^",
+    "@testing-library/react": "^16.3.2",
+    "@types/node": "^22.10.0",
+    "@types/react": "^19.2.14",
+    "jsdom": "^25.0.1",
+    "next": "16.5.3",
+    "react": "^19.2.4",
+    "react-dom": "^19.2.4",
+    "tsup": "^8.5.1",
+    "typescript": "^5.9.3",
+    "vite": "^8.1.7",
+    "vitest": "^4.1.12"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.mjs",
+      "require": "./dist/index.js"
+    },
+    "./client": {
+      "types": "./dist/client.d.ts",
+      "import": "./dist/client.mjs",
+      "require": "./dist/client.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "keywords": [
+    "authentication",
+    "auth",
+    "nextjs",
+    "session",
+    "cookies",
+    "login",
+    "sentinelauth"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ar106000a/SentinelAuth.git",
+    "directory": "packages/nextjs"
+  },
+  "homepage": "https://github.com/ar106000a/SentinelAuth/tree/main/packages/nextjs#readme",
+  "bugs": {
+    "url": "https://github.com/ar106000a/SentinelAuth/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

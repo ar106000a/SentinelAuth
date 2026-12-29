@@ -26,6 +26,8 @@ COPY reference-app/package.json reference-app/
 COPY packages/types/package.json packages/types/
 COPY packages/react/package.json packages/react/
 COPY packages/create-sentinelauth/package.json packages/create-sentinelauth/
+COPY packages/nextjs/package.json packages/nextjs/
+COPY packages/nextjs/example/package.json packages/nextjs/example/
 RUN --mount=type=cache,id=pnpm,target=/pnpm/store pnpm install --frozen-lockfile
 
 # ── Shared packages ─────────────────────────────────────────────────────────

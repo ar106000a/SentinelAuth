@@ -1,13 +1,17 @@
 # Changelog
 
 Published packages (`@sentinelauth/sdk`, `@sentinelauth/react`,
-`create-sentinelauth`) are listed by version. Changes to the hosted platform (Core API, AI engine, dashboard,
+`@sentinelauth/nextjs`, `create-sentinelauth`) are listed by version. Changes to the hosted platform (Core API, AI engine, dashboard,
 deployment) are listed by release date.
 
 ## Unreleased
 
 ### Added
 
+- **Sessions on the customer's own Next.js server** (new package
+  `@sentinelauth/nextjs` 0.1.0, Next.js 15 and 16): refresh tokens in HttpOnly
+  cookies on their domain, and `auth()` for server components and route handlers.
+  Free on every plan. Needs the next SDK version.
 - **Light theme** for the website and the dashboard, with a switch in the
   header. Dark stays the default. The choice is kept in a cookie,
   `sentinel_theme`, set only when the switch is used and named in the Privacy Policy.

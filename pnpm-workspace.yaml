@@ -5,6 +5,7 @@ packages:
   - "sample-app"
   - "reference-app"
   - "packages/*"
+  - "packages/nextjs/example"
 # Fixed versions of packages that other packages bring in and still ask for in a
 # version with a known security hole. Remove a line once `pnpm audit` stays clean
 # without it.
