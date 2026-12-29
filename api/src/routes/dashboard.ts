@@ -21,6 +21,7 @@ import {
 } from "../validators/mfa.validator";
 import { noStore, readBody, twoFactorSettings } from "./two-factor";
 import ownerRoutes from "./owner";
+import riskCheckReportRoutes from "./risk-check-report";
 import { findOwner } from "../services/owner.service";
 import { deleteCookie, setCookie } from "hono/cookie";
 import type { Context } from "hono";
@@ -237,6 +238,7 @@ dashboard.route(
 );
 
 dashboard.route("/owner", ownerRoutes);
+dashboard.route("/risk-check", riskCheckReportRoutes);
 
 // The button behind a link in our emails ("This wasn't me"). The link is the
 // proof: whoever opens it needn't be signed in, or have a dashboard at all.

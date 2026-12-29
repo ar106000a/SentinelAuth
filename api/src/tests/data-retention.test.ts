@@ -6,6 +6,7 @@ import { adminDb } from "../db/index.js";
 import {
   deviceFingerprints,
   otpTokens,
+  riskChecks,
   riskLogs,
   sessions,
   tenants,
@@ -39,6 +40,32 @@ async function ids<T extends { id: string }>(rows: Promise<T[]>) {
 }
 
 describe("data retention", () => {
+  it("purges risk checks with the security log", async () => {
+    const days = env.RISK_LOG_RETENTION_DAYS;
+    const check = (createdAt: Date) => ({
+      tenantId,
+      userId: "user_1",
+      deviceHash: "hash",
+      ipAddress: "1.2.3.4",
+      status: "no_history",
+      signals: [],
+      missing: [],
+      history: "none",
+      createdAt,
+    });
+    const [old, recent] = await adminDb
+      .insert(riskChecks)
+      .values([check(ago(days + 1)), check(ago(days - 1))])
+      .returning();
+    const result = await runDataRetention();
+    expect(result.risk_checks).toBeGreaterThanOrEqual(1);
+    const left = await ids(
+      adminDb.select().from(riskChecks).where(eq(riskChecks.tenantId, tenantId))
+    );
+    expect(left).toContain(recent.id);
+    expect(left).not.toContain(old.id);
+  });
+
   it("purges only what is past its retention period", async () => {
     const days = env.RISK_LOG_RETENTION_DAYS;
     const [oldLog, newLog] = await adminDb

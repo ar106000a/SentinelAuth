@@ -136,6 +136,37 @@ const sections: LegalSection[] = [
           </li>
         </ul>
 
+        <h3>Users of apps with their own login (risk check API)</h3>
+        <p>
+          Some apps keep their own login and only ask us how risky a sign-in
+          looks. You may never see our name there. For each sign-in the app
+          sends us, on its behalf, we store:
+        </p>
+        <ul>
+          <li>
+            the app&apos;s ID for you, which must not be an email address, and
+            the time;
+          </li>
+          <li>
+            your IP address, the approximate location looked up from it as
+            described above and, if the app sends it, the browser&apos;s
+            user-agent string;
+          </li>
+          <li>
+            a random device identifier that the app made, stored only as a hash;
+          </li>
+          <li>
+            the risk score, the signals behind it, and what the app tells us
+            about how the sign-in ended.
+          </li>
+        </ul>
+        <p>
+          We compare a sign-in with your earlier ones in the same app, never
+          with other apps. Wrong passwords that the app reports are only
+          counted, for an hour. Apps must not send us your password, name or
+          email address.
+        </p>
+
         <h3>Website visitors</h3>
         <p>
           We don&apos;t use advertising or social-media trackers, or any outside
@@ -180,8 +211,9 @@ const sections: LegalSection[] = [
         <p>
           We do not sell personal data, share it for advertising, or use it to
           build profiles for anyone else. The risk model was trained on
-          synthetic data, and we do not use customer data to train it. If that
-          changes, we will update this policy and tell tenants beforehand.
+          synthetic data, and we do not use customer data to train it, including
+          what apps tell us about how a sign-in ended. If that changes, we will
+          update this policy and tell tenants beforehand.
         </p>
         <p>
           Where laws such as the GDPR require a legal basis: for tenant accounts
@@ -211,6 +243,11 @@ const sections: LegalSection[] = [
           deletes an account. If you think a decision was wrong, contact the app
           you were signing in to; they can see the sign-in in their audit log
           and contact us.
+        </p>
+        <p>
+          Apps that use only our risk check API get the score and the signals,
+          and decide themselves what to do. We don&apos;t let anyone in or keep
+          anyone out there.
         </p>
       </>
     ),
@@ -373,6 +410,10 @@ const sections: LegalSection[] = [
               <td>{LEGAL.SECURITY_LOG_RETENTION}, then deleted</td>
             </tr>
             <tr>
+              <td>Sign-ins checked through the risk check API</td>
+              <td>{LEGAL.SECURITY_LOG_RETENTION}, then deleted</td>
+            </tr>
+            <tr>
               <td>Remembered devices</td>
               <td>Deleted after {LEGAL.SECURITY_LOG_RETENTION} unused</td>
             </tr>
@@ -408,8 +449,9 @@ const sections: LegalSection[] = [
           user&apos;s sign-in records lose the link to the account, the IP
           address, the browser and the location. What is left only shows the
           tenant that a sign-in happened, and is deleted when it reaches{" "}
-          {LEGAL.SECURITY_LOG_RETENTION}. Deleted data disappears from backups
-          as they expire.
+          {LEGAL.SECURITY_LOG_RETENTION}. When an app deletes a user from the
+          risk check, all their checks are deleted straight away. Deleted data
+          disappears from backups as they expire.
         </p>
       </>
     ),

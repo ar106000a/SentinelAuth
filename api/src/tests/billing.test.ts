@@ -22,7 +22,12 @@ const mail = vi.hoisted(() => ({
 vi.mock("../services/email.service.js", () => mail);
 
 import { env } from "../config/env.js";
-import { EXTRA_EMAILS, FOUNDING_APPS, PLANS } from "../config/plans.js";
+import {
+  EXTRA_EMAILS,
+  FOUNDING_APPS,
+  PLANS,
+  RISK_CHECKS_PER_MONTH,
+} from "../config/plans.js";
 import { adminDb } from "../db/index.js";
 import {
   riskLogs,
@@ -744,4 +749,5 @@ it("enforces the numbers the pricing page publishes", () => {
     EXTRA_EMAILS.USD_PER_THOUSAND
   );
   expect(published("FOUNDING_APPS")).toBe(FOUNDING_APPS);
+  expect(published("RISK_CHECKS_PER_MONTH")).toBe(RISK_CHECKS_PER_MONTH);
 });

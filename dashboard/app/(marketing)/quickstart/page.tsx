@@ -274,6 +274,15 @@ const nextSteps: { title: string; body: ReactNode }[] = [
     ),
   },
   {
+    title: "Keep your own login",
+    body: (
+      <>
+        Already have one? The <Link href="/risk-check">risk check API</Link>{" "}
+        only scores its sign-ins. In beta.
+      </>
+    ),
+  },
+  {
     title: "Match your brand",
     body: (
       <>

@@ -114,6 +114,24 @@ const sections: LegalSection[] = [
           <li>Follow the laws that apply to your app and your users.</li>
         </ul>
         <p>
+          If you use the <Link href="/risk-check">risk check API</Link> with
+          your own login, you also agree to:
+        </p>
+        <ul>
+          <li>
+            Say so in your privacy notice, and send us no names or email
+            addresses as user IDs.
+          </li>
+          <li>
+            Delete a user&apos;s data here too, through the API or the
+            dashboard, when they delete their account with you.
+          </li>
+          <li>
+            While it is in beta, not refuse or lock out anyone because of the
+            score alone. Ask for another proof instead, such as an emailed code.
+          </li>
+        </ul>
+        <p>
           Your data stays yours. We use it only to provide and secure the
           Service.
         </p>

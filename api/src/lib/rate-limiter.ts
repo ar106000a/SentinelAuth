@@ -60,6 +60,24 @@ export const SESSION_RATE_LIMITS: ApiRateLimits = {
 };
 
 /**
+ * The risk check API. An app may use as much of it as of our own sign-in,
+ * which asks the same risk engine.
+ */
+export const RISK_CHECK_RATE_LIMITS: ApiRateLimits = {
+  ip: { name: "risk", maxTokens: 40, refillRate: 2 },
+  tenant: { name: "risk", maxTokens: 400, refillRate: 20 },
+};
+
+/**
+ * Wrong passwords reported to it. Separate, so that an attack on an app's
+ * login doesn't use up the checks of the people who get in.
+ */
+export const RISK_FAILURE_RATE_LIMITS: ApiRateLimits = {
+  ip: { name: "risk_failure", maxTokens: 40, refillRate: 2 },
+  tenant: { name: "risk_failure", maxTokens: 400, refillRate: 20 },
+};
+
+/**
  * New accounts in customers' apps, on top of the sign-in limits. Every sign-up
  * emails whatever address was typed in, so without this a script could have us
  * email thousands of strangers an hour, and the bounces would stop email for

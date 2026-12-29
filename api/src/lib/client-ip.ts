@@ -91,12 +91,19 @@ PRIVATE_ADDRESSES.addSubnet("fe80::", 10, "ipv6");
 export function visitorIp(c: Context): string | null {
   if (!c.get("isTenantServer")) return clientIp(c);
 
-  const ip = withoutMapping((c.req.header(CLIENT_IP_HEADER) ?? "").trim());
-  const version = isIP(ip);
-  if (version === 0 || ip.includes("%")) return null;
-  return PRIVATE_ADDRESSES.check(ip, version === 4 ? "ipv4" : "ipv6")
-    ? null
-    : ip;
+  const ip = plainIp(c.req.header(CLIENT_IP_HEADER) ?? "");
+  return ip === null || isPrivateIp(ip) ? null : ip;
+}
+
+/** One address, written the usual way; null when the text is anything else. */
+export function plainIp(text: string): string | null {
+  const ip = withoutMapping(text.trim());
+  return isIP(ip) === 0 || ip.includes("%") ? null : ip;
+}
+
+/** Whether the address belongs to a private network, or to the machine itself. */
+export function isPrivateIp(ip: string): boolean {
+  return PRIVATE_ADDRESSES.check(ip, isIP(ip) === 4 ? "ipv4" : "ipv6");
 }
 
 /**

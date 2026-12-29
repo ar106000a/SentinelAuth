@@ -19,6 +19,8 @@ import {
   DEFAULT_RATE_LIMIT,
   AUTH_RATE_LIMIT,
   MAINT_RATE_LIMIT,
+  RISK_CHECK_RATE_LIMITS,
+  RISK_FAILURE_RATE_LIMITS,
   SESSION_RATE_LIMITS,
   SIGN_IN_RATE_LIMITS,
   ApiRateLimits,
@@ -38,6 +40,7 @@ import {
 } from "./middleware/tenant-origin";
 import authRoutes from "./routes/auth";
 import oauthRoutes from "./routes/oauth";
+import riskRoutes from "./routes/risk";
 import { adminPool, pool } from "./db";
 import { assertRlsEnabled } from "./db/assert-rls";
 import { redis } from "./lib/redis";
@@ -132,6 +135,8 @@ const SESSION_PATHS = new Set([
 function apiRateLimits(c: Context): ApiRateLimits {
   if (SESSION_PATHS.has(c.req.path)) return SESSION_RATE_LIMITS;
   if (c.req.path.startsWith("/api/auth/")) return SIGN_IN_RATE_LIMITS;
+  if (c.req.path === "/api/risk/failures") return RISK_FAILURE_RATE_LIMITS;
+  if (c.req.path.startsWith("/api/risk/")) return RISK_CHECK_RATE_LIMITS;
   return { ip: DEFAULT_RATE_LIMIT, tenant: DEFAULT_RATE_LIMIT };
 }
 
@@ -161,6 +166,7 @@ app.use("/api/*", apiTenantRateLimit(apiRateLimits));
 app.route("/health", healthRoutes);
 app.route("/tenants", tenantRoutes);
 app.route("/api/auth", authRoutes);
+app.route("/api/risk", riskRoutes);
 app.route("/oauth", oauthRoutes);
 app.route("/dashboard", dashboardRoutes);
 // Edge-only routes (Section 7.10): outside /api, so no tenantContext and no
