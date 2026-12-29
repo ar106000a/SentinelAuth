@@ -19,7 +19,7 @@ import { riskChecks, tenantUsage, type RiskCheck } from "../db/schema";
 import { withTenant } from "../db/with-tenant";
 import { isPrivateIp, subscriberOf } from "../lib/client-ip";
 import { computeGeoVelocity, isImpossibleTravel } from "../lib/geo-velocity";
-import { lookupIp } from "../lib/geoip";
+import { lookupIp, onlySameCountryKnown } from "../lib/geoip";
 import { computeHourFamiliarity } from "../lib/hour-familiarity";
 import { redis } from "../lib/redis";
 import {
@@ -113,7 +113,7 @@ const recentFailures = (tenantId: string, userId: string) =>
 
 type PastSignIn = Pick<
   RiskCheck,
-  "createdAt" | "deviceHash" | "geoLat" | "geoLng"
+  "createdAt" | "deviceHash" | "ipAddress" | "geoLat" | "geoLng"
 >;
 
 /** The user's last sign-ins that we learned from, newest first. */
@@ -126,6 +126,7 @@ const historyOf = (
     .select({
       createdAt: riskChecks.createdAt,
       deviceHash: riskChecks.deviceHash,
+      ipAddress: riskChecks.ipAddress,
       geoLat: riskChecks.geoLat,
       geoLng: riskChecks.geoLng,
     })
@@ -166,13 +167,15 @@ function featuresOf(
     hourFrequencyScore: computeHourFamiliarity(hours, loginHour),
     geoLat: here?.lat ?? null,
     geoLng: here?.lng ?? null,
-    geoVelocityKmh: computeGeoVelocity(
-      place(last?.geoLat),
-      place(last?.geoLng),
-      last?.createdAt ?? null,
-      here?.lat ?? null,
-      here?.lng ?? null
-    ),
+    geoVelocityKmh: onlySameCountryKnown(last?.ipAddress ?? null, input.ip)
+      ? 0
+      : computeGeoVelocity(
+          place(last?.geoLat),
+          place(last?.geoLng),
+          last?.createdAt ?? null,
+          here?.lat ?? null,
+          here?.lng ?? null
+        ),
     isNewDevice: !past.some((p) => p.deviceHash === deviceHash),
     velocityAnomaly: counted.manyAddresses,
     recentFailedAttempts: counted.failures,
