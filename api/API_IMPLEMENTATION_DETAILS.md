@@ -366,7 +366,7 @@ The assembled feature vector is transmitted via POST to `${env.AI_ENGINE_URL}/in
   $$\Delta\sigma = 2 \arcsin\left(\sqrt{\sin^2\left(\frac{\Delta\phi}{2}\right) + \cos(\phi_1)\cos(\phi_2)\sin^2\left(\frac{\Delta\lambda}{2}\right)}\right)$$
   $$d = R \cdot \Delta\sigma$$
 - Computes velocity in km/h: $v = \frac{\max(0,\ d - 100\text{ km})}{\max(\Delta t,\ 1\text{ min})}$. The 100 km allow for how roughly IP addresses are located, about 50 km for each. Times under a minute count as a minute.
-- Velocity is 0 when both addresses are in the same country and the city of at least one is unknown (`onlySameCountryKnown()` in `src/lib/geoip.ts`, looked up from `lastLoginIp`). The data puts such an address at one fixed point of its country, so the distance says nothing. Between two countries it is computed as usual.
+- Velocity is 0 when both addresses are in the same country and the city of at least one is unknown (`onlySameCountryKnown()` in `src/lib/geoip.ts`, looked up from `lastLoginIp`, or in the risk check API from the last learned check). The data puts such an address at one fixed point of its country, so the distance says nothing. Between two countries it is computed as usual.
 - If $v > 900\text{ km/h}$ (commercial jet speed limit), an `impossible_travel_detected` risk log is inserted with feature diagnostics.
 
 ### Velocity Anomaly & Multi-IP Flagging (`src/lib/velocity-anomaly.ts`)

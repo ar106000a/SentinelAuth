@@ -152,6 +152,36 @@ describe("what the engine is asked", () => {
     ]);
   });
 
+  // Known only by their country: the data has no city for them.
+  const SOMEWHERE_IN_PAKISTAN = "182.176.0.1";
+  const SOMEWHERE_IN_THE_US = "8.8.8.8";
+
+  it.each([
+    ["to", PAKISTAN, SOMEWHERE_IN_PAKISTAN],
+    ["from", SOMEWHERE_IN_PAKISTAN, PAKISTAN],
+  ])(
+    "sees no travel %s an address known only by the same country",
+    async (_direction, before, now) => {
+      await shop.check({ ip: before, completed: true });
+      await shop.timePasses(5 * 60 * 1000);
+      expect(await shop.check({ ip: now })).toMatchObject({
+        status: "scored",
+        signals: [],
+        missing: [],
+      });
+      expect(asked().geo_velocity_kmh).toBe(0);
+      expect(asked().geo_lat).not.toBeNull();
+    }
+  );
+
+  it("sees travel between two countries though neither city is known", async () => {
+    await shop.check({ ip: SOMEWHERE_IN_PAKISTAN, completed: true });
+    await shop.timePasses(5 * 60 * 1000);
+    expect((await shop.check({ ip: SOMEWHERE_IN_THE_US })).signals).toEqual([
+      "impossible_travel",
+    ]);
+  });
+
   it("doesn't call an hour unusual before the user has ten sign-ins", async () => {
     await shop.usualSignIns(9);
     await shop.timePasses(5 * HOUR);
