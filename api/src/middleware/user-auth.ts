@@ -84,6 +84,7 @@ export async function userAuth(c: Context, next: Next) {
     }
 
     c.set("userId", payload.sub);
+    c.set("sessionId", session.id);
   });
   await next();
 }

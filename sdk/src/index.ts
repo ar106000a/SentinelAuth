@@ -21,6 +21,7 @@ export type {
   MfaVerifyResponse,
   RecoveryCodesResponse,
   RefreshResponse,
+  SessionInfo,
   TransportWire,
   SentinelAuthConfig,
   StorageAdapter,

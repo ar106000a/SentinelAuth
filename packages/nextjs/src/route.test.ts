@@ -308,6 +308,23 @@ describe("what gets through", () => {
     expect(sentToApi(1).headers.get("x-user-token")).toBe("at");
   });
 
+  it.each([
+    ["POST", "change-password"],
+    ["GET", "sessions"],
+    ["POST", "sessions/end"],
+    ["POST", "sessions/end-others"],
+  ])("passes on %s %s with the user's token", async (method, path) => {
+    api.mockImplementation(async () => answer({ ok: true }));
+    const headers = { "x-user-token": "at" };
+    const res =
+      method === "GET"
+        ? await route.GET(request("GET", path, { headers }))
+        : await post(path, { headers, body: {} });
+    expect(res.status).toBe(200);
+    expect(sentToApi().url).toBe(`${API}/api/auth/${path}`);
+    expect(sentToApi().headers.get("x-user-token")).toBe("at");
+  });
+
   it("forgets the access token when the API refuses it, so that the next refresh asks", async () => {
     api.mockResolvedValue(refusal(401, "AUTHENTICATION_ERROR"));
     const res = await route.GET(

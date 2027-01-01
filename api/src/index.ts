@@ -50,6 +50,10 @@ import { startRetentionJob } from "./services/data-retention.service";
 import { startDomainRecheckJob } from "./services/domain-recheck.service";
 import { checkoutConfig, foundingPlacesOpen } from "./services/billing.service";
 import { startBillingNoticesJob } from "./services/billing-notices.service";
+import {
+  startWebhookJob,
+  stopWebhookJob,
+} from "./services/webhook-delivery.service";
 import { setFlowTraceLogging } from "@sentinelauth/types";
 
 const app = new Hono();
@@ -200,6 +204,7 @@ if (process.env.NODE_ENV !== "test") {
       startRetentionJob();
       startDomainRecheckJob();
       startBillingNoticesJob();
+      startWebhookJob();
       const server = serve({
         fetch: app.fetch,
         port: env.PORT,
@@ -207,6 +212,7 @@ if (process.env.NODE_ENV !== "test") {
       const stop = async () => {
         // docker-compose.prod.yml allows 10 seconds.
         setTimeout(() => process.exit(1), 8000);
+        stopWebhookJob();
         await finishWork(server);
         await Promise.all([pool.end(), adminPool.end(), redis.quit()]);
         process.exit(0);

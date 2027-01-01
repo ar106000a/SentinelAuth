@@ -17,6 +17,7 @@ export function UserPanel({
   error,
   onClose,
   onReset,
+  onBlock,
   onDelete,
 }: {
   user: TenantUser | null;
@@ -24,6 +25,8 @@ export function UserPanel({
   error: string | null;
   onClose: () => void;
   onReset: (user: TenantUser) => void;
+  /** Blocks them, or lets them in again. */
+  onBlock: (user: TenantUser) => void;
   onDelete: (user: TenantUser) => void;
 }) {
   return (
@@ -43,13 +46,16 @@ export function UserPanel({
                 {error}
               </p>
             )}
-            {user.mfaEnabled || user.frozen ? (
-              <Button variant="secondary" onClick={() => onReset(user)}>
-                {user.frozen ? "Unfreeze" : "Reset two-factor"}
+            <div className="flex flex-wrap gap-2">
+              <Button variant="secondary" onClick={() => onBlock(user)}>
+                {user.blocked ? "Unblock" : "Block"}
               </Button>
-            ) : (
-              <span />
-            )}
+              {(user.mfaEnabled || user.frozen) && (
+                <Button variant="secondary" onClick={() => onReset(user)}>
+                  {user.frozen ? "Unfreeze" : "Reset two-factor"}
+                </Button>
+              )}
+            </div>
             <Button variant="danger" onClick={() => onDelete(user)}>
               Delete user
             </Button>
@@ -67,6 +73,7 @@ export function UserPanel({
                 ) : (
                   <Badge variant="warning">Unverified</Badge>
                 )}
+                {user.blocked && <Badge variant="danger">Blocked</Badge>}
                 {user.frozen && <Badge variant="danger">Frozen</Badge>}
               </span>
             </Detail>
@@ -83,6 +90,12 @@ export function UserPanel({
               {user.id}
             </Detail>
           </dl>
+          {user.blocked && (
+            <p className="text-caption">
+              You blocked this user. They can&apos;t sign in until you unblock
+              them.
+            </p>
+          )}
           {user.frozen && (
             <p className="text-caption">
               Someone with access to this mailbox reported a change that

@@ -176,6 +176,40 @@ describe("a session without a browser", () => {
   });
 });
 
+describe("password and sessions", () => {
+  it("calls the API as the signed-in user", async () => {
+    const sdk = start();
+    await signIn(sdk);
+    const session = { id: "s1", current: true, device: "Chrome on macOS" };
+    for (const data of [
+      { message: "changed" },
+      { sessions: [session] },
+      { message: "ended" },
+      { ended: 2 },
+    ]) {
+      fetchMock.mockResolvedValueOnce(answer(data));
+    }
+    const change = { password: "old", newPassword: "new" };
+
+    await sdk.changePassword(undefined, change);
+    expect(await sdk.getSessions()).toEqual([session]);
+    await sdk.endSession(undefined, "s2");
+    expect(await sdk.endOtherSessions()).toEqual({ ended: 2 });
+
+    expect(requests().slice(-4)).toMatchObject([
+      { path: "/api/auth/change-password", body: change },
+      { path: "/api/auth/sessions" },
+      { path: "/api/auth/sessions/end", body: { sessionId: "s2" } },
+      { path: "/api/auth/sessions/end-others" },
+    ]);
+    expect(sdk.isAuthenticated()).toBe(true);
+  });
+
+  it("needs someone who is signed in", async () => {
+    await expect(start().getSessions()).rejects.toThrow();
+  });
+});
+
 describe("starting offline", () => {
   it("knows that a stored session still has to be checked", async () => {
     await signIn(start());

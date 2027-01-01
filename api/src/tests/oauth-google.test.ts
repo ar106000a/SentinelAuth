@@ -22,6 +22,7 @@ import {
   users,
 } from "../db/schema/index.js";
 import { cleanupTenants, seedTenant } from "./utils/seed.js";
+import { heardOf, listen } from "./utils/webhooks.js";
 import { encryptPrivateKey, hashPassword } from "../utils/crypto.js";
 import { exchangeGoogleCode } from "../lib/google-oauth.js";
 import { sendGoogleLinkedEmail } from "../services/email.service.js";
@@ -220,6 +221,7 @@ describe("start", () => {
 
 describe("callback and exchange", () => {
   it("creates a verified user without a password and signs them in", async () => {
+    await listen(tenantId);
     const p = profile();
     const { landing, verifier } = await signInWithGoogle(p);
     expect(landing.origin + landing.pathname).toBe(RETURN_URL);
@@ -254,6 +256,10 @@ describe("callback and exchange", () => {
         and(eq(riskLogs.userId, u.id), eq(riskLogs.eventType, "login_success"))
       );
     expect(log.features?.auth_method).toBe("google");
+    expect(await heardOf(u.id)).toMatchObject([
+      { type: "user.created", data: { email: p.email, method: "google" } },
+      { type: "sign_in.succeeded", data: { codeAsked: false } },
+    ]);
   });
 
   it("signs the same Google account into the same user next time", async () => {
@@ -451,7 +457,12 @@ describe("linking to an existing account", () => {
         expiresAt: new Date(Date.now() + 3_600_000),
       })
       .returning();
+    await listen(tenantId);
     await signInWithGoogle(profile({ email: u.email }));
+    expect((await heardOf(u.id))[0]).toMatchObject({
+      type: "user.created",
+      data: { email: u.email, method: "google" },
+    });
     const [after] = await adminDb
       .select()
       .from(users)

@@ -44,6 +44,7 @@ function buildEmailRaw(to: string, subject: string, body: string): string {
     .replace(/=+$/, "");
 }
 
+/** `appName`: whose user this is. Null for a customer's own dashboard login. */
 export async function sendOtpEmail(
   to: string,
   otp: string,
@@ -51,55 +52,66 @@ export async function sendOtpEmail(
     | "email_verification"
     | "password_reset"
     | "mfa_challenge"
-    | "mfa_change"
+    | "mfa_change",
+  appName: string | null
 ): Promise<void> {
-  const subjects: Record<typeof purpose, string> = {
-    email_verification: "Verify your SentinelAuth account",
-    password_reset: "Reset your SentinelAuth password",
-    mfa_challenge: "Your SentinelAuth login code",
-    mfa_change: "Your code to change two-factor authentication",
+  const app = appName ?? "SentinelAuth";
+  const support =
+    appName === null
+      ? `contact us at ${env.DASHBOARD_URL}/contact`
+      : `contact ${app}'s support`;
+
+  const texts: Record<
+    typeof purpose,
+    { subject: string; heading: string; before: string; after: string }
+  > = {
+    email_verification: {
+      subject: `Confirm your email for ${app}`,
+      heading: `Welcome to ${app}`,
+      before: "Your verification code is:",
+      after: `If you didn't sign up for ${app}, ignore this email.`,
+    },
+    password_reset: {
+      subject: `Your code to reset your ${app} password`,
+      heading: "Reset your password",
+      before: `Enter this code to choose a new password for your ${app} account:`,
+      after: "If you didn't ask for this, ignore this email.",
+    },
+    mfa_challenge: {
+      subject: `Your ${app} sign-in code`,
+      heading: `Sign in to ${app}`,
+      before: "Your sign-in code is:",
+      after: `If this wasn't you, someone may know your password: reset it now with "Forgot password?", and ${support}.`,
+    },
+    mfa_change: {
+      subject: `Your code to change your ${app} account`,
+      heading: `Changing your ${app} account`,
+      before: "Enter this code to confirm that it's you:",
+      after: `If this wasn't you, someone is signed in to your account. Don't share the code, and ${support}.`,
+    },
   };
 
-  const bodies: Record<typeof purpose, string> = {
-    email_verification: `
-      <h2>Welcome to SentinelAuth</h2>
-      <p>Your verification code is:</p>
-      <h1 style="letter-spacing:8px;font-size:36px">${otp}</h1>
-      <p>This code expires in 10 minutes.</p>
-      <p>If you did not register for SentinelAuth, ignore this email.</p>
-    `,
-    password_reset: `
-      <h2>Password Reset</h2>
-      <p>Your password reset code is:</p>
-      <h1 style="letter-spacing:8px;font-size:36px">${otp}</h1>
-      <p>This code expires in 10 minutes.</p>
-    `,
-    mfa_challenge: `
-      <h2>Login Verification</h2>
-      <p>Your login verification code is:</p>
-      <h1 style="letter-spacing:8px;font-size:36px">${otp}</h1>
-      <p>This code expires in 10 minutes.</p>
-      <p>If you did not attempt to log in, contact your administrator immediately.</p>
-    `,
-    mfa_change: `
-      <h2>Changing two-factor authentication</h2>
-      <p>Enter this code to confirm that it's you:</p>
-      <h1 style="letter-spacing:8px;font-size:36px">${otp}</h1>
-      <p>This code expires in 10 minutes.</p>
-      <p>If this wasn't you, someone is signed in to your account. Don't share the code, and contact the app's support.</p>
-    `,
-  };
-
-  await deliver(
-    to,
-    subjects[purpose],
-    bodies[purpose],
-    `${purpose} code for ${to}: ${otp}`
-  );
+  const { subject, heading, before, after } = texts[purpose];
+  const body = [
+    `<h2>${escapeHtml(heading)}</h2>`,
+    `<p>${escapeHtml(before)}</p>`,
+    `<h1 style="letter-spacing:8px;font-size:36px">${otp}</h1>`,
+    "<p>This code expires in 10 minutes.</p>",
+    `<p>${escapeHtml(after)}</p>`,
+    sentFor(appName),
+  ].join("");
+  await deliver(to, subject, body, `${purpose} code for ${to}: ${otp}`);
 }
+
+/** People know the app, not us, and the sender's address is ours. */
+const sentFor = (appName: string | null): string =>
+  appName === null
+    ? ""
+    : `<p style="color:#6b7280;font-size:13px">SentinelAuth handles sign-in for ${escapeHtml(appName)}, and sent this email.</p>`;
 
 export interface SecurityNotice {
   kind:
+    | "password_changed"
     | "two_factor_on"
     | "two_factor_off"
     | "codes_renewed"
@@ -146,6 +158,13 @@ export async function sendSecurityNotice(
     SecurityNotice["kind"],
     { subject: string; text: string[]; button?: string }
   > = {
+    password_changed: {
+      subject: "Your password was changed",
+      text: [
+        `The password of ${account} was changed, and every other device was signed out.`,
+        resetPassword,
+      ],
+    },
     two_factor_on: {
       subject: "Two-factor authentication is on",
       text: [
@@ -219,6 +238,7 @@ export async function sendSecurityNotice(
       ? [`<p><a href="${escapeHtml(link)}">${escapeHtml(button)}</a></p>`]
       : []),
     `<p style="color:#6b7280;font-size:13px">${when}${ipAddress ? `, from ${escapeHtml(ipAddress)}` : ""}</p>`,
+    sentFor(appName),
   ];
   await deliver(
     to,
@@ -238,8 +258,25 @@ export async function sendGoogleLinkedEmail(
       <h2>Google sign-in added</h2>
       <p>You can now sign in to ${escapeHtml(appName)} with your Google account (${escapeHtml(to)}).</p>
       <p>If this wasn't you, reset your password and contact the app's support.</p>
+      ${sentFor(appName)}
     `;
   await deliver(to, subject, body, `google linked notice for ${to}`);
+}
+
+/** Tells a customer that we stopped sending to one of their webhooks. */
+export async function sendWebhookOffEmail(
+  to: string,
+  appName: string,
+  url: string
+): Promise<void> {
+  const subject = "We turned off a webhook that isn't working";
+  const body = `
+      <h2>${subject}</h2>
+      <p>For more than a day, none of ${escapeHtml(appName)}'s events got through to ${escapeHtml(url)}, so we stopped sending them.</p>
+      <p>The dashboard shows what your server answered. Once it works, turn the webhook on again there. Events from while it is off aren't sent.</p>
+      <p><a href="${env.DASHBOARD_URL}/app/webhooks">Your webhooks</a></p>
+    `;
+  await deliver(to, subject, body, `webhook off notice for ${to}`);
 }
 
 /** Tells a tenant when the beta ends for them and what changes. */

@@ -11,6 +11,7 @@ import type {
   MfaStatusResponse,
   MfaVerifyResponse,
   RecoveryCodesResponse,
+  SessionInfo,
 } from "@sentinelauth/types";
 
 /**
@@ -88,6 +89,31 @@ export function useSentinelAuth() {
       newPassword: string
     ): Promise<ResetPasswordResponse> =>
       sdk.resetPassword(email, otp, newPassword),
+    [sdk]
+  );
+
+  const changePassword = useCallback(
+    (
+      accessToken: string | undefined,
+      change: MfaProof & { code?: string; newPassword: string }
+    ) => sdk.changePassword(accessToken, change),
+    [sdk]
+  );
+
+  const getSessions = useCallback(
+    (accessToken?: string): Promise<SessionInfo[]> =>
+      sdk.getSessions(accessToken),
+    [sdk]
+  );
+
+  const endSession = useCallback(
+    (accessToken: string | undefined, sessionId: string) =>
+      sdk.endSession(accessToken, sessionId),
+    [sdk]
+  );
+
+  const endOtherSessions = useCallback(
+    (accessToken?: string) => sdk.endOtherSessions(accessToken),
     [sdk]
   );
 
@@ -202,6 +228,10 @@ export function useSentinelAuth() {
     refresh,
     forgotPassword,
     resetPassword,
+    changePassword,
+    getSessions,
+    endSession,
+    endOtherSessions,
     getMfaStatus,
     sendMfaEmailCode,
     setupMfa,

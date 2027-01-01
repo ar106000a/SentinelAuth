@@ -12,7 +12,10 @@ interface OwnerProofFormProps {
   variant?: ButtonProps["variant"];
   onSubmit: (proof: OwnerProof) => Promise<void>;
   onCancel: () => void;
+  /** Above the fields. */
   children?: ReactNode;
+  /** Below the fields, such as the new password. */
+  moreFields?: ReactNode;
 }
 
 /** Asks for the password (and app code) again, before a sensitive change. */
@@ -23,6 +26,7 @@ export function OwnerProofForm({
   onSubmit,
   onCancel,
   children,
+  moreFields,
 }: OwnerProofFormProps) {
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
@@ -69,6 +73,7 @@ export function OwnerProofForm({
           onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
         />
       )}
+      {moreFields}
       {error && (
         <p role="alert" className="text-caption text-[var(--color-danger)]">
           {error}

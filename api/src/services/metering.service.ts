@@ -10,8 +10,9 @@
  *     amount. Until that is used up, neither of the above applies to emails.
  * Counting also runs during the beta, so the numbers are known before it ends.
  */
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { adminDb } from "../db";
+import { tenants } from "../db/schema";
 import { AppError } from "../utils/error";
 import {
   getPlanLimits,
@@ -51,12 +52,12 @@ export async function assertSignupsOpen(tenantId: string): Promise<void> {
 /**
  * Sends one email to a tenant's user and counts it. The count is taken
  * first, in one statement, so parallel requests can't pass the limit; it is
- * given back if sending fails.
+ * given back if sending fails. `send` gets the name of the app to put in it.
  */
 export async function sendCounted(
   tenantId: string,
   kind: "signup" | "existing",
-  send: () => Promise<void>
+  send: (appName: string) => Promise<void>
 ): Promise<void> {
   const limits = await getPlanLimits(tenantId);
   const month = usageMonth();
@@ -87,7 +88,11 @@ export async function sendCounted(
   }
 
   try {
-    await send();
+    const [{ name }] = await adminDb
+      .select({ name: tenants.name })
+      .from(tenants)
+      .where(eq(tenants.id, tenantId));
+    await send(name);
   } catch (err) {
     await adminDb
       .execute(

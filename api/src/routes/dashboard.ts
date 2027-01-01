@@ -20,8 +20,10 @@ import {
   securityLinkSchema,
 } from "../validators/mfa.validator";
 import { noStore, readBody, twoFactorSettings } from "./two-factor";
+import { accountSecurity } from "./account-security";
 import ownerRoutes from "./owner";
 import riskCheckReportRoutes from "./risk-check-report";
+import customerWebhookRoutes from "./customer-webhooks";
 import { findOwner } from "../services/owner.service";
 import { deleteCookie, setCookie } from "hono/cookie";
 import type { Context } from "hono";
@@ -54,11 +56,19 @@ import {
   getAuditLogs,
 } from "../services/audit-log.service";
 import { getAnalyticsOverview } from "../services/analytics-overview.service";
-import { auditLogQuerySchema } from "../validators/audit-log.validator";
+import {
+  auditLogQuerySchema,
+  type AuditLogQuery,
+} from "../validators/audit-log.validator";
+import {
+  auditLogCsv,
+  logAuditExport,
+} from "../services/audit-log-export.service";
 import {
   gdprDeleteUser,
   listTenantUsers,
   resetUserTwoFactor,
+  setUserBlocked,
 } from "../services/user-management.service";
 import { userListQuerySchema } from "../validators/user-management.validator";
 import {
@@ -176,7 +186,7 @@ dashboard.post("/login", dashboardLoginGuard, async (c) => {
   const email = parsed.data.adminEmail;
   const result = await countAttempt(source, email, () =>
     limitWrongPasswords({ to: "dashboard", email }, source, () =>
-      loginTenant(parsed.data)
+      loginTenant(parsed.data, visitor(c))
     )
   );
 
@@ -239,6 +249,12 @@ dashboard.route(
 
 dashboard.route("/owner", ownerRoutes);
 dashboard.route("/risk-check", riskCheckReportRoutes);
+dashboard.route("/webhooks", customerWebhookRoutes);
+
+dashboard.route(
+  "/",
+  accountSecurity(dashboardAuth, (c) => dashboardAccount(c.get("tenantId")))
+);
 
 // The button behind a link in our emails ("This wasn't me"). The link is the
 // proof: whoever opens it needn't be signed in, or have a dashboard at all.
@@ -462,20 +478,44 @@ dashboard.post("/keys/signing/rotate", dashboardAuth, async (c) => {
   );
   return successResponse(c, result, 200);
 });
-dashboard.get("/audit-logs", dashboardAuth, async (c) => {
-  const tenantId = c.get("tenantId");
-
-  const query = c.req.query();
-  const parsed = auditLogQuerySchema.safeParse(query);
-
+function auditLogQuery(c: Context): AuditLogQuery {
+  const parsed = auditLogQuerySchema.safeParse(c.req.query());
   if (!parsed.success) {
     throw new ValidationError(
       parsed.error.issues.map((i) => i.message).join(", ")
     );
   }
+  return parsed.data;
+}
 
-  const result = await getAuditLogs(tenantId, parsed.data);
+dashboard.get("/audit-logs", dashboardAuth, async (c) => {
+  const result = await getAuditLogs(c.get("tenantId"), auditLogQuery(c));
   return successResponse(c, result, 200);
+});
+
+dashboard.get("/audit-logs/export", dashboardAuth, async (c) => {
+  const filters = auditLogQuery(c);
+  const tenantId = c.get("tenantId");
+  await logAuditExport(tenantId, visitor(c));
+  const parts = auditLogCsv(tenantId, filters);
+  const encoder = new TextEncoder();
+  // An error on the way breaks the download off, so that nobody takes half a
+  // file for the whole.
+  const body = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      const { done, value } = await parts.next();
+      if (done) controller.close();
+      else controller.enqueue(encoder.encode(value));
+    },
+    async cancel() {
+      await parts.return(undefined);
+    },
+  });
+  return c.body(body, 200, {
+    "Content-Type": "text/csv; charset=utf-8",
+    "Content-Disposition": 'attachment; filename="audit-log.csv"',
+    "Cache-Control": "no-store",
+  });
 });
 
 dashboard.get("/audit-logs/event-types", dashboardAuth, async (c) => {
@@ -521,6 +561,18 @@ dashboard.post("/users/:id/reset-two-factor", dashboardAuth, async (c) => {
   );
   return successResponse(c, result, 200);
 });
+
+for (const blocked of [true, false]) {
+  dashboard.post(
+    `/users/:id/${blocked ? "block" : "unblock"}`,
+    dashboardAuth,
+    async (c) => {
+      const userId = c.req.param("id") ?? "";
+      await setUserBlocked(c.get("tenantId"), userId, blocked, visitor(c));
+      return successResponse(c, { blocked }, 200);
+    }
+  );
+}
 
 // ─── Analytics ───────────────────────────────────────────────────────────────
 

@@ -83,18 +83,25 @@ async function assertMayEnter(db: Db, tenantId: string): Promise<void> {
   assertDashboardIsOpen(status);
 }
 
-async function startSession(db: Db, tenantId: string): Promise<string> {
+async function startSession(
+  db: Db,
+  tenantId: string,
+  { userAgent, ipAddress }: Visitor
+): Promise<string> {
   const rawToken = randomBytes(32).toString("hex");
   await db.insert(tenantSessions).values({
     tenantId,
     tokenHash: sha256(rawToken),
     expiresAt: new Date(Date.now() + SESSION_LIFETIME),
+    userAgent,
+    ipAddress,
   });
   return rawToken;
 }
 
 export async function loginTenant(
-  input: TenantLoginInput
+  input: TenantLoginInput,
+  visitor: Visitor
 ): Promise<TenantLoginOutput> {
   const { adminEmail, password } = input;
 
@@ -151,7 +158,7 @@ export async function loginTenant(
     }
     return {
       mfaRequired: false,
-      rawToken: await startSession(tx, tenant.id),
+      rawToken: await startSession(tx, tenant.id, visitor),
       tenantId: tenant.id,
       tenantName: tenant.name,
     };
@@ -221,7 +228,7 @@ async function completeLogin(
       .returning({ id: tenants.id });
     if (stopped) await logEvent(tx, account, "mfa_reset_cancelled", visitor);
 
-    const rawToken = await startSession(tx, tenantId);
+    const rawToken = await startSession(tx, tenantId, visitor);
     const [{ name }] = await tx
       .select({ name: tenants.name })
       .from(tenants)
@@ -308,6 +315,7 @@ export async function logoutTenant(rawToken: string): Promise<void> {
     .where(eq(tenantSessions.tokenHash, tokenHash));
 }
 export interface SessionValidationResult {
+  sessionId: string;
   tenantId: string;
   tenantName: string;
   settings: {
@@ -361,6 +369,7 @@ export async function validateDashboardSession(
   }
 
   return {
+    sessionId: session.id,
     tenantId: session.tenantId,
     tenantName: tenant.name,
     settings: tenant.settings as { riskThreshold: number; failOpen: boolean },
@@ -426,7 +435,7 @@ async function sendResetCode(adminEmail: string): Promise<void> {
 
   // Sent before it is stored: if that fails, the earlier code keeps working.
   const { rawOtp, otpHash } = generateOtp();
-  await sendOtpEmail(adminEmail, rawOtp, "password_reset");
+  await sendOtpEmail(adminEmail, rawOtp, "password_reset", null);
   await adminDb.transaction(async (tx) => {
     await tx
       .update(otpTokens)

@@ -27,6 +27,7 @@ export async function dashboardAuth(c: Context, next: Next) {
   }
   if (!session) throw lastError;
 
+  c.set("sessionId", session.sessionId);
   c.set("tenantId", session.tenantId);
   c.set("tenantName", session.tenantName);
   c.set("tenantSettings", session.settings);

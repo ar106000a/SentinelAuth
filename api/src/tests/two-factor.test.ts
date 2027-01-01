@@ -22,6 +22,7 @@ import { redis } from "../lib/redis.js";
 import { encryptMfaSecret } from "../utils/crypto.js";
 import { cleanupTenants, seedTenant } from "./utils/seed.js";
 import { generate } from "./utils/totp.js";
+import { heardOf, listen } from "./utils/webhooks.js";
 
 vi.mock("../services/email.service.js", () => ({
   sendOtpEmail: vi.fn().mockResolvedValue(undefined),
@@ -854,11 +855,15 @@ describe("“This wasn't me”", () => {
     ).data;
     const openSignIn = await challenge(p);
 
+    await listen(tenantId);
     const token = await notMeToken(p);
     expect((await openLink(token)).data).toEqual({
       result: "frozen",
       kind: "user",
     });
+    expect((await heardOf(p.id)).map(({ type }) => type)).toEqual([
+      "user.frozen",
+    ]);
 
     expect((await status(thief.accessToken)).status).toBe(401);
     expect(

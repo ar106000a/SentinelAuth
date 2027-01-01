@@ -194,6 +194,43 @@ export const startNewRecoveryCodes = (proof: OwnerProof) =>
 export const turnOffTwoFactor = (proof: OwnerProof) =>
   mfaPost<unknown>("disable", proof, false);
 
+export const changePassword = (proof: OwnerProof, newPassword: string) =>
+  apiFetch<unknown>("/dashboard/change-password", {
+    method: "POST",
+    body: JSON.stringify({ ...proof, newPassword }),
+  });
+
+/** A dashboard sign-in of this customer. */
+export interface DashboardSession {
+  id: string;
+  current: boolean;
+  /** Such as "Chrome on macOS". */
+  device: string;
+  ipAddress: string | null;
+  createdAt: string;
+}
+
+export const fetchSessions = async () =>
+  (
+    await apiFetch<{ sessions: DashboardSession[] }>(
+      "/dashboard/sessions",
+      {},
+      { redirectOnAuthError: true }
+    )
+  ).sessions;
+export const endSession = (sessionId: string) =>
+  apiFetch<unknown>(
+    "/dashboard/sessions/end",
+    { method: "POST", body: JSON.stringify({ sessionId }) },
+    { redirectOnAuthError: true }
+  );
+export const endOtherSessions = () =>
+  apiFetch<{ ended: number }>(
+    "/dashboard/sessions/end-others",
+    { method: "POST" },
+    { redirectOnAuthError: true }
+  );
+
 export const verifySecondStep = (
   sessionChallenge: string,
   answer: { code: string } | { recoveryCode: string }
@@ -444,6 +481,8 @@ export interface TenantUser {
   mfaEnabled: boolean;
   /** Someone reported a change that wasn't theirs: nobody can sign in. */
   frozen: boolean;
+  /** You keep them out, until you unblock them. */
+  blocked: boolean;
   lastLoginAt: string | null;
   lastLoginIp: string | null;
   createdAt: string;
@@ -480,6 +519,15 @@ export function fetchTenantUsers(
 
 export function deleteTenantUser(userId: string) {
   return apiFetch<unknown>(`/dashboard/users/${userId}`, { method: "DELETE" });
+}
+
+/** Blocking also signs them out everywhere. */
+export function setUserBlocked(userId: string, blocked: boolean) {
+  return apiFetch<{ blocked: boolean }>(
+    `/dashboard/users/${userId}/${blocked ? "block" : "unblock"}`,
+    { method: "POST" },
+    { redirectOnAuthError: true }
+  );
 }
 
 /** For a user who lost phone and recovery codes, or whose account is frozen. */
@@ -534,7 +582,7 @@ function dayBoundary(date: string, end: boolean): string {
   ).toISOString();
 }
 
-export function fetchAuditLogs(params: AuditLogFilters = {}) {
+function auditLogQuery(params: AuditLogFilters): string {
   const query = new URLSearchParams();
   if (params.eventTypes?.length)
     query.set("eventType", params.eventTypes.join(","));
@@ -549,7 +597,29 @@ export function fetchAuditLogs(params: AuditLogFilters = {}) {
   if (params.page) query.set("page", String(params.page));
   if (params.limit) query.set("limit", String(params.limit));
   const qs = query.toString();
-  return apiFetch<AuditLogPage>(`/dashboard/audit-logs${qs ? `?${qs}` : ""}`);
+  return qs ? `?${qs}` : "";
+}
+
+export function fetchAuditLogs(params: AuditLogFilters = {}) {
+  return apiFetch<AuditLogPage>(
+    `/dashboard/audit-logs${auditLogQuery(params)}`
+  );
+}
+
+/** MAX_EXPORTED_ROWS in the API. */
+export const MAX_EXPORTED_EVENTS = 50_000;
+
+/** The events that match, as a CSV file. */
+export async function exportAuditLogs(params: AuditLogFilters): Promise<Blob> {
+  const res = await fetch(
+    `${API_URL}/dashboard/audit-logs/export${auditLogQuery(params)}`,
+    { credentials: "include" }
+  );
+  if (!res.ok) {
+    const { error } = (await res.json()) as ErrorEnvelope;
+    throw new ApiError(error.message, error.code, res.status);
+  }
+  return res.blob();
 }
 
 export function fetchAuditEventTypes() {
@@ -963,4 +1033,57 @@ export const exportAccountUsers = (id: string, code: string) =>
     id,
     "export",
     code
+  );
+
+// ─── Webhooks ───────────────────────────────────────────────────────────────
+
+export interface Webhook {
+  id: string;
+  url: string;
+  events: string[];
+  enabled: boolean;
+  /** When we turned it off, because nothing got through any more. */
+  turnedOffAt: string | null;
+  createdAt: string;
+}
+
+export interface WebhookDelivery {
+  id: string;
+  eventType: string;
+  status: "pending" | "delivered" | "failed";
+  attempts: number;
+  /** Only while it is pending. */
+  nextAttemptAt: string | null;
+  responseStatus: number | null;
+  error: string | null;
+  body: string;
+  createdAt: string;
+  deliveredAt: string | null;
+}
+
+const webhookFetch = <T>(path: string, method = "GET", body?: object) =>
+  apiFetch<T>(
+    `/dashboard/webhooks${path}`,
+    { method, ...(body && { body: JSON.stringify(body) }) },
+    { redirectOnAuthError: true }
+  );
+
+export const fetchWebhooks = () =>
+  webhookFetch<{ endpoints: Webhook[]; eventTypes: string[] }>("");
+export const addWebhook = (webhook: Pick<Webhook, "url" | "events">) =>
+  webhookFetch<{ endpoint: Webhook; secret: string }>("", "POST", webhook);
+export const changeWebhook = (
+  id: string,
+  change: Partial<Pick<Webhook, "url" | "events" | "enabled">>
+) => webhookFetch<{ endpoint: Webhook }>(`/${id}`, "PUT", change);
+export const deleteWebhook = (id: string) =>
+  webhookFetch<unknown>(`/${id}`, "DELETE");
+export const testWebhook = (id: string) =>
+  webhookFetch<{ delivery: WebhookDelivery }>(`/${id}/test`, "POST");
+export const fetchDeliveries = (id: string) =>
+  webhookFetch<{ deliveries: WebhookDelivery[] }>(`/${id}/deliveries`);
+export const resendDelivery = (id: string) =>
+  webhookFetch<{ delivery: WebhookDelivery }>(
+    `/deliveries/${id}/resend`,
+    "POST"
   );

@@ -994,6 +994,25 @@ Signed in. `{ password }`, or `{ emailCode }` from `POST …/mfa/email-code` for
 
 Signed in. `{ password | emailCode, code }`. New codes count after `/enable` with their `setupToken`; the old ones work until then.
 
+#### `POST …/change-password`, `GET …/sessions`, `POST …/sessions/end`, `/sessions/end-others`
+
+Signed in; for an app's users under `/api/auth`, for dashboard logins under `/dashboard`. `{ password | emailCode, code?, newPassword }` changes the password, ends all other sessions and emails the owner. `{ sessionId }` ends one session: 404 for one that isn't theirs.
+
+#### `POST /dashboard/users/:id/block`, `/unblock`
+
+Sets or clears `blocked_at`. Blocking ends sessions and open sign-ins; sign-ins then answer `ACCOUNT_BLOCKED` after the right password.
+
+#### `GET /dashboard/audit-logs/export`
+
+The filters of `GET /dashboard/audit-logs`, as a CSV file: streamed, the latest 50,000 rows. Cells that a spreadsheet would run as a formula start with `'`.
+
+#### `/dashboard/webhooks`
+
+- `GET /`, `POST /` `{ url, events }` (answers the secret, once), `PUT /:id` `{ url?, events?, enabled? }`, `DELETE /:id`, `POST /:id/test`, `GET /:id/deliveries`, `POST /deliveries/:id/resend`.
+- **Writing:** `emitEvent()` adds rows to `webhook_deliveries` in the transaction of the event itself. Rows about a user are deleted with the user.
+- **Sending:** every server looks for due rows every two seconds. It claims a row by moving `next_attempt_at` a minute ahead, so a row whose server stopped is sent again: at least once, maybe twice. Each endpoint has five places at a time.
+- **Where to:** only public host names over HTTPS on port 443. `lib/webhook-request.ts` checks the addresses as it connects and doesn't follow redirects.
+
 #### `POST /dashboard/security-link`
 
 `{ token }` from the link in an email. "This wasn't me" sets `frozen_at` and ends sessions and open sign-ins: sign-ins then answer `ACCOUNT_FROZEN` after the right password. A frozen dashboard login doesn't affect the customer's app.

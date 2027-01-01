@@ -1,7 +1,13 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import { ChevronRight, ScrollText, SlidersHorizontal, X } from "lucide-react";
+import {
+  ChevronRight,
+  Download,
+  ScrollText,
+  SlidersHorizontal,
+  X,
+} from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Badge, RiskScore } from "@/components/ui/Badge";
 import { Input } from "@/components/ui/Input";
@@ -27,6 +33,9 @@ import {
 import {
   fetchAuditLogs,
   fetchAuditEventTypes,
+  exportAuditLogs,
+  errorText,
+  MAX_EXPORTED_EVENTS,
   ApiError,
   type AuditLogEntry,
   type AuditLogPage,
@@ -40,6 +49,7 @@ import {
 } from "@/lib/audit-log-format";
 import { EMPTY_FILTERS, type AuditFilters } from "@/lib/audit-log-filters";
 import { formatDateTime } from "@/lib/format-time";
+import { useToast } from "@/lib/toast";
 import { useDebounced } from "@/lib/use-debounced";
 
 const PAGE_SIZE = 20;
@@ -64,23 +74,23 @@ function firstDay(days: string): string {
   return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`;
 }
 
+const query = (f: AuditFilters) => ({
+  eventTypes: eventTypesFor(f.event),
+  fromDate:
+    f.time === "custom"
+      ? f.fromDate || undefined
+      : f.time
+        ? firstDay(f.time)
+        : undefined,
+  toDate: (f.time === "custom" && f.toDate) || undefined,
+  user: f.user.trim() || undefined,
+  ip: f.ip.trim() || undefined,
+  minRisk: f.minRisk ? Number(f.minRisk) : undefined,
+  mfa: f.mfa ? f.mfa === "true" : undefined,
+});
+
 const fetchPage = (f: AuditFilters, page: number) =>
-  fetchAuditLogs({
-    eventTypes: eventTypesFor(f.event),
-    fromDate:
-      f.time === "custom"
-        ? f.fromDate || undefined
-        : f.time
-          ? firstDay(f.time)
-          : undefined,
-    toDate: (f.time === "custom" && f.toDate) || undefined,
-    user: f.user.trim() || undefined,
-    ip: f.ip.trim() || undefined,
-    minRisk: f.minRisk ? Number(f.minRisk) : undefined,
-    mfa: f.mfa ? f.mfa === "true" : undefined,
-    page,
-    limit: PAGE_SIZE,
-  });
+  fetchAuditLogs({ ...query(f), page, limit: PAGE_SIZE });
 
 /** What an event's name alone doesn't say. */
 function EventNote({ entry }: { entry: AuditLogEntry }) {
@@ -110,6 +120,8 @@ export function AuditLogTable({ initial }: { initial: AuditFilters }) {
   const [error, setError] = useState<string | null>(null);
   const [counts, setCounts] = useState<Map<string, number>>(new Map());
   const [selected, setSelected] = useState<AuditLogEntry | null>(null);
+  const [exporting, setExporting] = useState(false);
+  const { toast } = useToast();
 
   const user = useDebounced(filters.user, 300);
   const ip = useDebounced(filters.ip, 300);
@@ -158,6 +170,32 @@ export function AuditLogTable({ initial }: { initial: AuditFilters }) {
   };
   const active = JSON.stringify(filters) !== JSON.stringify(EMPTY_FILTERS);
   const more = [filters.ip, filters.mfa].filter(Boolean).length;
+  const exportCsv = async () => {
+    setExporting(true);
+    try {
+      const url = URL.createObjectURL(await exportAuditLogs(query(filters)));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `audit-log-${firstDay("1")}.csv`;
+      link.click();
+      URL.revokeObjectURL(url);
+      if (data && data.total > MAX_EXPORTED_EVENTS) {
+        toast({
+          variant: "default",
+          title: `Exported the newest ${MAX_EXPORTED_EVENTS.toLocaleString("en-US")} events`,
+          description: "For older ones, choose dates and export again.",
+        });
+      }
+    } catch (err) {
+      toast({
+        variant: "danger",
+        title: "Couldn't export the log",
+        description: errorText(err),
+      });
+    } finally {
+      setExporting(false);
+    }
+  };
   const clear = () => {
     setFilters(EMPTY_FILTERS);
     setPage(1);
@@ -244,6 +282,15 @@ export function AuditLogTable({ initial }: { initial: AuditFilters }) {
           >
             <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
             More filters{more > 0 && ` (${more})`}
+          </Button>
+          <Button
+            variant="secondary"
+            onClick={() => void exportCsv()}
+            disabled={exporting || !data?.total}
+            className={`${control} px-3`}
+          >
+            <Download className="h-4 w-4" aria-hidden="true" />
+            {exporting ? "Exporting…" : "Export CSV"}
           </Button>
           {active && (
             <Button variant="ghost" onClick={clear} className="px-3">

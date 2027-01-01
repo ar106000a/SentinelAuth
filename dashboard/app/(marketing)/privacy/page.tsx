@@ -426,8 +426,12 @@ const sections: LegalSection[] = [
               <td>Deleted when the month ends; only the total is kept</td>
             </tr>
             <tr>
-              <td>Sessions</td>
+              <td>Sessions, with the browser and IP address of each</td>
               <td>Deleted within a day of expiring</td>
+            </tr>
+            <tr>
+              <td>Events we sent to an app&apos;s own server (webhooks)</td>
+              <td>30 days, or until the user is deleted</td>
             </tr>
             <tr>
               <td>One-time codes</td>

@@ -76,6 +76,7 @@ import {
   type SecurityNotice,
 } from "./email.service";
 import { sendCounted } from "./metering.service";
+import { emitEvent } from "./webhook-events.service";
 
 const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
@@ -294,8 +295,8 @@ export async function sendProofCode(account: Account): Promise<void> {
   await takeSignInCode(account);
   const { rawOtp, otpHash } = generateOtp();
   // Sent before it is stored: if that fails, the earlier code keeps working.
-  await sendCounted(account.tenantId, "existing", () =>
-    sendOtpEmail(email, rawOtp, "mfa_change")
+  await sendCounted(account.tenantId, "existing", (appName) =>
+    sendOtpEmail(email, rawOtp, "mfa_change", appName)
   );
   await inTransaction(account, async (db) => {
     await db
@@ -854,6 +855,9 @@ export async function openSecurityLink(
       await cancelOpenSteps(db, account);
       await endSessions(db, account);
       await logEvent(db, account, "account_frozen", visitor);
+      if (userId !== null) {
+        await emitEvent(db, { tenantId, userId }, "user.frozen", {});
+      }
     } else {
       await db
         .update(tenants)

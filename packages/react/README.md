@@ -149,8 +149,8 @@ page. See the SDK README for an example.
 ### `useSentinelAuth()`
 
 Every SDK method, for custom UI (`login()`, `signInWithGoogle()`,
-`handleOAuthCallback()`, `refresh()`, …), plus the raw instance as `sdk` for
-events (`sdk.addEventListener("session-expired", …)`).
+`handleOAuthCallback()`, `changePassword()`, `getSessions()`, `refresh()`, …), plus
+the raw instance as `sdk` for events (`sdk.addEventListener("session-expired", …)`).
 
 ### Components
 

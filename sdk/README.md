@@ -187,6 +187,28 @@ await auth.finishPhoneReplacement(phone.setupToken); // signed in
 
 `undefined` stands for the signed-in user's own access token.
 
+## Password and sessions
+
+From version 0.6.0, for a user who is signed in:
+
+```js
+// Signs out all their other devices, and sends them an email. Add `code` from
+// the authenticator app if two-factor is on. Accounts without a password
+// (Google) set a first one: await auth.sendMfaEmailCode(), then { emailCode,
+// newPassword }.
+await auth.changePassword(undefined, { password, newPassword });
+
+// Where they are signed in, this device first.
+const sessions = await auth.getSessions();
+// [{ id, current, device: "Chrome on macOS", ipAddress, createdAt, lastUsedAt }]
+
+await auth.endSession(undefined, sessions[1].id);
+await auth.endOtherSessions();
+```
+
+`undefined` stands for the signed-in user's own access token. A device that was
+signed out notices at its next refresh, within 15 minutes.
+
 ## Bot check on sign-ups
 
 Stops scripts from creating fake accounts. Turn it on in Dashboard → Settings →

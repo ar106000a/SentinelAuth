@@ -6,7 +6,8 @@ get priority.
 ## Reporting a vulnerability
 
 Please **don't open a public issue**. Report it privately through GitHub:
-**Security → Report a vulnerability** on this repository. Include:
+**Security → Report a vulnerability** on this repository, or by email to the
+address in <https://sentinelauth.org/.well-known/security.txt>. Include:
 
 - what is affected (API endpoint, SDK method, dashboard page, deployment file),
 - how to reproduce it, and

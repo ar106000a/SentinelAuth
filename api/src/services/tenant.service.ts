@@ -104,7 +104,7 @@ async function issueTenantCode(
   const { rawOtp, otpHash } = generateOtp();
   // Not inside the transaction: that would hold one of a few connections for
   // as long as the email provider takes.
-  await sendOtpEmail(adminEmail, rawOtp, "email_verification");
+  await sendOtpEmail(adminEmail, rawOtp, "email_verification", null);
   await adminDb.transaction(async (tx) => {
     await tx
       .update(otpTokens)

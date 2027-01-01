@@ -9,6 +9,28 @@ are listed by release date.
 
 ### Added
 
+- **Webhooks:** a customer's own server hears when a user signs up, signs in, is
+  asked for a code, changes the password, or is blocked, frozen or deleted. Signed
+  as Standard Webhooks has it, tried eight times over 28 hours, with a log of the
+  last 30 days and "Send again" in the dashboard. Guide at `/webhooks`. Migration
+  `0022`; the Privacy Policy names the period.
+- **Change a password while signed in**, for apps' users and for dashboard logins.
+  It takes the current password (and app code), signs out every other device and
+  sends an email. Users who came with Google can set a first password.
+  `POST /api/auth/change-password`, `changePassword()` in the SDK and in
+  `useSentinelAuth()`. Needs SDK 0.6.0; self-hosters update the API first.
+- **Sessions:** see where you are signed in, and sign out one device or all others.
+  `getSessions()`, `endSession()` and `endOtherSessions()` in the SDK, and "Your
+  login" in the dashboard's Settings. Sessions now keep the browser and IP address,
+  which the Privacy Policy says. Migration `0021`.
+- **Block a user** on the Users page. It ends their sessions and keeps them out until
+  they are unblocked. An access token that your own server checks stays valid until
+  it expires, 15 minutes at most.
+- **Export the audit log as CSV**, with the filters that are set, up to 50,000 rows.
+- **A guide to the edge cases** of the risk score, at `/edge-cases`: VPNs, travel, new
+  phones, shared networks.
+- `/.well-known/security.txt`, and `deploy/restore-test.sh`, which restores the newest
+  backup into a temporary database and compares it with the live one.
 - **Sign-in inside mobile apps** (new package `@sentinelauth/expo` 0.1.0, for Expo
   and React Native on iOS and Android): sign-in screens, `useAuth()` with an
   offline state, and sessions in the Keychain or Keystore. Email and password only,
@@ -264,6 +286,8 @@ are listed by release date.
 
 ### Changed
 
+- **Emails to an app's users carry the app's name** in the subject and the text, and
+  say at the end that SentinelAuth sends them.
 - **Setup mistakes say what is wrong.** A wrong key or an address that isn't allowed
   showed as "Failed to fetch"; now the app shows the reason and where to fix it. SDK
   0.5.0 also says when the server can't be reached, and gives up after 30 seconds.
