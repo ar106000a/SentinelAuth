@@ -12,7 +12,7 @@ import {
 
 const PAGE = "/app/usage";
 
-/** What Pro offers a free app, at the foot of the menu. */
+/** What Pro offers a free app, in two lines at the foot of the menu. */
 export function PlanCard({
   plan,
   onNavigate,
@@ -31,29 +31,29 @@ export function PlanCard({
     : PRICING.PRO_USD_PER_MONTH;
 
   return (
-    <div className="m-3 rounded-[var(--radius-md)] border border-[var(--color-border-strong)] bg-[var(--color-surface-raised)] p-4">
-      <p className="text-sm font-medium text-[var(--color-text-primary)]">
+    <div className="mt-2 border-t border-[var(--color-border)] px-2 pt-3 text-[0.8125rem] leading-5">
+      <p className="font-medium text-[var(--color-text-primary)]">
         {live ? "Upgrade to Pro" : "Pro is free in the beta"}
       </p>
-      <p className="text-caption mt-1">
+      <p className="text-[var(--color-text-secondary)]">
         {live
-          ? `${PRO_TIMES_FREE} times the users and emails, and sign-in on your own domain, for ${usd(price)} a month.`
+          ? `${PRO_TIMES_FREE} times the room, ${usd(price)} a month. `
           : plan.foundingOffer
-            ? `Use every Pro feature now. Later it is ${usd(price)} a month for you, not ${usd(PRICING.PRO_USD_PER_MONTH)}.`
-            : "Your own auth domain and cookie sessions are open to you now."}
+            ? `Later ${usd(price)} a month for you, not ${usd(PRICING.PRO_USD_PER_MONTH)}. `
+            : ""}
+        <a
+          href={PAGE}
+          onClick={(e) => {
+            if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+            e.preventDefault();
+            onNavigate?.();
+            navigate(PAGE);
+          }}
+          className="whitespace-nowrap py-1 text-[var(--color-text-primary)] underline underline-offset-[3px]"
+        >
+          {live ? "See Pro" : "See what you get"}
+        </a>
       </p>
-      <a
-        href={PAGE}
-        onClick={(e) => {
-          if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-          e.preventDefault();
-          onNavigate?.();
-          navigate(PAGE);
-        }}
-        className="mt-3 flex h-9 items-center justify-center rounded-[var(--radius-sm)] bg-[var(--color-text-primary)] text-sm font-medium text-[var(--color-base)] transition-colors hover:bg-[var(--color-primary-hover)]"
-      >
-        {live ? "See Pro" : "See what you get"}
-      </a>
     </div>
   );
 }

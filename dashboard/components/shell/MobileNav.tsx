@@ -3,7 +3,6 @@
 import { useEffect, useRef } from "react";
 import { Menu, X } from "lucide-react";
 import type { PlanSummary } from "@/lib/api";
-import { PlanCard } from "./PlanCard";
 import { MainNav, Wordmark } from "./Sidebar";
 
 const iconButton =
@@ -51,7 +50,7 @@ export function MobileNav({
         className="m-0 h-dvh max-h-none w-72 max-w-[85vw] border-r border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text-primary)] backdrop:bg-black/60"
       >
         <div className="flex h-full flex-col">
-          <div className="flex h-14 shrink-0 items-center justify-between pl-4 pr-2">
+          <div className="flex h-13 shrink-0 items-center justify-between pl-5 pr-2">
             <Wordmark />
             <button
               type="button"
@@ -62,8 +61,7 @@ export function MobileNav({
               <X className="h-5 w-5" aria-hidden="true" />
             </button>
           </div>
-          <MainNav isOwner={isOwner} onNavigate={close} />
-          <PlanCard plan={plan} onNavigate={close} />
+          <MainNav plan={plan} isOwner={isOwner} onNavigate={close} />
         </div>
       </dialog>
     </div>

@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
+import { PlainTitle } from "@/components/shell/PlainPage";
 import { OtpInput } from "@/components/auth/OtpInput";
 import { NewPhoneFlow } from "@/components/two-factor/NewPhoneFlow";
 import {
@@ -23,7 +24,7 @@ interface SecondStepProps {
 }
 
 const linkStyle =
-  "text-caption text-[var(--color-text-primary)] underline underline-offset-2 disabled:opacity-60";
+  "text-body py-1 underline underline-offset-[3px] disabled:opacity-60";
 
 /** Signing in with two-factor on: an app code, or a recovery code. */
 export function SecondStep({
@@ -54,16 +55,19 @@ export function SecondStep({
 
   if (phone) {
     return (
-      <NewPhoneFlow
-        phone={phone}
-        confirm={async (setupToken, appCode) =>
-          (await confirmPhoneReplacement(setupToken, appCode)).recoveryCodes
-        }
-        finish={async (setupToken) =>
-          onSignedIn(await finishPhoneReplacement(setupToken))
-        }
-        doneLabel="Use the new phone and sign in"
-      />
+      <>
+        <PlainTitle title="Set up your new phone" />
+        <NewPhoneFlow
+          phone={phone}
+          confirm={async (setupToken, appCode) =>
+            (await confirmPhoneReplacement(setupToken, appCode)).recoveryCodes
+          }
+          finish={async (setupToken) =>
+            onSignedIn(await finishPhoneReplacement(setupToken))
+          }
+          doneLabel="Use the new phone and sign in"
+        />
+      </>
     );
   }
 
@@ -83,16 +87,16 @@ export function SecondStep({
     <form onSubmit={signIn} className="space-y-4">
       {mode === "app" ? (
         <>
-          <p className="text-body text-[var(--color-text-secondary)]">
+          <PlainTitle title="Enter your code">
             Enter the code from your authenticator app.
-          </p>
+          </PlainTitle>
           <OtpInput value={code} onChange={setCode} disabled={busy} />
         </>
       ) : (
         <>
-          <p className="text-body text-[var(--color-text-secondary)]">
+          <PlainTitle title="Use a recovery code">
             Enter one of the recovery codes you saved. It works once.
-          </p>
+          </PlainTitle>
           <Input
             label="Recovery code"
             className="font-mono tracking-tighter"

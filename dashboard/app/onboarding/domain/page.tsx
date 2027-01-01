@@ -1,6 +1,9 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { requireDashboardSession } from "@/lib/dashboard-session";
 import { DomainOnboarding } from "@/components/app/DomainOnboarding";
+
+export const metadata: Metadata = { title: "Custom domain · SentinelAuth" };
 
 export default async function OnboardingDomainPage() {
   const session = await requireDashboardSession();
@@ -10,11 +13,13 @@ export default async function OnboardingDomainPage() {
   }
 
   return (
-    <div className="mx-auto max-w-2xl space-y-6 px-4 py-12">
-      <div className="space-y-1">
-        <h1 className="text-display-xl">Set up your custom domain</h1>
-        <p className="text-caption text-[var(--color-text-secondary)]">
-          Optional step — you can configure this later in Settings.
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-title">Set up your custom domain</h1>
+        <p className="text-body mt-2 text-[var(--color-text-secondary)]">
+          Use a subdomain such as <code>auth.acme.com</code> if you want to keep
+          refresh tokens in first-party HttpOnly cookies. This is optional: you
+          can do it later in Settings.
         </p>
       </div>
       <DomainOnboarding tenantId={session.tenantId} />

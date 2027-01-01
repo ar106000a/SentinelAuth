@@ -1,11 +1,15 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Card } from "@/components/ui/Card";
+import { useCallback, useEffect, useState } from "react";
+import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Switch } from "@/components/ui/Switch";
 import { Input } from "@/components/ui/Input";
-import { Skeleton } from "@/components/ui/Skeleton";
+import {
+  SettingRow,
+  SettingRowError,
+  SettingRowSkeleton,
+} from "@/components/ui/SettingRow";
 import { CopyableField } from "@/components/ui/SecretReveal";
 import {
   fetchGoogleSignIn,
@@ -29,15 +33,18 @@ export function GoogleSignInCard() {
   const [clientSecret, setClientSecret] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [editing, setEditing] = useState(false);
 
-  useEffect(() => {
+  const load = useCallback(() => {
     fetchGoogleSignIn()
       .then((s) => {
+        setLoadError(false);
         setSettings(s);
         setClientId(s.clientId ?? "");
       })
       .catch(() => setLoadError(true));
   }, []);
+  useEffect(load, [load]);
 
   const save = async (update: GoogleSignInUpdate, done: string) => {
     setBusy(true);
@@ -47,6 +54,7 @@ export function GoogleSignInCard() {
       setSettings(s);
       setClientId(s.clientId ?? "");
       setClientSecret("");
+      if (update.clientId !== undefined) setEditing(false);
       toast({ variant: "success", title: done });
     } catch (err) {
       setError(
@@ -58,22 +66,9 @@ export function GoogleSignInCard() {
   };
 
   if (loadError) {
-    return (
-      <Card className="p-6">
-        <p className="text-caption">
-          Couldn&apos;t load Google sign-in settings.
-        </p>
-      </Card>
-    );
+    return <SettingRowError title="Sign in with Google" onRetry={load} />;
   }
-  if (!settings) {
-    return (
-      <Card className="space-y-3 p-6">
-        <Skeleton className="h-5 w-48" />
-        <Skeleton className="h-4 w-80 max-w-full" />
-      </Card>
-    );
-  }
+  if (!settings) return <SettingRowSkeleton />;
 
   const ownClient = Boolean(settings.clientId && settings.hasClientSecret);
   const canEnable = ownClient || settings.sharedClientAvailable;
@@ -81,18 +76,35 @@ export function GoogleSignInCard() {
     clientId.trim() !== (settings.clientId ?? "") || clientSecret.trim() !== "";
 
   return (
-    <Card className="space-y-5 p-6">
+    <SettingRow
+      title="Sign in with Google"
+      badge={
+        settings.enabled ? (
+          <Badge variant="success">On</Badge>
+        ) : canEnable ? (
+          <Badge>Off</Badge>
+        ) : (
+          <Badge variant="warning">Needs your Google client</Badge>
+        )
+      }
+      description={
+        <>
+          Shows &ldquo;Continue with Google&rdquo; in the sign-in component.
+          Google sign-ins get the same risk check as passwords, so risky ones
+          are still asked for a code.
+        </>
+      }
+    >
       <div className="flex items-start justify-between gap-6">
-        <div>
-          <p className="text-body font-medium text-[var(--color-text-primary)]">
-            Sign in with Google
-          </p>
-          <p className="text-caption mt-1 max-w-md">
-            Shows &ldquo;Continue with Google&rdquo; in the sign-in component.
-            Google sign-ins get the same risk check as passwords, so risky ones
-            are still asked for a code.
-          </p>
-        </div>
+        <p className="text-caption">
+          {ownClient
+            ? "Using your own Google client: Google shows your app's name and logo."
+            : settings.sharedClientAvailable
+              ? "Using SentinelAuth's shared Google client (beta): Google shows “SentinelAuth”. Add your own so it shows your app instead."
+              : "Add your Google OAuth client to turn this on."}{" "}
+          The button needs version 0.3.0 or later of our SDK. In your own
+          sign-in form, add a button that calls <code>signInWithGoogle()</code>.
+        </p>
         <Switch
           checked={settings.enabled}
           disabled={busy || (!settings.enabled && !canEnable)}
@@ -105,21 +117,30 @@ export function GoogleSignInCard() {
           label="Sign in with Google"
         />
       </div>
-
-      <p className="text-caption text-[var(--color-text-secondary)]">
-        {ownClient
-          ? "Using your own Google client: Google shows your app's name and logo."
-          : settings.sharedClientAvailable
-            ? "Using SentinelAuth's shared Google client (beta): Google shows “SentinelAuth”. Add your own below so it shows your app instead."
-            : "Add your Google OAuth client to turn this on."}{" "}
-        The button needs version 0.3.0 or later of our SDK. In your own sign-in
-        form, add a button that calls <code>signInWithGoogle()</code>.
-      </p>
-
-      <div className="space-y-4 border-t border-[var(--color-border)] pt-5">
-        <p className="text-body font-medium text-[var(--color-text-primary)]">
-          Your Google OAuth client
+      {error && (
+        <p
+          role="alert"
+          className="text-caption mt-3 text-[var(--color-danger)]"
+        >
+          {error}
         </p>
+      )}
+      <Button
+        variant="secondary"
+        className="mt-4"
+        aria-expanded={editing}
+        aria-controls="google-client"
+        onClick={() => setEditing((open) => !open)}
+      >
+        {editing ? "Close" : ownClient ? "Edit client" : "Set up"}
+      </Button>
+
+      <div
+        id="google-client"
+        hidden={!editing}
+        className="mt-5 space-y-4 border-t border-[var(--color-border)] pt-5"
+      >
+        <h3 className="text-body font-semibold">Your Google OAuth client</h3>
         <ol className="text-caption list-decimal space-y-1 pl-5 text-[var(--color-text-secondary)]">
           <li>
             In Google Cloud Console, create an OAuth client of type &ldquo;Web
@@ -153,11 +174,6 @@ export function GoogleSignInCard() {
           disabled={busy}
           autoComplete="new-password"
         />
-        {error && (
-          <p role="alert" className="text-caption text-[var(--color-danger)]">
-            {error}
-          </p>
-        )}
         <div className="flex flex-wrap gap-2">
           <Button
             disabled={busy || !credentialsChanged || !clientId.trim()}
@@ -193,6 +209,6 @@ export function GoogleSignInCard() {
           )}
         </div>
       </div>
-    </Card>
+    </SettingRow>
   );
 }

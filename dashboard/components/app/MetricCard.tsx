@@ -1,26 +1,34 @@
 import type { ReactNode } from "react";
-import { Card } from "@/components/ui/Card";
 
 export interface MetricCardProps {
-  icon: ReactNode;
   label: string;
   value: ReactNode;
   hint?: string;
 }
 
-export function MetricCard({ icon, label, value, hint }: MetricCardProps) {
+/** One figure. Goes in a <MetricRow>, which draws the lines between them. */
+export function MetricCard({ label, value, hint }: MetricCardProps) {
   return (
-    <Card className="p-4 sm:p-5">
-      <div className="flex items-center gap-2 text-[var(--color-text-secondary)]">
-        <span className="[&>svg]:h-4 [&>svg]:w-4" aria-hidden="true">
-          {icon}
+    <div className="bg-[var(--color-surface)] px-5 py-4 max-sm:px-4 max-sm:py-3">
+      <dt className="text-caption">{label}</dt>
+      <dd className="mt-0.5">
+        <span className="block font-display text-[1.625rem] font-semibold leading-8 tracking-[-0.02em] text-[var(--color-text-primary)] tabular-nums max-sm:text-[1.375rem]">
+          {value}
         </span>
-        <span className="text-caption">{label}</span>
-      </div>
-      <div className="text-display-md mt-2 text-[var(--color-text-primary)]">
-        {value}
-      </div>
-      {hint && <p className="text-caption mt-1">{hint}</p>}
-    </Card>
+        {hint && <span className="text-caption block">{hint}</span>}
+      </dd>
+    </div>
+  );
+}
+
+/**
+ * Figures side by side, two on a phone. They share one card with the chart
+ * they sum up, so the lines are gaps that show the border colour.
+ */
+export function MetricRow({ children }: { children: ReactNode }) {
+  return (
+    <dl className="grid grid-cols-2 gap-px border-b border-[var(--color-border)] bg-[var(--color-border)] lg:auto-cols-fr lg:grid-flow-col lg:grid-cols-none max-lg:[&>:last-child:nth-child(odd)]:col-span-2">
+      {children}
+    </dl>
   );
 }

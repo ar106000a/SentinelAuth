@@ -1,18 +1,26 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { RiskCheckView } from "@/components/app/RiskCheckView";
+import { buttonVariants } from "@/components/ui/Button";
+import { PageHeader } from "@/components/ui/PageHeader";
 
 export const metadata: Metadata = { title: "Risk check · SentinelAuth" };
 
 export default function RiskCheckPage() {
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-display-xl">Risk check</h1>
-        <p className="text-caption mt-1 max-w-xl">
-          For apps that keep their own login: your server asks how risky a
-          sign-in looks. It only reports; your app decides what to do. Beta.
-        </p>
-      </div>
+    <div className="space-y-5">
+      <PageHeader
+        title="Risk check"
+        description="For apps that keep their own login: your server asks how risky a sign-in looks. It only reports; your app decides what to do. Beta."
+        actions={
+          <Link
+            href="/risk-check"
+            className={buttonVariants({ variant: "secondary" })}
+          >
+            Read the guide
+          </Link>
+        }
+      />
       <RiskCheckView />
     </div>
   );

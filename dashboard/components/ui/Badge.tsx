@@ -54,11 +54,38 @@ export function RiskBadge({
   );
 }
 
+/** A score in a table: a short bar that fills with the risk, and the number. */
+export function RiskScore({ score }: { score: number }) {
+  return (
+    <span
+      className="inline-flex items-baseline gap-2 tabular-nums"
+      role="img"
+      aria-label={`Risk score ${score.toFixed(2)}, ${riskTier(score)}`}
+    >
+      <span
+        className="h-1 w-9 shrink-0 self-center overflow-hidden rounded-full bg-[var(--color-surface-raised)]"
+        aria-hidden="true"
+      >
+        <span
+          className="block h-full rounded-full"
+          style={{
+            // A low score still shows as a dot, not as "no score".
+            width: `${Math.max(score * 100, 8)}%`,
+            backgroundColor: riskColor(score),
+          }}
+        />
+      </span>
+      {score.toFixed(2)}
+    </span>
+  );
+}
+
 const BADGE_STYLES = {
   neutral:
-    "border-[var(--color-border-strong)] text-[var(--color-text-secondary)]",
-  success: "border-[var(--color-success)] text-[var(--color-success)]",
-  danger: "border-[var(--color-danger)] text-[var(--color-danger)]",
+    "bg-[var(--color-surface-raised)] text-[var(--color-text-secondary)]",
+  success: "bg-[var(--color-success)]/12 text-[var(--color-success)]",
+  warning: "bg-[var(--color-warning)]/12 text-[var(--color-warning)]",
+  danger: "bg-[var(--color-danger)]/12 text-[var(--color-danger)]",
 };
 
 /** A state in one word, such as "On" or "Frozen". Not for risk: see above. */
@@ -74,7 +101,7 @@ export function Badge({
   return (
     <span
       className={cn(
-        "inline-block shrink-0 rounded-[var(--radius-full)] border px-2 py-0.5 text-xs",
+        "inline-flex min-h-[1.375rem] shrink-0 items-center rounded-[var(--radius-sm)] px-2 align-middle text-xs font-medium",
         BADGE_STYLES[variant],
         className
       )}

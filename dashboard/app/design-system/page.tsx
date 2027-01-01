@@ -1,7 +1,6 @@
 import { UserX } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/Card";
-import { RiskBadge } from "@/components/ui/Badge";
 import { SignalLine } from "@/components/ui/SignalLine";
 import { Input } from "@/components/ui/Input";
 import { ChartDemo } from "./ChartDemo";
@@ -15,7 +14,11 @@ import {
 } from "@/components/ui/Table";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Skeleton } from "@/components/ui/Skeleton";
+import { Badge, RiskBadge, RiskScore } from "@/components/ui/Badge";
+import { Meter } from "@/components/ui/Meter";
+import { Notice } from "@/components/ui/Notice";
 import { InteractivePrimitives } from "./InteractivePrimitives";
+import { DashboardPieces } from "./DashboardPieces";
 
 const SAMPLE_SCORES = [0.04, 0.18, 0.33, 0.49, 0.51, 0.67, 0.82, 0.96];
 
@@ -30,7 +33,6 @@ export default function DesignSystemPage() {
     <main className="min-h-screen bg-[var(--color-base)] px-8 py-12">
       <div className="mx-auto max-w-3xl space-y-12">
         <header className="space-y-2">
-          <p className="text-caption uppercase tracking-wide">Week A · Day 2</p>
           <h1 className="text-display-xl">Design tokens & primitives</h1>
           <p className="text-body text-[var(--color-text-secondary)]">
             Every primitive rendered against real values, not placeholders.
@@ -115,7 +117,7 @@ export default function DesignSystemPage() {
             </TableHeader>
             <TableBody>
               {SAMPLE_ROWS.map((row) => (
-                <TableRow key={row.ip} clickable>
+                <TableRow key={row.ip}>
                   <TableCell className="text-data">{row.ip}</TableCell>
                   <TableCell className="text-data">{row.hour}</TableCell>
                   <TableCell>{row.newDevice ? "Yes" : "No"}</TableCell>
@@ -160,6 +162,32 @@ export default function DesignSystemPage() {
           </Card>
         </section>
 
+        <section className="app-shell space-y-4">
+          <h2 className="text-display-md">Dashboard pieces</h2>
+          <p className="text-caption">
+            Inside <code>.app-shell</code>, where body text and controls are a
+            size smaller.
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge>Off</Badge>
+            <Badge variant="success">On</Badge>
+            <Badge variant="warning">Unverified</Badge>
+            <Badge variant="danger">Frozen</Badge>
+            <span className="text-body">
+              <RiskScore score={0.71} />
+            </span>
+          </div>
+          <Notice>Something to know about the page.</Notice>
+          <Notice tone="warning">Something that needs attention soon.</Notice>
+          <Notice tone="danger">Something that is stopped now.</Notice>
+          <Card className="grid gap-6 p-5 sm:grid-cols-3">
+            <Meter label="Under the limit" used={320} limit={1000} />
+            <Meter label="From 80%" used={870} limit={1000} />
+            <Meter label="At the limit" used={1000} limit={1000} />
+          </Card>
+          <DashboardPieces />
+        </section>
+
         <section className="space-y-4">
           <h2 className="text-display-md">Charts</h2>
           <ChartDemo />
@@ -171,12 +199,14 @@ export default function DesignSystemPage() {
             <p className="text-display-xl">Display XL — Space Grotesk 600</p>
             <p className="text-display-lg">Display LG — Space Grotesk 600</p>
             <p className="text-display-md">Display MD — Space Grotesk 600</p>
+            <p className="text-title">Title, for a dashboard page</p>
+            <p className="text-heading">Heading, for a block on it</p>
             <p className="text-body">Body — Inter 400, for copy and labels.</p>
             <p className="text-caption">
               Caption — Inter 400, muted, for metadata.
             </p>
             <p className="text-data text-lg">
-              0.847 — JetBrains Mono, tabular-nums, for every number.
+              pk_3f9a — JetBrains Mono, for keys, IDs and addresses.
             </p>
           </Card>
         </section>

@@ -40,6 +40,8 @@
      deleting a user IS a high-risk action in this product's vocabulary. */
   --color-danger: #ff3b5c;
   --color-danger-hover: #ff5470;
+  /* Text on a danger fill. White is only 3.5:1 on this red. */
+  --color-on-danger: #0b0d10;
 
   /* Status colours reuse the ends of the risk gradient. */
   --color-success: var(--color-risk-low);
@@ -65,6 +67,7 @@
   /* --- Motion ------------------------------------------------------------*/
   --animate-signal-sweep: signal-sweep 1.4s ease-in-out infinite;
   --animate-toast-in: toast-in 0.2s ease-out;
+  --animate-panel-in: panel-in 0.2s ease-out;
 
   /* --- Code syntax highlighting -----------------------------------------
      VS Code's own colours, dark here and light below (two of the light ones
@@ -107,6 +110,7 @@
 
   --color-danger: #c8102f;
   --color-danger-hover: #a90d27;
+  --color-on-danger: #ffffff;
   --color-success: #0d6e35;
   --color-warning: #855400;
 
@@ -144,6 +148,17 @@
   }
 }
 
+@keyframes panel-in {
+  from {
+    transform: translateX(2rem);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+
 /* =========================================================================
    BASE
    ========================================================================= */
@@ -171,15 +186,23 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-* {
-  border-color: var(--color-border);
+/* In a layer, so that a component's own border and focus classes count. */
+@layer base {
+  * {
+    border-color: var(--color-border);
+  }
+
+  /* Visible keyboard focus everywhere — never suppressed. */
+  :focus-visible {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 2px;
+    border-radius: var(--radius-sm);
+  }
 }
 
-/* Visible keyboard focus everywhere — never suppressed. */
-:focus-visible {
-  outline: 2px solid var(--color-focus);
-  outline-offset: 2px;
-  border-radius: var(--radius-sm);
+/* The public pages were designed while every border had this one colour. */
+.marketing-site * {
+  border-color: var(--color-border);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -195,9 +218,9 @@ body {
 
 /* =========================================================================
    TYPE SCALE
-   Space Grotesk carries headings, Inter carries body copy, JetBrains Mono
-   carries every number — risk scores, IDs, timestamps, counts. Numbers in
-   this product are evidence; they read as data, not prose.
+   Space Grotesk carries titles and large figures, Inter everything else.
+   JetBrains Mono is for what people copy or compare letter by letter: keys,
+   IDs, IP addresses, code.
    ========================================================================= */
 
 .text-display-xl {
@@ -224,9 +247,26 @@ body {
   letter-spacing: -0.01em;
 }
 
-.text-body {
+/* A page's title in the dashboard. */
+.text-title {
+  font-family: var(--font-display);
+  font-size: 1.5rem;
+  line-height: 1.25;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+
+/* The title of a panel, a settings row or a list inside a page. */
+.text-heading {
   font-family: var(--font-body);
   font-size: 0.9375rem;
+  line-height: 1.4;
+  font-weight: 600;
+}
+
+.text-body {
+  font-family: var(--font-body);
+  font-size: var(--body-size, 0.9375rem);
   line-height: 1.5;
 }
 
@@ -424,4 +464,47 @@ body {
 .legal-prose th {
   font-weight: 600;
   color: var(--color-text-primary);
+}
+
+/* =========================================================================
+   DASHBOARD
+   components/ui is shared with the website. The signed-in pages are denser,
+   and only these variables say so: set on the shell, read by the components.
+   ========================================================================= */
+
+.app-shell {
+  --body-size: 0.875rem;
+}
+
+@media (width >= 64rem) {
+  .app-shell {
+    --control-h: 2.25rem;
+  }
+}
+
+/* A table whose rows become two lines on a phone: two cells per line, the rest
+   hidden by the page (`max-sm:hidden`). Outside a layer, so it wins over the
+   cells' own padding. The cells turn into blocks by being grid items: setting
+   `display` here would bring the hidden ones back. */
+@media (width < 40rem) {
+  .table-stack,
+  .table-stack > tbody {
+    display: block;
+  }
+  .table-stack > thead {
+    display: none;
+  }
+  .table-stack > tbody > tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.25rem 0.75rem;
+    padding: 0.75rem 1rem;
+  }
+  .table-stack > tbody > tr > td {
+    width: auto;
+    max-width: none;
+    height: auto;
+    padding: 0;
+  }
 }

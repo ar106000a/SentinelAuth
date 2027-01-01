@@ -3,12 +3,11 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { AlertTriangle, Check } from "lucide-react";
-import { Snippet } from "@/components/marketing/Snippet";
-import { Button, buttonVariants } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
-import { EmptyState } from "@/components/ui/EmptyState";
-import { Skeleton } from "@/components/ui/Skeleton";
-import { RiskBadge } from "@/components/ui/Badge";
+import { Meter } from "@/components/ui/Meter";
+import { Panel } from "@/components/ui/Panel";
+import { CodeBlock } from "@/components/app/CodeBlock";
+import { CardSkeleton, ListError } from "@/components/app/ListStates";
 import {
   errorText,
   fetchRiskCheckReport,
@@ -16,7 +15,6 @@ import {
   type RiskCheckWarning,
 } from "@/lib/api";
 import { RISK_CURL } from "@/lib/risk-check-files";
-import { Meter } from "./UsageAndPlan";
 import { RiskCheckTable } from "./RiskCheckTable";
 
 const n = (value: number) => value.toLocaleString("en-US");
@@ -50,73 +48,72 @@ const WARNINGS: Record<RiskCheckWarning, { title: string; text: string }> = {
   },
 };
 
-const guide = (
-  <Link href="/risk-check" className={buttonVariants({ variant: "secondary" })}>
-    Read the guide
-  </Link>
-);
-
 function Start() {
   return (
-    <Card className="p-6">
-      <h2 className="text-body font-medium text-[var(--color-text-primary)]">
-        Send your first check
-      </h2>
-      <p className="text-caption mt-1 max-w-xl">
-        Call it from your server after the password was right, with your secret
-        key from the{" "}
-        <Link
-          href="/app/api-keys"
-          className="text-[var(--color-text-primary)] underline underline-offset-2"
+    <Panel
+      title="Send your first check"
+      hint={
+        <>
+          Call it from your server after the password was right, with your
+          secret key from the{" "}
+          <Link
+            href="/app/api-keys"
+            className="text-[var(--color-text-primary)] underline underline-offset-2"
+          >
+            API keys
+          </Link>{" "}
+          page. A user&apos;s first sign-in has no score yet: there is nothing
+          to compare it with.
+        </>
+      }
+    >
+      <CodeBlock title="Terminal" code={RISK_CURL} />
+    </Panel>
+  );
+}
+
+/** What was counted on the left, the count on the right. */
+function Counts({ rows }: { rows: [what: string, count: string][] }) {
+  return (
+    <dl>
+      {rows.map(([what, count]) => (
+        <div
+          key={what}
+          className="text-body flex items-baseline justify-between gap-6 border-t border-[var(--color-border)] py-2 first:border-t-0"
         >
-          API keys
-        </Link>{" "}
-        page. A user&apos;s first sign-in has no score yet: there is nothing to
-        compare it with.
-      </p>
-      <Snippet file="Terminal" code={RISK_CURL} />
-      {guide}
-    </Card>
+          <dt className="text-[var(--color-text-secondary)]">{what}</dt>
+          <dd className="shrink-0 tabular-nums">{count}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }
 
 function Setup({ report }: { report: RiskCheckReport }) {
   const { totals, warnings } = report;
-  const facts = [
-    [people(totals.scored, "check", "checks"), "with a score"],
-    [
-      people(totals.noHistory, "check", "checks"),
-      "without: the user had no history yet",
-    ],
+  const facts: [string, string][] = [
+    ["Checks with a score", n(totals.scored)],
+    ["Without: the user had no history yet", n(totals.noHistory)],
     ...(totals.engineUnavailable > 0
-      ? [
+      ? ([
           [
-            people(totals.engineUnavailable, "check", "checks"),
-            "without: our risk engine didn't answer in time",
+            "Without: our risk engine didn't answer in time",
+            n(totals.engineUnavailable),
           ],
-        ]
+        ] as [string, string][])
       : []),
     [
-      `${n(totals.usersWithEnoughHistory)} of ${people(totals.users, "user", "users")}`,
-      "with ten sign-ins or more, enough to know their usual hours",
+      "Users with ten sign-ins or more, enough to know their usual hours",
+      `${n(totals.usersWithEnoughHistory)} of ${n(totals.users)}`,
     ],
   ];
   return (
-    <Card className="space-y-5 p-6">
+    <section className="space-y-4 p-5">
       <div>
-        <h2 className="text-body font-medium text-[var(--color-text-primary)]">
-          Is it set up right?
-        </h2>
-        <p className="text-caption mt-1">The last {report.days} days.</p>
+        <h2 className="text-heading">Is it set up right?</h2>
+        <p className="text-caption mt-0.5">The last {report.days} days.</p>
       </div>
-      <ul className="space-y-1.5">
-        {facts.map(([count, what]) => (
-          <li key={what} className="text-body">
-            <span className="text-[var(--color-text-primary)]">{count}</span>{" "}
-            <span className="text-[var(--color-text-secondary)]">{what}</span>
-          </li>
-        ))}
-      </ul>
+      <Counts rows={facts} />
       {warnings.length === 0 ? (
         <p className="text-caption flex items-center gap-2">
           <Check className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -125,7 +122,7 @@ function Setup({ report }: { report: RiskCheckReport }) {
             : "Nothing looks wrong."}
         </p>
       ) : (
-        <ul className="space-y-4">
+        <ul className="space-y-3">
           {warnings.map((name) => (
             <li key={name} className="flex gap-3">
               <AlertTriangle
@@ -133,9 +130,7 @@ function Setup({ report }: { report: RiskCheckReport }) {
                 aria-hidden="true"
               />
               <div>
-                <p className="text-body font-medium text-[var(--color-text-primary)]">
-                  {WARNINGS[name].title}
-                </p>
+                <p className="text-body font-medium">{WARNINGS[name].title}</p>
                 <p className="text-caption mt-0.5 max-w-xl">
                   {WARNINGS[name].text}
                 </p>
@@ -149,7 +144,7 @@ function Setup({ report }: { report: RiskCheckReport }) {
         used={report.usedThisMonth}
         limit={report.limit}
       />
-    </Card>
+    </section>
   );
 }
 
@@ -170,30 +165,33 @@ function WhatIf({ report }: { report: RiskCheckReport }) {
   const missed = add("takeovers", false);
   const unscored = report.totals.takeoversWithoutScore;
   const unknown = asked - confirmed - failed - caught;
-  const rows: [string, number][] = [
-    ["were the real user: they passed your own check", confirmed],
-    ["failed your own check", failed],
-    ["were takeovers that you reported", caught],
-    ["we can't tell: you didn't ask, or didn't tell us", unknown],
+  const rows: [string, string][] = [
+    ["Were the real user: they passed your own check", n(confirmed)],
+    ["Failed your own check", n(failed)],
+    ["Were takeovers that you reported", n(caught)],
+    ["We can't tell: you didn't ask, or didn't tell us", n(unknown)],
   ];
 
   return (
-    <Card className="space-y-5 p-6" signal>
+    <section className="space-y-4 border-t border-[var(--color-border)] p-5 xl:border-l xl:border-t-0">
       <div>
-        <h2 className="text-body font-medium text-[var(--color-text-primary)]">
-          What would a limit have done?
-        </h2>
-        <p className="text-caption mt-1 max-w-xl">
+        <h2 className="text-heading">What would a limit have done?</h2>
+        <p className="text-caption mt-0.5 max-w-xl">
           Try one on the sign-ins of the last {report.days} days before your app
           acts on the score. Four weeks of sign-ins make a fair test.
         </p>
       </div>
       <div className="space-y-3">
-        <div className="flex items-center justify-between">
+        <div className="flex items-baseline justify-between gap-4">
           <label htmlFor="what-if" className="text-body">
             Ask for a code from this score on
           </label>
-          <RiskBadge score={percent / 100} />
+          <output
+            htmlFor="what-if"
+            className="font-display text-lg font-semibold tabular-nums"
+          >
+            {(percent / 100).toFixed(2)}
+          </output>
         </div>
         <input
           id="what-if"
@@ -206,25 +204,12 @@ function WhatIf({ report }: { report: RiskCheckReport }) {
           className="risk-slider"
         />
       </div>
-      <div aria-live="polite" className="space-y-3">
-        <p className="text-body text-[var(--color-text-primary)]">
+      <div aria-live="polite" className="space-y-2">
+        <p className="text-body font-medium">
           You would have asked at {n(asked)} of{" "}
           {people(report.totals.scored, "scored sign-in", "scored sign-ins")}.
         </p>
-        {asked > 0 && (
-          <ul className="space-y-1.5">
-            {rows.map(([what, count]) => (
-              <li key={what} className="text-body flex gap-3">
-                <span className="text-data w-14 shrink-0 text-right text-[var(--color-text-primary)]">
-                  {n(count)}
-                </span>
-                <span className="min-w-0 text-[var(--color-text-secondary)]">
-                  {what}
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
+        {asked > 0 && <Counts rows={rows} />}
         {missed + unscored > 0 && (
           <p className="text-body flex gap-2">
             <AlertTriangle
@@ -242,7 +227,7 @@ function WhatIf({ report }: { report: RiskCheckReport }) {
           </p>
         )}
       </div>
-    </Card>
+    </section>
   );
 }
 
@@ -264,27 +249,15 @@ export function RiskCheckView() {
 
   if (error) {
     return (
-      <Card>
-        <EmptyState
-          icon={<AlertTriangle />}
-          title="Couldn't load your risk checks"
-          description={error}
-          action={
-            <Button variant="secondary" size="sm" onClick={() => void load()}>
-              Try again
-            </Button>
-          }
-        />
-      </Card>
+      <ListError
+        title="Couldn't load your risk checks"
+        description={error}
+        onRetry={() => void load()}
+      />
     );
   }
   if (!report) {
-    return (
-      <Card className="space-y-3 p-6">
-        <Skeleton className="h-5 w-48" />
-        <Skeleton className="h-4 w-full max-w-80" />
-      </Card>
-    );
+    return <CardSkeleton className="h-80" />;
   }
 
   return (
@@ -292,16 +265,10 @@ export function RiskCheckView() {
       {report.totals.checks === 0 ? (
         <Start />
       ) : (
-        <>
-          <div className="grid items-start gap-4 xl:grid-cols-2">
-            <Setup report={report} />
-            <WhatIf report={report} />
-          </div>
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
-            <h2 className="text-display-md">Checks</h2>
-            {guide}
-          </div>
-        </>
+        <Card signal className="grid xl:grid-cols-2">
+          <Setup report={report} />
+          <WhatIf report={report} />
+        </Card>
       )}
       <RiskCheckTable
         hideWhenEmpty={report.totals.checks === 0}

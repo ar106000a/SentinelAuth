@@ -1,14 +1,13 @@
 "use client";
 
+import Link from "next/link";
 import {
   BarChart,
   Bar,
-  Cell,
   XAxis,
   YAxis,
   CartesianGrid,
   Tooltip,
-  ReferenceLine,
   ResponsiveContainer,
 } from "recharts";
 import {
@@ -19,6 +18,7 @@ import {
 } from "@/lib/chart-theme";
 import { riskColor } from "@/lib/risk";
 import { CHART_NEUTRAL, RISK_GRADIENT } from "@/lib/tokens";
+import { cn } from "@/lib/cn";
 import type { AnalyticsOverview } from "@/lib/api";
 
 const tooltipProps = {
@@ -49,7 +49,7 @@ function shortDate(iso: string) {
 
 export function ActivityChart({
   data,
-  height = 240,
+  height = 220,
 }: {
   data: AnalyticsOverview["daily"];
   height?: number;
@@ -72,7 +72,7 @@ export function ActivityChart({
         ))}
       </div>
       <ResponsiveContainer width="100%" height={height}>
-        <BarChart data={rows} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
+        <BarChart data={rows} margin={{ top: 4, right: 0, left: 0, bottom: 0 }}>
           <CartesianGrid {...chartGridProps} />
           <XAxis dataKey="label" {...chartAxisProps} minTickGap={16} />
           <YAxis {...chartAxisProps} allowDecimals={false} width={32} />
@@ -87,7 +87,7 @@ export function ActivityChart({
               stroke="var(--color-surface)"
               strokeWidth={1}
               radius={
-                i === ACTIVITY_SERIES.length - 1 ? [4, 4, 0, 0] : undefined
+                i === ACTIVITY_SERIES.length - 1 ? [3, 3, 0, 0] : undefined
               }
               maxBarSize={28}
             />
@@ -98,129 +98,156 @@ export function ActivityChart({
   );
 }
 
+/**
+ * Scores in ten bands. The part that gets a code is shaded and named in the
+ * plot, and every bar has its number, so there is nothing to look up.
+ */
 export function RiskBandsChart({
   data,
   threshold,
-  height = 240,
 }: {
   data: AnalyticsOverview["riskBands"];
   threshold: number;
-  height?: number;
 }) {
-  const rows = data.map((b) => ({ ...b, label: b.min.toFixed(1) }));
-  // Bands are categorical on the axis; mark the band the threshold falls in.
-  const thresholdLabel = Math.min(Math.floor(threshold * 10), 9) / 10;
+  const max = Math.max(...data.map((b) => b.count), 1);
+  // Above this the words don't fit in the shaded part any more.
+  const labelInside = threshold <= 0.6;
   return (
-    <ResponsiveContainer width="100%" height={height}>
-      <BarChart data={rows} margin={{ top: 20, right: 8, left: 0, bottom: 0 }}>
-        <CartesianGrid {...chartGridProps} />
-        <XAxis dataKey="label" {...chartAxisProps} />
-        <YAxis {...chartAxisProps} allowDecimals={false} width={32} />
-        <Tooltip
-          {...tooltipProps}
-          labelFormatter={(_, p) => {
-            const b = p?.[0]?.payload as
-              | { min: number; max: number }
-              | undefined;
-            return b ? `Risk ${b.min.toFixed(1)}–${b.max.toFixed(1)}` : "";
-          }}
+    <div className="flex flex-1 flex-col">
+      <div className="relative flex min-h-48 flex-1 flex-col">
+        <div
+          aria-hidden="true"
+          className="absolute inset-y-0 right-0 border-l border-dashed border-[var(--color-text-secondary)] bg-[var(--color-surface-hover)]"
+          style={{ left: `${threshold * 100}%` }}
         />
-        <ReferenceLine
-          x={thresholdLabel.toFixed(1)}
-          stroke="var(--color-text-secondary)"
-          strokeDasharray="4 4"
-          label={{
-            value: `MFA threshold ${threshold.toFixed(2)}`,
-            position: "top",
-            fill: "var(--color-text-secondary)",
-            fontSize: 11,
-          }}
-        />
-        <Bar
-          dataKey="count"
-          name="Sign-ins"
-          radius={[4, 4, 0, 0]}
-          maxBarSize={36}
+        <p
+          className={cn(
+            "text-caption relative px-2 pt-1.5",
+            !labelInside && "text-right"
+          )}
+          style={
+            labelInside
+              ? { marginLeft: `${threshold * 100}%` }
+              : { marginRight: `${(1 - threshold) * 100}%` }
+          }
         >
-          {rows.map((b) => (
-            <Cell key={b.label} fill={riskColor(b.min + 0.05)} />
+          Asks for a code from {threshold.toFixed(2)}
+        </p>
+        <ol className="relative grid flex-1 grid-cols-10 gap-1 pt-2 sm:gap-1.5">
+          {data.map((b) => (
+            <li
+              key={b.min}
+              className="flex min-w-0 flex-col justify-end text-center text-xs tabular-nums text-[var(--color-text-secondary)]"
+            >
+              <span className="sr-only">
+                Risk {b.min.toFixed(1)} to {b.max.toFixed(1)}:{" "}
+              </span>
+              {b.count}
+              {/* A box of its own, so 100% leaves room for the number. */}
+              <span
+                aria-hidden="true"
+                className="mt-1 flex min-h-0 items-end"
+                style={{ flexBasis: `${(b.count / max) * 100}%` }}
+              >
+                <span
+                  className="block h-full min-h-[3px] w-full rounded-t-[3px]"
+                  style={{ background: riskColor(b.min + 0.05) }}
+                />
+              </span>
+            </li>
           ))}
-        </Bar>
-      </BarChart>
-    </ResponsiveContainer>
+        </ol>
+      </div>
+      <div
+        aria-hidden="true"
+        className="flex justify-between border-t border-[var(--color-border-strong)] pt-1.5 text-xs tabular-nums text-[var(--color-text-secondary)]"
+      >
+        {[0, 0.2, 0.4, 0.6, 0.8, 1].map((v) => (
+          <span key={v}>{v.toFixed(1)}</span>
+        ))}
+      </div>
+    </div>
   );
 }
 
-export function HourlyChart({
-  data,
-  height = 200,
-}: {
-  data: AnalyticsOverview["hourly"];
-  height?: number;
-}) {
+/** As tall as the panel beside it. */
+export function HourlyChart({ data }: { data: AnalyticsOverview["hourly"] }) {
   const rows = data.map((h) => ({
     ...h,
     label: String(h.hour).padStart(2, "0"),
   }));
   return (
-    <ResponsiveContainer width="100%" height={height}>
-      <BarChart data={rows} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
-        <CartesianGrid {...chartGridProps} />
-        <XAxis dataKey="label" {...chartAxisProps} interval={2} />
-        <YAxis {...chartAxisProps} allowDecimals={false} width={32} />
-        <Tooltip
-          {...tooltipProps}
-          labelFormatter={(l) => `${l}:00–${l}:59 UTC`}
-        />
-        <Bar
-          dataKey="count"
-          name="Sign-ins"
-          fill={CHART_NEUTRAL.bar}
-          radius={[4, 4, 0, 0]}
-        />
-      </BarChart>
-    </ResponsiveContainer>
+    <div className="relative min-h-44 flex-1">
+      <div className="absolute inset-0">
+        <ResponsiveContainer width="100%" height="100%">
+          <BarChart
+            data={rows}
+            margin={{ top: 4, right: 0, left: 0, bottom: 0 }}
+          >
+            <CartesianGrid {...chartGridProps} />
+            <XAxis dataKey="label" {...chartAxisProps} interval={2} />
+            <YAxis {...chartAxisProps} allowDecimals={false} width={32} />
+            <Tooltip
+              {...tooltipProps}
+              labelFormatter={(l) => `${l}:00\u2013${l}:59 UTC`}
+            />
+            <Bar
+              dataKey="count"
+              name="Sign-ins"
+              fill={CHART_NEUTRAL.bar}
+              radius={[3, 3, 0, 0]}
+            />
+          </BarChart>
+        </ResponsiveContainer>
+      </div>
+    </div>
   );
 }
 
-/** A ranked list with proportional bars: easier to read than a chart for a few labelled items. */
+/** A ranked list: the bar behind each row is its share of the longest one. */
 export function RankedBars({
   items,
   total,
   empty,
 }: {
-  items: { label: string; count: number }[];
-  /** Denominator for the share shown; defaults to the largest item. */
+  items: { label: string; count: number; href?: string }[];
+  /** Denominator for the share shown; without it there is none. */
   total?: number;
   empty: string;
 }) {
   const visible = items.filter((i) => i.count > 0);
   if (visible.length === 0) {
-    return <p className="text-caption py-6 text-center">{empty}</p>;
+    return <p className="text-caption py-4">{empty}</p>;
   }
   const max = Math.max(...visible.map((i) => i.count));
   return (
-    <ul className="space-y-2.5">
+    <ul className="space-y-1">
       {visible.map((item) => (
-        <li key={item.label}>
-          <div className="flex justify-between gap-4 text-sm">
-            <span className="min-w-0 text-[var(--color-text-primary)] [overflow-wrap:anywhere]">
-              {item.label}
-            </span>
-            <span className="text-data shrink-0 text-xs text-[var(--color-text-secondary)]">
-              {item.count}
-              {total ? ` · ${Math.round((item.count / total) * 100)}%` : ""}
-            </span>
-          </div>
-          <div className="mt-1 h-1.5 rounded-full bg-[var(--color-surface-raised)]">
-            <div
-              className="h-1.5 rounded-full"
-              style={{
-                width: `${(item.count / max) * 100}%`,
-                background: CHART_NEUTRAL.bar,
-              }}
-            />
-          </div>
+        <li
+          key={item.label}
+          className="relative flex justify-between gap-4 overflow-hidden rounded-[var(--radius-sm)] px-2 py-1.5 text-sm"
+        >
+          <span
+            aria-hidden="true"
+            className="absolute inset-y-0 left-0 rounded-[var(--radius-sm)] bg-[var(--color-surface-raised)]"
+            style={{ width: `${(item.count / max) * 100}%` }}
+          />
+          <span className="relative min-w-0 text-[var(--color-text-primary)] [overflow-wrap:anywhere]">
+            {item.href ? (
+              <Link
+                href={item.href}
+                className="underline-offset-4 hover:underline"
+              >
+                {item.label}
+              </Link>
+            ) : (
+              item.label
+            )}
+          </span>
+          <span className="relative shrink-0 tabular-nums text-[var(--color-text-secondary)]">
+            {item.count.toLocaleString("en-US")}
+            {total ? ` (${Math.round((item.count / total) * 100)}%)` : ""}
+          </span>
         </li>
       ))}
     </ul>

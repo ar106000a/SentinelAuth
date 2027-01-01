@@ -2,9 +2,9 @@
 
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
+import { SettingRow } from "@/components/ui/SettingRow";
 import { CopyableField } from "@/components/ui/SecretReveal";
 import { ApiError, renameApp } from "@/lib/api";
 import { useToast } from "@/lib/toast";
@@ -47,15 +47,16 @@ export function AppDetailsCard({
   };
 
   return (
-    <Card className="space-y-5 p-6">
-      <h2 className="text-body font-medium text-[var(--color-text-primary)]">
-        Your app
-      </h2>
-      <form onSubmit={save} className="space-y-1.5">
-        <div className="flex items-start gap-2">
+    <>
+      <SettingRow
+        title="App name"
+        htmlFor="app-name"
+        description="Your users see it in their authenticator app and in some emails. Anyone who already set up two-factor keeps the old name there."
+      >
+        <form onSubmit={save} className="flex items-start gap-2">
           <div className="min-w-0 flex-1">
             <Input
-              label="App name"
+              id="app-name"
               value={name}
               onChange={(e) => setName(e.target.value)}
               error={error}
@@ -67,25 +68,18 @@ export function AppDetailsCard({
           <Button
             type="submit"
             variant="secondary"
-            // Lines up with the input under its label.
-            className="mt-[1.625rem]"
             disabled={saving || name.trim().length < 2 || name.trim() === saved}
           >
             {saving ? "Saving…" : "Save name"}
           </Button>
-        </div>
-        <p className="text-caption">
-          Your users see it in their authenticator app and in some emails.
-          Anyone who already set up two-factor keeps the old name there.
-        </p>
-      </form>
-      <div className="space-y-1.5">
-        <CopyableField label="Tenant ID" value={tenantId} />
-        <p className="text-caption">
-          Identifies your app, for example in your JWKS URL. It never changes
-          and isn&apos;t secret.
-        </p>
-      </div>
-    </Card>
+        </form>
+      </SettingRow>
+      <SettingRow
+        title="Tenant ID"
+        description="Identifies your app, for example in your JWKS URL. It never changes and isn't secret."
+      >
+        <CopyableField label="Tenant ID" value={tenantId} hideLabel />
+      </SettingRow>
+    </>
   );
 }

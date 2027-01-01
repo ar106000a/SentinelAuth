@@ -2,18 +2,14 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { CheckCircle2, XCircle, Globe } from "lucide-react";
-import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
+import { Card } from "@/components/ui/Card";
 import { Input } from "@/components/ui/Input";
 import {
-  Table,
-  TableHeader,
-  TableBody,
-  TableRow,
-  TableHead,
-  TableCell,
-} from "@/components/ui/Table";
+  DnsRecords,
+  DomainChecks,
+  DomainStatusBadge,
+} from "@/components/app/DomainParts";
 import {
   fetchDomainState,
   setCustomDomain,
@@ -24,33 +20,6 @@ import {
   type DomainStatus,
 } from "@/lib/api";
 import { useToast } from "@/lib/toast";
-
-const STATUS_LABELS: Record<DomainStatus, string> = {
-  none: "Not configured",
-  pending: "Pending DNS",
-  verified: "DNS verified",
-  active: "Active",
-  degraded: "Degraded",
-};
-
-export function DomainStatusBadge({ status }: { status: DomainStatus }) {
-  const tone =
-    status === "active"
-      ? "border-[var(--color-success)]/40 bg-[var(--color-success)]/10 text-[var(--color-success)]"
-      : status === "verified" || status === "pending"
-        ? "border-[var(--color-warning)]/40 bg-[var(--color-warning)]/10 text-[var(--color-warning)]"
-        : status === "degraded"
-          ? "border-[var(--color-danger)]/40 bg-[var(--color-danger)]/10 text-[var(--color-danger)]"
-          : "border-[var(--color-border-subtle)] bg-[var(--color-surface-elevated)] text-[var(--color-text-secondary)]";
-
-  return (
-    <span
-      className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-[var(--radius-full)] border px-2.5 py-0.5 text-xs font-medium ${tone}`}
-    >
-      {STATUS_LABELS[status]}
-    </span>
-  );
-}
 
 export function DomainOnboarding({ tenantId }: { tenantId: string }) {
   const router = useRouter();
@@ -135,45 +104,33 @@ export function DomainOnboarding({ tenantId }: { tenantId: string }) {
   };
 
   return (
-    <div className="space-y-6">
-      <Card className="space-y-4 p-6">
-        <div className="flex items-center justify-between gap-4">
-          <div className="flex items-center gap-2.5">
-            <Globe className="h-5 w-5 text-[var(--color-text-secondary)]" />
-            <h2 className="text-body font-medium text-[var(--color-text-primary)]">
-              Custom auth domain (optional)
-            </h2>
+    <div className="space-y-5">
+      <Card className="space-y-4 p-5">
+        <form onSubmit={handleSaveDomain} className="space-y-4">
+          <Input
+            label="Custom domain"
+            placeholder="auth.acme.com"
+            value={domainInput}
+            onChange={(e) => setDomainInput(e.target.value)}
+            disabled={saving || verifying}
+            autoCapitalize="none"
+            spellCheck={false}
+            required
+          />
+          <div className="flex items-center justify-between gap-3">
+            <Button
+              type="submit"
+              variant={instructions ? "secondary" : "primary"}
+              disabled={saving || verifying || !domainInput.trim()}
+            >
+              {saving
+                ? "Saving…"
+                : savedDomain
+                  ? "Update domain"
+                  : "Save domain"}
+            </Button>
+            {savedDomain && <DomainStatusBadge status={status} />}
           </div>
-          <DomainStatusBadge status={status} />
-        </div>
-
-        <p className="text-caption text-[var(--color-text-secondary)]">
-          Configure a subdomain such as <code>auth.acme.com</code> if you want
-          to deliver refresh tokens in first-party HttpOnly cookies. You can
-          skip this now and stay in body/storage mode.
-        </p>
-
-        <form
-          onSubmit={handleSaveDomain}
-          className="flex flex-wrap items-end gap-3"
-        >
-          <div className="min-w-0 basis-full sm:flex-1 sm:basis-0">
-            <Input
-              label="Custom domain"
-              placeholder="auth.acme.com"
-              value={domainInput}
-              onChange={(e) => setDomainInput(e.target.value)}
-              disabled={saving || verifying}
-              required
-            />
-          </div>
-          <Button
-            type="submit"
-            variant="secondary"
-            disabled={saving || verifying || !domainInput.trim()}
-          >
-            {saving ? "Saving…" : savedDomain ? "Update domain" : "Save domain"}
-          </Button>
         </form>
 
         {error && (
@@ -184,90 +141,35 @@ export function DomainOnboarding({ tenantId }: { tenantId: string }) {
       </Card>
 
       {instructions && (
-        <Card className="space-y-4 p-6">
-          <p className="text-body font-medium text-[var(--color-text-primary)]">
-            DNS records to add
-          </p>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Type</TableHead>
-                <TableHead>Host</TableHead>
-                <TableHead>Value</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              <TableRow>
-                <TableCell className="font-mono text-xs">CNAME</TableCell>
-                <TableCell className="font-mono text-xs break-all">
-                  {instructions.cname.host}
-                </TableCell>
-                <TableCell className="font-mono text-xs break-all">
-                  {instructions.cname.value}
-                </TableCell>
-              </TableRow>
-              <TableRow>
-                <TableCell className="font-mono text-xs">TXT</TableCell>
-                <TableCell className="font-mono text-xs break-all">
-                  {instructions.txt.host}
-                </TableCell>
-                <TableCell className="font-mono text-xs break-all">
-                  {instructions.txt.value}
-                </TableCell>
-              </TableRow>
-            </TableBody>
-          </Table>
-
-          <div className="flex items-center gap-3">
-            <Button
-              type="button"
-              variant="primary"
-              onClick={handleVerify}
-              disabled={verifying || saving}
-            >
-              {verifying ? "Verifying…" : "Verify"}
-            </Button>
-            {status === "active" && (
-              <Button
-                type="button"
-                variant="secondary"
-                onClick={() => router.push("/app")}
-              >
-                Continue to dashboard
-              </Button>
-            )}
+        <Card className="space-y-4 p-5">
+          <div>
+            <h2 className="text-heading">DNS records to add</h2>
+            <p className="text-caption mt-0.5">
+              Add both where you manage your domain&apos;s DNS, then press
+              Verify.
+            </p>
           </div>
-
-          {checks && (
-            <ul className="space-y-2 pt-2">
-              {checks.map((c) => (
-                <li
-                  key={c.name}
-                  className="flex items-start gap-2 text-caption text-[var(--color-text-secondary)]"
-                >
-                  {c.ok ? (
-                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[var(--color-success)]" />
-                  ) : (
-                    <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--color-danger)]" />
-                  )}
-                  <span>
-                    <strong className="uppercase text-[var(--color-text-primary)]">
-                      {c.name}:
-                    </strong>{" "}
-                    {c.message}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
+          <DnsRecords {...instructions} />
+          {checks && <DomainChecks checks={checks} />}
+          <Button
+            variant={status === "active" ? "secondary" : "primary"}
+            onClick={() => void handleVerify()}
+            disabled={verifying || saving}
+          >
+            {verifying ? "Verifying…" : "Verify"}
+          </Button>
         </Card>
       )}
 
-      <div className="flex justify-end">
-        <Button type="button" variant="ghost" onClick={handleSkip}>
+      {status === "active" ? (
+        <Button className="w-full" onClick={() => router.push("/app")}>
+          Continue to dashboard
+        </Button>
+      ) : (
+        <Button variant="ghost" className="w-full" onClick={handleSkip}>
           Skip for now
         </Button>
-      </div>
+      )}
     </div>
   );
 }
