@@ -1,6 +1,6 @@
 /**
  * EventTarget and CustomEvent, with a small stand-in where they don't exist
- * (React Native before 0.88).
+ * (neither in React Native before 0.88, no CustomEvent in Node 18).
  */
 type Listener = (event: Event) => void;
 
@@ -34,7 +34,13 @@ export const EventTargetBase = (
 ) as typeof EventTarget;
 
 export function createEvent<T>(type: string, detail?: T): CustomEvent<T> {
-  return typeof CustomEvent === "undefined"
-    ? ({ type, detail } as CustomEvent<T>)
-    : new CustomEvent(type, { detail });
+  if (typeof CustomEvent !== "undefined") {
+    return new CustomEvent(type, { detail });
+  }
+  // Node 18 has an EventTarget, which refuses anything but a real Event.
+  return (
+    typeof EventTarget === "undefined"
+      ? { type, detail }
+      : Object.defineProperty(new Event(type), "detail", { value: detail })
+  ) as CustomEvent<T>;
 }
