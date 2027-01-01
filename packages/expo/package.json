@@ -1,0 +1,82 @@
+{
+  "name": "@sentinelauth/expo",
+  "version": "0.1.0",
+  "description": "SentinelAuth for mobile apps built with Expo (React Native): provider, useAuth, ready-made sign-in screens, and sessions kept in the Keychain and Keystore.",
+  "main": "dist/index.js",
+  "module": "dist/index.mjs",
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "tsup",
+    "dev": "tsup --watch",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src",
+    "test": "vitest run",
+    "prepublishOnly": "pnpm run build && pnpm run test"
+  },
+  "dependencies": {
+    "@sentinelauth/sdk": "workspace:^"
+  },
+  "peerDependencies": {
+    "expo": ">=57",
+    "expo-constants": "*",
+    "expo-crypto": "*",
+    "expo-secure-store": "*",
+    "react": "^19.0.0",
+    "react-native": "*"
+  },
+  "devDependencies": {
+    "@testing-library/react": "^16.3.2",
+    "@types/node": "^22.10.0",
+    "@types/react": "^19.2.14",
+    "expo": "~58.1.5",
+    "expo-constants": "~58.0.16",
+    "expo-crypto": "~58.0.9",
+    "expo-secure-store": "~58.0.4",
+    "jsdom": "^25.0.1",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "react-native": "0.88.2",
+    "react-native-web": "~0.21.4",
+    "tsup": "^8.5.1",
+    "typescript": "^5.9.3",
+    "vite": "^8.1.7",
+    "vitest": "^4.1.12"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.mjs",
+      "require": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "keywords": [
+    "authentication",
+    "auth",
+    "expo",
+    "react-native",
+    "ios",
+    "android",
+    "login",
+    "2fa",
+    "sentinelauth"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ar106000a/SentinelAuth.git",
+    "directory": "packages/expo"
+  },
+  "homepage": "https://github.com/ar106000a/SentinelAuth/tree/main/packages/expo#readme",
+  "bugs": {
+    "url": "https://github.com/ar106000a/SentinelAuth/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

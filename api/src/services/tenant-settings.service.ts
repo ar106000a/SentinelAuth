@@ -25,11 +25,13 @@ export interface TenantSettings {
   riskThreshold: number;
   failOpen: boolean;
   allowedOrigins?: string[];
+  mobileApps?: string[];
   tokenTransport?: TokenTransportChoice;
 }
 
 export interface TenantSettingsResponse extends TenantSettings {
   allowedOrigins: string[];
+  mobileApps: string[];
   tokenTransport: TokenTransportChoice;
   effectiveMode: TokenTransportChoice;
   customDomain: string | null;
@@ -81,6 +83,7 @@ export async function getTenantSettings(
     riskThreshold: s.riskThreshold,
     failOpen: s.failOpen,
     allowedOrigins,
+    mobileApps: s.mobileApps ?? [],
     tokenTransport,
     effectiveMode: effectiveMode({
       customDomain: tenant.customDomain,
@@ -172,6 +175,7 @@ export async function updateTenantSettings(
       riskThreshold: updates.riskThreshold ?? current.riskThreshold,
       failOpen: updates.failOpen ?? current.failOpen,
       allowedOrigins: updates.allowedOrigins ?? current.allowedOrigins ?? [],
+      mobileApps: updates.mobileApps ?? current.mobileApps ?? [],
       tokenTransport: nextChoice,
     };
 
@@ -225,14 +229,11 @@ export async function updateTenantSettings(
     if (merged.failOpen !== current.failOpen) {
       changes.failOpen = { from: current.failOpen, to: merged.failOpen };
     }
-    const beforeOrigins = current.allowedOrigins ?? [];
-    if (
-      JSON.stringify(merged.allowedOrigins) !== JSON.stringify(beforeOrigins)
-    ) {
-      changes.allowedOrigins = {
-        from: beforeOrigins,
-        to: merged.allowedOrigins,
-      };
+    for (const list of ["allowedOrigins", "mobileApps"] as const) {
+      const before = current[list] ?? [];
+      if (JSON.stringify(merged[list]) !== JSON.stringify(before)) {
+        changes[list] = { from: before, to: merged[list] };
+      }
     }
     if (Object.keys(changes).length > 0) {
       await tx.insert(riskLogs).values({

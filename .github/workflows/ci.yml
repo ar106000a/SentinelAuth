@@ -110,12 +110,14 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: Build packages
-        run: pnpm --filter @sentinelauth/types --filter @sentinelauth/sdk --filter @sentinelauth/react --filter @sentinelauth/nextjs build
+        run: pnpm --filter @sentinelauth/types --filter @sentinelauth/sdk --filter @sentinelauth/react --filter @sentinelauth/nextjs --filter @sentinelauth/expo build
       - name: Typecheck everything
         run: pnpm -r typecheck
       - run: pnpm --filter @sentinelauth/sdk test
       - run: pnpm --filter @sentinelauth/react test
       - run: pnpm --filter @sentinelauth/nextjs test
+      - run: pnpm --filter @sentinelauth/expo typecheck
+      - run: pnpm --filter @sentinelauth/expo test
       - run: pnpm --filter create-sentinelauth build
       - run: pnpm --filter create-sentinelauth test
       - run: pnpm --filter dashboard build

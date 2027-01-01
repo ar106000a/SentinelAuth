@@ -6,6 +6,7 @@ import { escapeLike, isUuid } from "../utils/sql";
 import { NotFoundError } from "../utils/error";
 import { findAccount, type Db, type Visitor } from "./account";
 import {
+  proofStillHolds,
   proveOwner,
   requireAccount,
   resetTwoFactor,
@@ -106,7 +107,9 @@ export interface GdprDeleteResult {
 }
 export async function gdprDeleteUser(
   tenantId: string,
-  userId: string
+  userId: string,
+  /** Runs once nobody else can change the user any more. Throw to stop. */
+  beforeDelete?: (tx: Db) => Promise<void>
 ): Promise<GdprDeleteResult> {
   if (!isUuid(userId)) throw new NotFoundError("User");
 
@@ -124,6 +127,7 @@ export async function gdprDeleteUser(
       .limit(1)
       .for("update");
     if (!user) throw new NotFoundError("User");
+    await beforeDelete?.(tx);
 
     await forgetInLogs(tx, [userId]);
 
@@ -145,6 +149,20 @@ export async function gdprDeleteUser(
     userId,
     message: "The user and their personal data were permanently deleted.",
   };
+}
+
+/** Users deleting their own account, which app stores ask of every app. */
+export async function deleteOwnAccount(
+  tenantId: string,
+  userId: string,
+  proof: Proof
+): Promise<void> {
+  const account = { tenantId, userId };
+  const state = await requireAccount(account);
+  const emailCodeId = await proveOwner(account, state, proof);
+  await gdprDeleteUser(tenantId, userId, (tx) =>
+    proofStillHolds(tx, account, state, emailCodeId)
+  );
 }
 
 /**

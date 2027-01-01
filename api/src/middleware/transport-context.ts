@@ -8,11 +8,19 @@ import { computeTransportContext } from "../lib/transport";
  */
 export async function transportContext(c: Context, next: Next) {
   const tenantMeta = c.get("tenantTransportMeta");
-  const ctx = computeTransportContext(tenantMeta, {
-    host: c.req.header("Host"),
-    xForwardedHost: c.req.header("X-Forwarded-Host"),
-    xEdgeSecret: c.req.header("X-Edge-Secret"),
-  });
+  // A phone keeps its refresh token in the Keychain or Keystore, never in a
+  // cookie, whatever the tenant chose for its website.
+  const settings = c.get("isMobileApp")
+    ? { tokenTransport: "body" as const }
+    : tenantMeta.settings;
+  const ctx = computeTransportContext(
+    { ...tenantMeta, settings },
+    {
+      host: c.req.header("Host"),
+      xForwardedHost: c.req.header("X-Forwarded-Host"),
+      xEdgeSecret: c.req.header("X-Edge-Secret"),
+    }
+  );
 
   c.set("transportContext", ctx);
   await next();

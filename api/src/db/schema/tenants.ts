@@ -27,6 +27,8 @@ export interface TenantSettingsJson {
   riskThreshold: number;
   failOpen: boolean;
   allowedOrigins?: string[];
+  /** Bundle ids and package names of the customer's mobile apps. */
+  mobileApps?: string[];
   tokenTransport?: TokenTransportChoice;
 }
 

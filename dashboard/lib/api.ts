@@ -302,6 +302,8 @@ export interface TenantSettingsDetail {
   riskThreshold: number;
   failOpen: boolean;
   allowedOrigins: string[];
+  /** Bundle ids and package names. */
+  mobileApps: string[];
   tokenTransport: TokenTransportChoice;
   effectiveMode: TokenTransportChoice;
   customDomain: string | null;
@@ -357,6 +359,7 @@ export function updateTenantSettings(partial: {
   riskThreshold?: number;
   failOpen?: boolean;
   allowedOrigins?: string[];
+  mobileApps?: string[];
   tokenTransport?: TokenTransportChoice;
 }) {
   return apiFetch<unknown>("/dashboard/settings", {

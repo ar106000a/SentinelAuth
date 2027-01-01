@@ -46,11 +46,15 @@ export function resolveApiKey(config: SentinelAuthConfig): string {
 export interface HttpClientConfig {
   apiUrl: string;
   apiKey: string;
+  /** Sent with every request. */
+  headers?: Record<string, string>;
 }
 
 export interface RequestTarget {
   baseUrl: string;
   credentials: RequestCredentials;
+  /** Give up after this long. Default: 30 seconds. */
+  timeLimitMs?: number;
 }
 
 export class SentinelAuthError extends Error {
@@ -66,6 +70,17 @@ export class SentinelAuthError extends Error {
 
 const TIME_LIMIT_MS = 30_000;
 
+/** A signal that fires after `ms`. Call `clear` once the answer is here. */
+function timeLimit(ms: number): { signal?: AbortSignal; clear: () => void } {
+  if (typeof AbortSignal !== "undefined" && AbortSignal.timeout) {
+    return { signal: AbortSignal.timeout(ms), clear: () => {} };
+  }
+  // React Native before 0.88, and browsers from before 2022.
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ms);
+  return { signal: controller.signal, clear: () => clearTimeout(timer) };
+}
+
 /** `fetch` failed: no connection, no answer in time, or blocked on the way. */
 function unreachable(cause: unknown): TypeError {
   const error = new TypeError(
@@ -77,11 +92,13 @@ function unreachable(cause: unknown): TypeError {
 export class HttpClient {
   private baseUrl: string;
   private apiKey: string;
+  private headers: Record<string, string>;
   private sessionManager: SessionManager | null = null;
 
   constructor(config: HttpClientConfig) {
     this.baseUrl = config.apiUrl.replace(/\/$/, ""); // strip trailing slash
     this.apiKey = config.apiKey;
+    this.headers = config.headers ?? {};
   }
 
   getApiUrl(): string {
@@ -119,6 +136,7 @@ export class HttpClient {
       durationMs: 0,
       metadata: { method },
     });
+    const limit = timeLimit(target.timeLimitMs ?? TIME_LIMIT_MS);
     let res: Response;
     try {
       res = await fetch(`${target.baseUrl}${path}`, {
@@ -126,15 +144,16 @@ export class HttpClient {
         credentials: target.credentials,
         headers: {
           ...(method === "POST" ? { "content-type": "application/json" } : {}),
+          ...this.headers,
           ...extraHeaders,
           "X-Request-ID": traceId,
           Authorization: `Bearer ${this.apiKey}`,
         },
         ...(method === "POST" ? { body: JSON.stringify(body) } : {}),
-        // Missing in browsers from before 2022: no limit there.
-        signal: AbortSignal.timeout?.(TIME_LIMIT_MS),
+        signal: limit.signal,
       });
     } catch (error) {
+      limit.clear();
       traceFlowEvent({
         traceId,
         workspace: "sdk",
@@ -149,7 +168,12 @@ export class HttpClient {
       });
       throw unreachable(error);
     }
-    const parsed = await res.json();
+    let parsed;
+    try {
+      parsed = await res.json();
+    } finally {
+      limit.clear();
+    }
 
     if (res.ok && parsed.success !== false) {
       traceFlowEvent({

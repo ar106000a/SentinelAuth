@@ -41,7 +41,9 @@ import {
   verifyMfaChallenge,
   type MfaVerifyOutput,
 } from "../services/mfa.service";
+import { deleteOwnAccount } from "../services/user-management.service";
 import {
+  deleteAccountSchema,
   mfaConfirmSchema,
   mfaFinishSchema,
   mfaRecoverSchema,
@@ -640,5 +642,19 @@ auth.route(
     userId: c.get("userId"),
   }))
 );
+
+// Only for customers with a mobile app: app stores ask for it. On a website it
+// would let users leave without the customer having planned for it.
+auth.post("/delete-account", userAuth, async (c) => {
+  if (!c.get("tenantSettings").mobileApps?.length) {
+    throw new ForbiddenError(
+      "This app doesn't let users delete their account themselves. Ask its support.",
+      "ACCOUNT_DELETION_OFF"
+    );
+  }
+  const proof = await readBody(c, deleteAccountSchema);
+  await deleteOwnAccount(c.get("tenantId"), c.get("userId"), proof);
+  return successResponse(c, { message: "Your account was deleted" }, 200);
+});
 
 export default auth;

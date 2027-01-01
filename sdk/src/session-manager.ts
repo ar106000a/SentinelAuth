@@ -12,6 +12,13 @@ import {
 
 const COOLDOWN_MS = 6 * 60 * 60 * 1000;
 
+/**
+ * For retryLostRefresh. The server repeats its answer for 10 seconds, so the
+ * second try has to be on its way before that.
+ */
+const FIRST_TRY_MS = 5_000;
+const RETRY_AFTER_MS = 1_000;
+
 export const defaultStorageAdapter: StorageAdapter = {
   getItem: (key: string) => {
     try {
@@ -223,6 +230,8 @@ export interface SessionManagerOptions {
   apiUrl: string;
   apiKey: string;
   storage?: StorageAdapter;
+  /** See SentinelAuthPlatform in core.ts. */
+  retryLostRefresh?: boolean;
   onSessionExpired: () => void;
   onSignedOut?: () => void;
   onTransportChanged?: (state: TransportState) => void;
@@ -236,6 +245,7 @@ export class SessionManager {
   private refreshPromise: Promise<string> | null = null;
   private forwardMigrationPromise: Promise<void> | null = null;
   private storage: StorageAdapter;
+  private retryLostRefresh = false;
   private apiUrl: string;
   private storageKey: string;
   private metaKey: string;
@@ -278,6 +288,7 @@ export class SessionManager {
       this.onAccessTokenChanged = options.onAccessTokenChanged ?? (() => {});
       this.apiUrl = options.apiUrl.replace(/\/$/, "");
       this.storage = options.storage ?? defaultStorageAdapter;
+      this.retryLostRefresh = options.retryLostRefresh ?? false;
 
       const hash = sha256Hex16(`${options.apiUrl}:${options.apiKey}`);
       this.storageHash = hash;
@@ -589,11 +600,7 @@ export class SessionManager {
           {}
         );
       } else {
-        result = await this.httpClient.postWithTarget<RefreshResponse>(
-          { baseUrl: this.apiUrl, credentials: "omit" },
-          "/api/auth/refresh",
-          { refreshToken: storedToken! }
-        );
+        result = await this.refreshWithToken(storedToken!);
       }
     } catch (err) {
       if (
@@ -631,6 +638,29 @@ export class SessionManager {
     }
 
     return this.accessToken ?? result.accessToken;
+  }
+
+  private async refreshWithToken(
+    refreshToken: string
+  ): Promise<RefreshResponse> {
+    const ask = (timeLimitMs?: number) =>
+      this.httpClient.postWithTarget<RefreshResponse>(
+        {
+          baseUrl: this.apiUrl,
+          credentials: "omit",
+          ...(timeLimitMs && { timeLimitMs }),
+        },
+        "/api/auth/refresh",
+        { refreshToken }
+      );
+    if (!this.retryLostRefresh) return ask();
+    try {
+      return await ask(FIRST_TRY_MS);
+    } catch (error) {
+      if (error instanceof SentinelAuthError) throw error;
+      await new Promise((resolve) => setTimeout(resolve, RETRY_AFTER_MS));
+      return ask();
+    }
   }
 
   /**
