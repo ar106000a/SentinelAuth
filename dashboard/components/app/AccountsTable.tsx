@@ -1,23 +1,17 @@
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import {
-  AlertTriangle,
-  CirclePause,
-  CirclePlay,
-  Download,
-  Search,
-  Trash2,
-  Undo2,
-} from "lucide-react";
+import { ChevronRight, Search } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
-import { Card } from "@/components/ui/Card";
 import { Dialog } from "@/components/ui/Dialog";
-import { EmptyState } from "@/components/ui/EmptyState";
 import { Input } from "@/components/ui/Input";
-import { Skeleton } from "@/components/ui/Skeleton";
+import { Pager } from "@/components/ui/Pager";
+import { SearchInput } from "@/components/ui/SearchInput";
+import { Select } from "@/components/ui/Select";
+import { Detail, SidePanel } from "@/components/ui/SidePanel";
 import {
+  RowButton,
   Table,
   TableBody,
   TableCell,
@@ -25,6 +19,12 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/Table";
+import {
+  ListBody,
+  ListEmpty,
+  ListError,
+  ListSkeleton,
+} from "@/components/app/ListStates";
 import {
   changeAccount,
   errorText,
@@ -35,19 +35,14 @@ import {
   type CustomerAccount,
   type PaginatedAccounts,
 } from "@/lib/api";
-import { cn } from "@/lib/cn";
+import { formatAgo, formatDateTime, formatDay } from "@/lib/format-time";
 import { useToast } from "@/lib/toast";
 
 const SEARCH_DEBOUNCE_MS = 350;
+/** The API's page size. */
+const PAGE_SIZE = 20;
 
-const formatDate = (value: string | null): string =>
-  value
-    ? new Date(value).toLocaleDateString(undefined, {
-        year: "numeric",
-        month: "short",
-        day: "numeric",
-      })
-    : "Never";
+const n = (value: number) => value.toLocaleString("en-US");
 
 const PLAN_NAMES = { free: "Free", pro: "Pro", custom: "Custom" };
 
@@ -57,7 +52,6 @@ const ACTIONS: Record<
   Action,
   {
     label: string;
-    icon: typeof Download;
     danger?: boolean;
     done: string;
     explain: (a: CustomerAccount) => string;
@@ -65,14 +59,12 @@ const ACTIONS: Record<
 > = {
   export: {
     label: "Export users",
-    icon: Download,
     done: "Users exported",
     explain: (a) =>
       `Downloads a file with ${a.name}'s ${a.userCount} user${a.userCount === 1 ? "" : "s"}, without passwords. It holds personal data: send it only to ${a.adminEmail}, and delete it afterwards.`,
   },
   suspend: {
     label: "Suspend",
-    icon: CirclePause,
     danger: true,
     done: "Account suspended",
     explain: (a) =>
@@ -80,13 +72,11 @@ const ACTIONS: Record<
   },
   resume: {
     label: "Undo suspension",
-    icon: CirclePlay,
     done: "Account works again",
     explain: (a) => `People can sign in to ${a.name} and its dashboard again.`,
   },
   close: {
     label: "Close account",
-    icon: Trash2,
     danger: true,
     done: "Account closed",
     explain: (a) =>
@@ -94,7 +84,6 @@ const ACTIONS: Record<
   },
   reopen: {
     label: "Undo closing",
-    icon: Undo2,
     done: "Account opened again",
     explain: (a) =>
       a.suspendedAt
@@ -113,7 +102,7 @@ function StateBadge({ account: a }: { account: CustomerAccount }) {
   if (a.closedAt)
     return (
       <Badge variant="danger">
-        Closed, will be deleted {formatDate(a.deletesAt)}
+        Closed, will be deleted {a.deletesAt && formatDay(a.deletesAt)}
       </Badge>
     );
   if (a.suspendedAt) return <Badge variant="danger">Suspended</Badge>;
@@ -144,6 +133,7 @@ export function AccountsTable() {
   const [data, setData] = useState<PaginatedAccounts | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [target, setTarget] = useState<{
     account: CustomerAccount;
     action: Action;
@@ -183,19 +173,20 @@ export function AccountsTable() {
     if (action !== "export") await load();
   };
 
+  // From the list, so the panel shows what an action just changed.
+  const selected = data?.entries.find((a) => a.id === selectedId) ?? null;
+
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap gap-3">
-        <div className="min-w-60 flex-1 sm:max-w-md">
-          <Input
-            type="search"
-            placeholder="Search by app or email"
-            aria-label="Search customers by app or email"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-        </div>
-        <select
+    <div className="space-y-3">
+      <div className="flex flex-wrap gap-2">
+        <SearchInput
+          placeholder="Search by app or email"
+          aria-label="Search customers by app or email"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          className="basis-full sm:max-w-80 sm:flex-1 sm:basis-60"
+        />
+        <Select
           aria-label="Show"
           value={query.status}
           onChange={(e) =>
@@ -205,137 +196,148 @@ export function AccountsTable() {
               page: 1,
             }))
           }
-          className="h-10 rounded-[var(--radius-sm)] border border-[var(--color-border-strong)] bg-[var(--color-field)] px-3 text-sm text-[var(--color-text-primary)]"
+          className="max-sm:basis-full sm:w-52"
         >
           <option value="">All</option>
           <option value="active">Active</option>
           <option value="unverified">Email not confirmed</option>
           <option value="suspended">Suspended</option>
           <option value="closed">Closed</option>
-        </select>
+        </Select>
       </div>
 
       {error ? (
-        <Card>
-          <EmptyState
-            icon={<AlertTriangle />}
-            title="Couldn't load customers"
-            description={error}
-            action={
-              <Button variant="secondary" size="sm" onClick={() => void load()}>
-                Try again
-              </Button>
-            }
-          />
-        </Card>
+        <ListError
+          title="Couldn't load customers"
+          description={error}
+          onRetry={() => void load()}
+        />
       ) : !data ? (
-        <Skeleton className="h-60 w-full" />
+        <ListSkeleton />
       ) : data.entries.length === 0 ? (
-        <Card>
-          <EmptyState
-            icon={<Search />}
-            title="No customers found"
-            description="Try a different search or show all."
-          />
-        </Card>
+        <ListEmpty
+          icon={<Search />}
+          title="No customers found"
+          description="Try a different search or show all."
+        />
       ) : (
-        <div
-          aria-busy={loading}
-          className={cn(
-            "space-y-4 transition-opacity",
-            loading && "opacity-50"
-          )}
-        >
-          <Table>
+        <ListBody loading={loading}>
+          <Table stack>
             <TableHeader>
               <TableRow>
                 <TableHead>App</TableHead>
                 <TableHead>State</TableHead>
+                <TableHead>Email</TableHead>
                 <TableHead>Plan</TableHead>
-                <TableHead>Users</TableHead>
+                <TableHead className="text-right">Users</TableHead>
                 <TableHead>Last sign-in</TableHead>
                 <TableHead>Joined</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
+                <TableHead className="w-10 px-0">
+                  <span className="sr-only">Details</span>
+                </TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {data.entries.map((account) => (
-                <TableRow key={account.id}>
-                  <TableCell>
-                    {account.name}
-                    <span className="text-caption block">
-                      {account.adminEmail}
-                    </span>
+                <TableRow
+                  key={account.id}
+                  onOpen={() => setSelectedId(account.id)}
+                >
+                  <TableCell className="max-w-56">
+                    <RowButton title={account.name}>{account.name}</RowButton>
                   </TableCell>
-                  <TableCell className="whitespace-nowrap">
+                  <TableCell className="whitespace-nowrap max-sm:text-right">
                     <StateBadge account={account} />
                   </TableCell>
-                  <TableCell>{PLAN_NAMES[account.plan]}</TableCell>
-                  <TableCell className="text-data">
-                    {account.userCount}
+                  <TableCell className="max-w-64 truncate text-[var(--color-text-secondary)]">
+                    {account.adminEmail}
                   </TableCell>
-                  <TableCell className="text-data whitespace-nowrap text-xs">
-                    {formatDate(account.lastSignInAt)}
+                  <TableCell className="max-sm:hidden">
+                    {PLAN_NAMES[account.plan]}
                   </TableCell>
-                  <TableCell className="text-data whitespace-nowrap text-xs">
-                    {formatDate(account.createdAt)}
+                  <TableCell className="text-right max-sm:hidden">
+                    {n(account.userCount)}
                   </TableCell>
-                  <TableCell className="whitespace-nowrap text-right">
-                    {actionsFor(account).map((action) => {
-                      const { label, icon: Icon, danger } = ACTIONS[action];
-                      return (
-                        <button
-                          key={action}
-                          type="button"
-                          title={label}
-                          aria-label={`${label}: ${account.name}`}
-                          onClick={() => setTarget({ account, action })}
-                          className={cn(
-                            "rounded-[var(--radius-sm)] p-2 text-[var(--color-text-secondary)]",
-                            danger
-                              ? "hover:bg-[var(--color-danger)]/10 hover:text-[var(--color-danger)]"
-                              : "hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text-primary)]"
-                          )}
-                        >
-                          <Icon className="h-4 w-4" aria-hidden="true" />
-                        </button>
-                      );
-                    })}
+                  <TableCell className="whitespace-nowrap max-sm:text-right text-[var(--color-text-secondary)]">
+                    {formatAgo(account.lastSignInAt)}
+                  </TableCell>
+                  <TableCell className="whitespace-nowrap text-[var(--color-text-secondary)] max-sm:hidden">
+                    {formatDay(account.createdAt)}
+                  </TableCell>
+                  <TableCell className="px-0 max-sm:hidden">
+                    <ChevronRight
+                      className="h-4 w-4 text-[var(--color-text-secondary)]"
+                      aria-hidden="true"
+                    />
                   </TableCell>
                 </TableRow>
               ))}
             </TableBody>
           </Table>
-          <div className="flex items-center justify-between">
-            <p className="text-caption">
-              {data.totalPages > 1
-                ? `Page ${data.page} of ${data.totalPages} · `
-                : ""}
-              {data.total} customer{data.total === 1 ? "" : "s"}
-            </p>
-            {data.totalPages > 1 && (
-              <div className="flex gap-2">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled={loading || query.page <= 1}
-                  onClick={() => setQuery((q) => ({ ...q, page: q.page - 1 }))}
-                >
-                  Previous
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled={loading || query.page >= data.totalPages}
-                  onClick={() => setQuery((q) => ({ ...q, page: q.page + 1 }))}
-                >
-                  Next
-                </Button>
-              </div>
-            )}
-          </div>
-        </div>
+          <Pager
+            page={data.page}
+            pageSize={PAGE_SIZE}
+            shown={data.entries.length}
+            total={data.total}
+            totalPages={data.totalPages}
+            noun={["customer", "customers"]}
+            loading={loading}
+            onPage={(page) => setQuery((q) => ({ ...q, page }))}
+          />
+        </ListBody>
       )}
+
+      <SidePanel
+        open={selected !== null}
+        onOpenChange={(open) => !open && setSelectedId(null)}
+        title={selected?.name ?? ""}
+        description={selected?.adminEmail}
+        footer={
+          selected && (
+            <div className="flex flex-wrap gap-2">
+              {actionsFor(selected).map((action) => (
+                <Button
+                  key={action}
+                  variant={action === "close" ? "danger" : "secondary"}
+                  onClick={() => setTarget({ account: selected, action })}
+                >
+                  {ACTIONS[action].label}
+                </Button>
+              ))}
+            </div>
+          )
+        }
+      >
+        {selected && (
+          <dl>
+            <Detail label="State">
+              <StateBadge account={selected} />
+            </Detail>
+            {selected.suspendedAt && (
+              <Detail label="Suspended">
+                {formatDateTime(selected.suspendedAt)}
+              </Detail>
+            )}
+            <Detail label="Plan">
+              {PLAN_NAMES[selected.plan]}
+              {selected.paysWithPaddle && ", paid with Paddle"}
+            </Detail>
+            <Detail label="Users">{n(selected.userCount)}</Detail>
+            <Detail label="Two-factor">
+              {selected.mfaEnabled ? "On" : "Off"}
+            </Detail>
+            <Detail label="Last sign-in">
+              {selected.lastSignInAt
+                ? `${formatDateTime(selected.lastSignInAt)} (${formatAgo(selected.lastSignInAt)})`
+                : "Never"}
+            </Detail>
+            <Detail label="Joined">{formatDay(selected.createdAt)}</Detail>
+            <Detail label="Tenant ID" mono>
+              {selected.id}
+            </Detail>
+          </dl>
+        )}
+      </SidePanel>
 
       <Dialog
         open={target !== null}

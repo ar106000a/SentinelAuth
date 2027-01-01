@@ -6,6 +6,7 @@ import Link from "next/link";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
+import { PlainLink, PlainTitle } from "@/components/shell/PlainPage";
 import { VerifyEmailFlow } from "@/components/auth/VerifyEmailFlow";
 import { SecondStep } from "@/components/two-factor/SecondStep";
 import {
@@ -124,72 +125,76 @@ export function LoginForm() {
           void signIn();
         }}
       >
-        <div className="text-body space-y-2 text-[var(--color-text-secondary)]">
-          <p>
-            Confirm{" "}
-            <span className="text-[var(--color-text-primary)] break-words">
-              {adminEmail}
-            </span>{" "}
-            to finish signing in.
-          </p>
-          <p>The password you just entered will be your password.</p>
-        </div>
+        Confirm{" "}
+        <span className="break-words text-[var(--color-text-primary)]">
+          {adminEmail}
+        </span>{" "}
+        to finish signing in. The password you just entered will be your
+        password.
       </VerifyEmailFlow>
     );
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-4">
-      <Input
-        label="Email"
-        type="email"
-        autoComplete="email"
-        autoFocus
-        required
-        disabled={submitting}
-        value={adminEmail}
-        onChange={(e) => setAdminEmail(e.target.value)}
-      />
-      <div className="space-y-1.5">
-        <div className="flex items-center justify-between">
-          <label htmlFor="login-password" className="text-caption">
-            Password
-          </label>
-          <Link
-            href="/forgot-password"
-            className="text-caption text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]"
-          >
-            Forgot password?
-          </Link>
-        </div>
+    <>
+      <PlainTitle title="Sign in">Open your SentinelAuth dashboard.</PlainTitle>
+      <form onSubmit={handleSubmit} className="space-y-4">
         <Input
-          id="login-password"
-          type="password"
-          autoComplete="current-password"
+          label="Email"
+          type="email"
+          autoComplete="email"
+          autoFocus
           required
           disabled={submitting}
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
+          value={adminEmail}
+          onChange={(e) => setAdminEmail(e.target.value)}
         />
-      </div>
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between">
+            <label htmlFor="login-password" className="text-caption">
+              Password
+            </label>
+            <Link
+              href="/forgot-password"
+              className="text-caption underline underline-offset-[3px] hover:text-[var(--color-text-primary)]"
+            >
+              Forgot password?
+            </Link>
+          </div>
+          <Input
+            id="login-password"
+            type="password"
+            autoComplete="current-password"
+            required
+            disabled={submitting}
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+          />
+        </div>
 
-      {error && (
-        <p role="alert" className="text-caption text-[var(--color-danger)]">
-          {error}
-        </p>
-      )}
-
-      <Button
-        type="submit"
-        variant="primary"
-        className="w-full"
-        disabled={submitting}
-      >
-        {submitting && (
-          <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+        {error && (
+          <p role="alert" className="text-caption text-[var(--color-danger)]">
+            {error}
+          </p>
         )}
-        {submitting ? "Signing in…" : "Sign in"}
-      </Button>
-    </form>
+
+        <Button
+          type="submit"
+          variant="primary"
+          className="w-full"
+          disabled={submitting}
+        >
+          {submitting && (
+            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+          )}
+          {submitting ? "Signing in…" : "Sign in"}
+        </Button>
+      </form>
+      <PlainLink
+        question="Don't have an account?"
+        href="/register"
+        label="Sign up"
+      />
+    </>
   );
 }

@@ -1,12 +1,15 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { AlertTriangle, Plus, Trash2 } from "lucide-react";
-import { Card } from "@/components/ui/Card";
+import { AlertTriangle } from "lucide-react";
 import { Dialog } from "@/components/ui/Dialog";
 import { Button } from "@/components/ui/Button";
-import { Input } from "@/components/ui/Input";
-import { Skeleton } from "@/components/ui/Skeleton";
+import {
+  SettingRow,
+  SettingRowError,
+  SettingRowSkeleton,
+} from "@/components/ui/SettingRow";
+import { EditableList } from "@/components/app/EditableList";
 import {
   fetchBotCheck,
   fetchTenantSettings,
@@ -24,7 +27,6 @@ export function MobileAppsCard() {
   const [apps, setApps] = useState<string[] | null>(null);
   const [botCheckOn, setBotCheckOn] = useState(false);
   const [loadError, setLoadError] = useState(false);
-  const [newApp, setNewApp] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [removing, setRemoving] = useState<string | null>(null);
@@ -38,9 +40,12 @@ export function MobileAppsCard() {
     setBotCheckOn(botCheck.enabled);
   }, []);
 
-  useEffect(() => {
-    load().catch(() => setLoadError(true));
+  const open = useCallback(() => {
+    load()
+      .then(() => setLoadError(false))
+      .catch(() => setLoadError(true));
   }, [load]);
+  useEffect(open, [open]);
 
   const save = async (mobileApps: string[], done: string) => {
     setBusy(true);
@@ -60,39 +65,22 @@ export function MobileAppsCard() {
     }
   };
 
-  if (loadError) {
-    return (
-      <Card className="p-6">
-        <p className="text-caption">Couldn&apos;t load your mobile apps.</p>
-      </Card>
-    );
-  }
-  if (!apps) {
-    return (
-      <Card className="space-y-3 p-6">
-        <Skeleton className="h-5 w-48" />
-        <Skeleton className="h-4 w-80 max-w-full" />
-      </Card>
-    );
-  }
+  if (loadError) return <SettingRowError title="Mobile apps" onRetry={open} />;
+  if (!apps) return <SettingRowSkeleton />;
 
-  const add = async () => {
-    const id = newApp.trim();
-    if (!id) return;
+  const add = async (id: string) => {
     if (apps.some((app) => app.toLowerCase() === id.toLowerCase())) {
       setError("This app is already in the list.");
-      return;
+      return false;
     }
-    if (await save([...apps, id], "App added")) setNewApp("");
+    return save([...apps, id], "App added");
   };
 
   return (
-    <Card className="space-y-4 p-6">
-      <div>
-        <p className="text-body font-medium text-[var(--color-text-primary)]">
-          Mobile apps
-        </p>
-        <p className="text-caption mt-1 max-w-md">
+    <SettingRow
+      title="Mobile apps"
+      description={
+        <>
           Apps that may sign people in with your publishable key. Add the bundle
           ID (iOS) and the package name (Android) from your{" "}
           <code>app.json</code>.{" "}
@@ -104,81 +92,33 @@ export function MobileAppsCard() {
           >
             Mobile quickstart
           </a>
-        </p>
-      </div>
-
-      {botCheckOn && apps.length > 0 && (
-        <div role="alert" className="flex gap-3">
-          <AlertTriangle
-            className="mt-0.5 h-5 w-5 shrink-0 text-[var(--color-warning)]"
-            aria-hidden="true"
-          />
-          <p className="text-caption text-[var(--color-text-primary)]">
-            The bot check is on, and it needs a web page. People can sign in in
-            your apps, but they can&apos;t create an account there until you
-            turn it off.
-          </p>
-        </div>
-      )}
-
-      <div className="flex items-end gap-2">
-        <div className="min-w-0 flex-1">
-          <Input
-            label="Bundle ID or package name"
-            placeholder="com.yourcompany.app"
-            value={newApp}
-            onChange={(e) => setNewApp(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key !== "Enter") return;
-              e.preventDefault();
-              void add();
-            }}
-            disabled={busy}
-            autoComplete="off"
-            autoCapitalize="none"
-            spellCheck={false}
-          />
-        </div>
-        <Button
-          type="button"
-          variant="secondary"
-          onClick={() => void add()}
-          disabled={busy || !newApp.trim()}
-        >
-          <Plus className="h-4 w-4" />
-          Add
-        </Button>
-      </div>
-
-      {error && (
-        <p role="alert" className="text-caption text-[var(--color-danger)]">
-          {error}
-        </p>
-      )}
-
-      {apps.length > 0 && (
-        <ul className="space-y-2" aria-label="Your mobile apps">
-          {apps.map((app) => (
-            <li
-              key={app}
-              className="flex items-center justify-between gap-2 rounded-[var(--radius-md)] border border-[var(--color-border-subtle)] px-3 py-2"
-            >
-              <span className="min-w-0 break-all font-mono text-xs text-[var(--color-text-primary)]">
-                {app}
-              </span>
-              <Button
-                type="button"
-                variant="ghost"
-                onClick={() => setRemoving(app)}
-                disabled={busy}
-                aria-label={`Remove ${app}`}
-              >
-                <Trash2 className="h-4 w-4 text-[var(--color-text-secondary)]" />
-              </Button>
-            </li>
-          ))}
-        </ul>
-      )}
+        </>
+      }
+    >
+      <EditableList
+        inputLabel="Bundle ID or package name"
+        listLabel="Your mobile apps"
+        placeholder="com.yourcompany.app"
+        items={apps}
+        error={error}
+        disabled={busy}
+        onAdd={add}
+        onRemove={setRemoving}
+      >
+        {botCheckOn && apps.length > 0 && (
+          <div role="alert" className="flex gap-2.5">
+            <AlertTriangle
+              className="mt-0.5 h-4 w-4 shrink-0 text-[var(--color-warning)]"
+              aria-hidden="true"
+            />
+            <p className="text-caption text-[var(--color-text-primary)]">
+              The bot check is on, and it needs a web page. People can sign in
+              in your apps, but they can&apos;t create an account there until
+              you turn it off.
+            </p>
+          </div>
+        )}
+      </EditableList>
 
       <Dialog
         open={removing !== null}
@@ -188,7 +128,7 @@ export function MobileAppsCard() {
         title="Remove this app?"
         description={`${removing ?? "The app"} stops working with SentinelAuth: nobody can sign in there, and people who are signed in are signed out the next time they use it.`}
       >
-        <div className="flex justify-end gap-2 pt-2">
+        <div className="flex justify-end gap-2">
           <Button
             variant="ghost"
             onClick={() => setRemoving(null)}
@@ -210,6 +150,6 @@ export function MobileAppsCard() {
           </Button>
         </div>
       </Dialog>
-    </Card>
+    </SettingRow>
   );
 }

@@ -40,10 +40,8 @@ export function RegisterForm() {
       setError(`Password must be at least ${MIN_PASSWORD_LENGTH} characters.`);
       return;
     }
-    if (password !== confirmPassword) {
-      setError("Passwords don't match.");
-      return;
-    }
+    // The field already says so.
+    if (password !== confirmPassword) return;
 
     setSubmitting(true);
     try {
@@ -102,7 +100,7 @@ export function RegisterForm() {
         className="w-full"
         disabled={submitting}
       >
-        {submitting ? "Creating account…" : "Create your tenant"}
+        {submitting ? "Creating account…" : "Create account"}
       </Button>
 
       <p className="text-caption text-center">

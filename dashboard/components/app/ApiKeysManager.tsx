@@ -2,17 +2,10 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import {
-  AlertTriangle,
-  FileCode2,
-  Globe,
-  KeyRound,
-  ShieldCheck,
-} from "lucide-react";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
-import { Skeleton } from "@/components/ui/Skeleton";
+import { CardSkeleton, ListError } from "@/components/app/ListStates";
 import { CopyableField, SecretReveal } from "@/components/ui/SecretReveal";
 import {
   ApiError,
@@ -24,7 +17,10 @@ import {
   type TenantKeys,
 } from "@/lib/api";
 import { SetupCommand } from "@/components/app/SetupCommand";
-import { Snippet } from "@/components/marketing/Snippet";
+import { CodeBlock } from "@/components/app/CodeBlock";
+import { Notice } from "@/components/ui/Notice";
+import { Panel } from "@/components/ui/Panel";
+import { SettingRow } from "@/components/ui/SettingRow";
 import { publicApiUrl } from "@/lib/setup-command";
 import { useToast } from "@/lib/toast";
 
@@ -97,27 +93,18 @@ function LegacyBanner({
     loadedAt - new Date(keys.legacyBrowserUseAt).getTime() < 7 * DAY;
 
   return (
-    <Card
-      role={usedRecently ? "alert" : undefined}
-      className="flex gap-3 border-[var(--color-risk-mid)]/40 p-5"
-    >
-      <AlertTriangle
-        className="mt-0.5 h-5 w-5 shrink-0 text-[var(--color-warning)]"
-        aria-hidden="true"
-      />
-      <div className="text-body space-y-1">
-        <p className="font-medium text-[var(--color-text-primary)]">
-          {usedRecently
-            ? "Your app is sending its secret key from the browser"
-            : "Secret keys still work from browsers until " + until}
-        </p>
-        <p className="text-[var(--color-text-secondary)]">
-          {usedRecently
-            ? `Browsers stop accepting it on ${until}. Put the publishable key below in your front end (the SDK's publishableKey option), redeploy, then roll your secret key: the current one has been visible in your app's code.`
-            : "After that, browser code must use the publishable key. If your app still sends the secret key, switch it to the publishable key below."}
-        </p>
-      </div>
-    </Card>
+    <Notice tone="warning" role={usedRecently ? "alert" : undefined}>
+      <p className="font-medium text-[var(--color-text-primary)]">
+        {usedRecently
+          ? "Your app is sending its secret key from the browser"
+          : "Secret keys still work from browsers until " + until}
+      </p>
+      <p className="text-[var(--color-text-secondary)]">
+        {usedRecently
+          ? `Browsers stop accepting it on ${until}. Put the publishable key below in your front end (the SDK's publishableKey option), redeploy, then roll your secret key: the current one has been visible in your app's code.`
+          : "After that, browser code must use the publishable key. If your app still sends the secret key, switch it to the publishable key below."}
+      </p>
+    </Notice>
   );
 }
 
@@ -186,7 +173,7 @@ export function ApiKeysManager() {
 
   if (newSecret) {
     return (
-      <Card className="p-6">
+      <Card className="max-w-2xl p-5">
         <SecretReveal
           warning="This secret key will not be shown again. Put it in your server's environment now, never in browser code or source control. The previous secret key works for 24 more hours; if it leaked, turn it off on the next screen."
           acknowledgeLabel="Done"
@@ -202,21 +189,19 @@ export function ApiKeysManager() {
 
   if (loadError) {
     return (
-      <Card className="space-y-3 p-6">
-        <p className="text-body">Couldn&apos;t load your keys.</p>
-        <Button variant="secondary" onClick={load}>
-          Try again
-        </Button>
-      </Card>
+      <ListError
+        title="Couldn't load your keys"
+        description="Check your connection and try again."
+        onRetry={load}
+      />
     );
   }
 
   if (!keys) {
     return (
-      <div className="space-y-4" aria-busy="true">
-        <Skeleton className="h-40 w-full" />
-        <Skeleton className="h-32 w-full" />
-        <Skeleton className="h-40 w-full" />
+      <div className="space-y-4">
+        <CardSkeleton className="h-64" />
+        <CardSkeleton className="h-80" />
       </div>
     );
   }
@@ -230,38 +215,33 @@ export function ApiKeysManager() {
 
         <SetupCommand keys={keys} />
 
-        <Card className="p-6">
-          <KeyHeading
-            icon={<FileCode2 />}
-            title="Values for your app"
-            body={
-              <>
-                Everything the{" "}
-                <Link
-                  href="/quickstart"
-                  className="text-[var(--color-text-primary)] underline underline-offset-2"
-                >
-                  quickstart
-                </Link>{" "}
-                needs, filled in for this app. Copy it into your project; none
-                of it is secret.
-              </>
-            }
-          />
-          <div className="[&>*]:mb-0">
-            <Snippet file=".env.local" code={envFile(keys)} language="env" />
-          </div>
-        </Card>
+        <Panel
+          title="Values for your app"
+          hint={
+            <>
+              Everything the{" "}
+              <Link
+                href="/quickstart"
+                className="text-[var(--color-text-primary)] underline underline-offset-2"
+              >
+                quickstart
+              </Link>{" "}
+              needs, filled in for this app. Copy it into your project; none of
+              it is secret.
+            </>
+          }
+        >
+          <CodeBlock title=".env.local" code={envFile(keys)} language="env" />
+        </Panel>
 
-        <Card className="space-y-4 p-6">
-          <KeyHeading
-            icon={<Globe />}
+        <Card>
+          <SettingRow
             title="Publishable key"
-            body={
+            description={
               <>
                 For browser code: pass it to the SDK as{" "}
-                <code className="text-data">publishableKey</code>. Safe to
-                expose. It only works from the allowed origins in{" "}
+                <code>publishableKey</code>. Safe to expose. It only works from
+                the allowed origins in{" "}
                 <Link
                   href="/app/settings"
                   className="text-[var(--color-text-primary)] underline underline-offset-2"
@@ -271,76 +251,91 @@ export function ApiKeysManager() {
                 .
               </>
             }
-          />
-          <CopyableField label="Publishable key" value={keys.publishableKey} />
-          {keys.previousPublishableKeyExpiresAt && (
-            <p className="text-caption">
-              The previous publishable key works until{" "}
-              {formatTime(keys.previousPublishableKeyExpiresAt)}.
-            </p>
-          )}
-          <Button
-            variant="secondary"
-            onClick={() => setConfirming("publishable")}
           >
-            Roll publishable key
-          </Button>
-        </Card>
-
-        <Card className="space-y-4 p-6">
-          <KeyHeading
-            icon={<KeyRound />}
-            title="Secret key"
-            body="For your server only: never put it in browser or mobile code. It is shown once when created; we keep only a hash, so roll it if it is lost or may have leaked."
-          />
-          {keys.previousSecretKeyExpiresAt && (
-            <p className="text-caption">
-              The previous secret key works until{" "}
-              {formatTime(keys.previousSecretKeyExpiresAt)}. If it leaked, turn
-              it off now.
-            </p>
-          )}
-          <div className="flex flex-wrap gap-2">
-            <Button variant="secondary" onClick={() => setConfirming("secret")}>
-              Roll secret key
-            </Button>
-            {keys.previousSecretKeyExpiresAt && (
+            <div className="space-y-3">
+              <CopyableField
+                label="Publishable key"
+                value={keys.publishableKey}
+                hideLabel
+              />
+              {keys.previousPublishableKeyExpiresAt && (
+                <p className="text-caption">
+                  The previous publishable key works until{" "}
+                  {formatTime(keys.previousPublishableKeyExpiresAt)}.
+                </p>
+              )}
               <Button
-                variant="danger"
-                onClick={() => setConfirming("old-secret")}
+                variant="secondary"
+                onClick={() => setConfirming("publishable")}
               >
-                Turn off old key
+                Roll publishable key
               </Button>
-            )}
-          </div>
-        </Card>
+            </div>
+          </SettingRow>
 
-        <Card className="space-y-4 p-6">
-          <KeyHeading
-            icon={<ShieldCheck />}
+          <SettingRow
+            title="Secret key"
+            description="For your server only: never put it in browser or mobile code."
+          >
+            <div className="space-y-3">
+              <p className="text-body text-[var(--color-text-secondary)]">
+                It is shown once when created; we keep only a hash, so roll it
+                if it is lost or may have leaked.
+              </p>
+              {keys.previousSecretKeyExpiresAt && (
+                <p className="text-caption">
+                  The previous secret key works until{" "}
+                  {formatTime(keys.previousSecretKeyExpiresAt)}. If it leaked,
+                  turn it off now.
+                </p>
+              )}
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  variant="secondary"
+                  onClick={() => setConfirming("secret")}
+                >
+                  Roll secret key
+                </Button>
+                {keys.previousSecretKeyExpiresAt && (
+                  <Button
+                    variant="danger"
+                    onClick={() => setConfirming("old-secret")}
+                  >
+                    Turn off old key
+                  </Button>
+                )}
+              </div>
+            </div>
+          </SettingRow>
+
+          <SettingRow
             title="Token verification key"
-            body={
+            description={
               <>
                 Your backend verifies access tokens with this public key (RS256,
-                issuer <code className="text-data">sentinelauth</code>
-                ). Point your JWT library at the JWKS URL and it picks up a
-                rotated key by itself. Your tenant ID is the part after{" "}
-                <code className="text-data">/tenants/</code>. All of this is
-                public.
+                issuer <code>sentinelauth</code>). Point your JWT library at the
+                JWKS URL and it picks up a rotated key by itself. Your tenant ID
+                is the part after <code>/tenants/</code>. All of this is public.
               </>
             }
-          />
-          <CopyableField label="JWKS URL" value={keys.jwksUrl} />
-          <CopyableField label="Public key (PEM)" value={keys.publicKey} />
-          <div className="border-t border-[var(--color-border)] pt-4">
-            <p className="text-caption mb-3">
-              Rotating the signing key signs every user out. Only needed if the
-              key may be compromised.
-            </p>
-            <Button variant="danger" onClick={() => setConfirming("signing")}>
-              Rotate signing key
-            </Button>
-          </div>
+          >
+            <div className="space-y-4">
+              <CopyableField label="JWKS URL" value={keys.jwksUrl} />
+              <CopyableField label="Public key (PEM)" value={keys.publicKey} />
+              <div className="space-y-3 border-t border-[var(--color-border)] pt-4">
+                <p className="text-caption">
+                  Rotating the signing key signs every user out. Only needed if
+                  the key may be compromised.
+                </p>
+                <Button
+                  variant="danger"
+                  onClick={() => setConfirming("signing")}
+                >
+                  Rotate signing key
+                </Button>
+              </div>
+            </div>
+          </SettingRow>
         </Card>
       </div>
 
@@ -350,7 +345,7 @@ export function ApiKeysManager() {
         title={confirm?.title ?? ""}
         description={confirm?.description}
       >
-        <div className="flex justify-end gap-2 pt-2">
+        <div className="flex justify-end gap-2">
           <Button
             variant="ghost"
             onClick={() => setConfirming(null)}
@@ -368,32 +363,5 @@ export function ApiKeysManager() {
         </div>
       </Dialog>
     </>
-  );
-}
-
-function KeyHeading({
-  icon,
-  title,
-  body,
-}: {
-  icon: React.ReactElement;
-  title: string;
-  body: React.ReactNode;
-}) {
-  return (
-    <div className="flex items-start gap-3">
-      <span
-        className="mt-0.5 shrink-0 text-[var(--color-text-secondary)] [&>svg]:h-5 [&>svg]:w-5"
-        aria-hidden="true"
-      >
-        {icon}
-      </span>
-      <div>
-        <h2 className="text-body font-medium text-[var(--color-text-primary)]">
-          {title}
-        </h2>
-        <p className="text-caption mt-1 max-w-md">{body}</p>
-      </div>
-    </div>
   );
 }

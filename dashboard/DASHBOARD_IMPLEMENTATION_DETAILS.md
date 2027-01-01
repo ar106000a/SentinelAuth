@@ -24,11 +24,11 @@ credentials.
 ## 2. Route map
 
 /marketing landing page (marketing) group
-/login (marketing) group
-/register (marketing) group
-/register/verify (marketing) group
-/forgot-password (marketing) group
-/reset-password (marketing) group
+/login (auth) group
+/register (auth) group
+/register/verify (auth) group
+/forgot-password (auth) group
+/reset-password (auth) group
 /about, /contact, /privacy, /terms "coming soon" stubs, (marketing) group
 /design-system internal dev tool, not in either group
 

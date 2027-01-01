@@ -1,10 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Card } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
-import { Skeleton } from "@/components/ui/Skeleton";
+import { Dialog } from "@/components/ui/Dialog";
+import {
+  SettingRow,
+  SettingRowError,
+  SettingRowSkeleton,
+} from "@/components/ui/SettingRow";
 import { NewPhoneFlow } from "@/components/two-factor/NewPhoneFlow";
 import { OwnerProofForm } from "@/components/two-factor/OwnerProofForm";
 import { RecoveryCodes } from "@/components/two-factor/RecoveryCodes";
@@ -21,13 +25,18 @@ import {
 } from "@/lib/api";
 import { useToast } from "@/lib/toast";
 
-/** What is open in the card. */
+/** What is open in the dialog. */
 type Step =
   | { name: "idle" }
   | { name: "prove"; to: "turn-on" | "turn-off" | "new-codes" }
   | { name: "phone"; phone: NewPhone }
   | { name: "codes"; setupToken: string; codes: string[] };
 
+const TITLES = {
+  "turn-on": "Turn on two-factor",
+  "turn-off": "Turn off two-factor?",
+  "new-codes": "Make new recovery codes",
+};
 const LOW_ON_CODES = 3;
 
 /** Settings → two-factor for the customer's own dashboard login. */
@@ -57,59 +66,34 @@ export function TwoFactorCard() {
 
   if (loadError) {
     return (
-      <Card className="flex items-center justify-between gap-4 p-6">
-        <p className="text-caption">Couldn&apos;t load two-factor settings.</p>
-        <Button variant="secondary" size="sm" onClick={() => void load()}>
-          Try again
-        </Button>
-      </Card>
+      <SettingRowError
+        title="Two-factor authentication"
+        onRetry={() => void load()}
+      />
     );
   }
-  if (!status) {
-    return (
-      <Card className="space-y-3 p-6">
-        <Skeleton className="h-5 w-48" />
-        <Skeleton className="h-4 w-80 max-w-full" />
-      </Card>
-    );
-  }
+  if (!status) return <SettingRowSkeleton />;
 
   const { mfaEnabled, recoveryCodesLeft } = status;
   const cancel = () => setStep({ name: "idle" });
 
   return (
-    <Card className="space-y-5 p-6">
-      <div className="flex items-start justify-between gap-6">
-        <div>
-          <p className="text-body font-medium text-[var(--color-text-primary)]">
-            Two-factor authentication
-          </p>
-          <p className="text-caption mt-1 max-w-md">
-            For your own dashboard login: the password and a code from your
-            phone. Your app&apos;s users have their own setting.
-          </p>
-        </div>
+    <SettingRow
+      title="Two-factor authentication"
+      badge={
         <Badge variant={mfaEnabled ? "success" : "neutral"}>
           {mfaEnabled ? "On" : "Off"}
         </Badge>
-      </div>
-
-      {step.name === "idle" && !mfaEnabled && (
-        <Button
-          variant="primary"
-          onClick={() => setStep({ name: "prove", to: "turn-on" })}
-        >
-          Turn on
-        </Button>
-      )}
-
-      {step.name === "idle" && mfaEnabled && (
-        <>
+      }
+      description="For your own dashboard login: the password and a code from your phone. Your app's users have their own setting."
+    >
+      {mfaEnabled ? (
+        <div className="space-y-4">
           <p
             className={
               recoveryCodesLeft <= LOW_ON_CODES
-                ? "text-caption text-[var(--color-danger)]"
-                : "text-caption"
+                ? "text-body text-[var(--color-danger)]"
+                : "text-body"
             }
           >
             {recoveryCodesLeft === 0
@@ -130,11 +114,28 @@ export function TwoFactorCard() {
               Turn off
             </Button>
           </div>
-        </>
+        </div>
+      ) : (
+        <Button onClick={() => setStep({ name: "prove", to: "turn-on" })}>
+          Turn on
+        </Button>
       )}
 
       {step.name !== "idle" && (
-        <div className="max-w-sm border-t border-[var(--color-border)] pt-5">
+        // A dialog per step, so that each starts in its own first field.
+        <Dialog
+          key={step.name}
+          open
+          onOpenChange={(open) => !open && cancel()}
+          keepOpen={step.name !== "prove"}
+          title={
+            step.name === "prove"
+              ? TITLES[step.to]
+              : step.name === "phone"
+                ? "Set up your phone"
+                : "New recovery codes"
+          }
+        >
           {step.name === "prove" && step.to === "turn-on" && (
             <OwnerProofForm
               needsCode={false}
@@ -208,8 +209,8 @@ export function TwoFactorCard() {
               }}
             />
           )}
-        </div>
+        </Dialog>
       )}
-    </Card>
+    </SettingRow>
   );
 }

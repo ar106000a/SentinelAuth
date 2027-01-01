@@ -2,9 +2,9 @@
 
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { CheckCircle2 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
+import { PlainLink, PlainTitle } from "@/components/shell/PlainPage";
 import { requestTenantPasswordReset, ApiError } from "@/lib/api";
 
 export function ForgotPasswordForm() {
@@ -40,25 +40,15 @@ export function ForgotPasswordForm() {
 
   if (sent) {
     return (
-      <div className="space-y-4 text-center">
-        <CheckCircle2
-          className="mx-auto h-8 w-8 text-[var(--color-success)]"
-          aria-hidden="true"
-        />
-        <div className="space-y-1">
-          <p className="text-body text-[var(--color-text-primary)]">
-            Check your email
-          </p>
-          <p className="text-caption">
-            If an account exists for{" "}
-            <span className="text-[var(--color-text-primary)]">
-              {adminEmail}
-            </span>
-            , we&apos;ve sent a password reset code.
-          </p>
-        </div>
+      <div role="status">
+        <PlainTitle title="Check your email">
+          If an account exists for{" "}
+          <span className="break-words text-[var(--color-text-primary)]">
+            {adminEmail}
+          </span>
+          , we&apos;ve sent a password reset code.
+        </PlainTitle>
         <Button
-          variant="secondary"
           className="w-full"
           onClick={() =>
             router.push(
@@ -72,32 +62,39 @@ export function ForgotPasswordForm() {
     );
   }
   return (
-    <form onSubmit={handleSubmit} className="space-y-4">
-      <Input
-        label="Email"
-        type="email"
-        autoComplete="email"
-        autoFocus
-        required
-        disabled={submitting}
-        value={adminEmail}
-        onChange={(e) => setAdminEmail(e.target.value)}
-      />
+    <>
+      <PlainTitle title="Reset your password">
+        Enter the email of your dashboard account and we&apos;ll send a reset
+        code.
+      </PlainTitle>
+      <form onSubmit={handleSubmit} className="space-y-4">
+        <Input
+          label="Email"
+          type="email"
+          autoComplete="email"
+          autoFocus
+          required
+          disabled={submitting}
+          value={adminEmail}
+          onChange={(e) => setAdminEmail(e.target.value)}
+        />
 
-      {error && (
-        <p role="alert" className="text-caption text-[var(--color-danger)]">
-          {error}
-        </p>
-      )}
+        {error && (
+          <p role="alert" className="text-caption text-[var(--color-danger)]">
+            {error}
+          </p>
+        )}
 
-      <Button
-        type="submit"
-        variant="primary"
-        className="w-full"
-        disabled={submitting}
-      >
-        {submitting ? "Sending…" : "Send reset code"}
-      </Button>
-    </form>
+        <Button
+          type="submit"
+          variant="primary"
+          className="w-full"
+          disabled={submitting}
+        >
+          {submitting ? "Sending…" : "Send reset code"}
+        </Button>
+      </form>
+      <PlainLink href="/login" label="Back to sign in" />
+    </>
   );
 }

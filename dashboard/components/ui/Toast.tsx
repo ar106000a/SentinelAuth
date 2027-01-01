@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import { CheckCircle2, AlertCircle, Info, X } from "lucide-react";
 import { useToast, type ToastItem, type ToastVariant } from "@/lib/toast";
 import { cn } from "@/lib/cn";
@@ -47,13 +48,34 @@ function ToastCard({ item }: { item: ToastItem }) {
   );
 }
 
-/** Mount once near the root (app/layout.tsx) — reads the shared toast queue. */
+/**
+ * Mount once near the root (app/layout.tsx) — reads the shared toast queue.
+ * A manual popover, because z-index can't put it above an open dialog or side
+ * panel: for that it has to be shown after them.
+ */
 export function Toaster() {
   const { toasts } = useToast();
+  const ref = useRef<HTMLDivElement>(null);
+  const last = toasts.at(-1)?.id;
+
+  useEffect(() => {
+    const box = ref.current;
+    // Older browsers show the toasts as a plain fixed box.
+    if (!box?.showPopover) return;
+    const shown = box.matches(":popover-open");
+    if (shown && last && document.querySelector("dialog:modal")) {
+      box.hidePopover();
+      box.showPopover();
+    } else if (!shown) {
+      box.showPopover();
+    }
+  }, [last]);
 
   return (
     <div
-      className="pointer-events-none fixed bottom-4 right-4 z-50 flex flex-col gap-2"
+      ref={ref}
+      popover="manual"
+      className="pointer-events-none fixed inset-auto bottom-4 right-4 z-50 m-0 flex-col gap-2 overflow-visible border-0 bg-transparent p-0 open:flex"
       aria-live="polite"
       aria-atomic="false"
     >

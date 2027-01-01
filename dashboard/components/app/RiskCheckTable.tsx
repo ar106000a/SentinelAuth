@@ -1,13 +1,16 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { AlertTriangle, Search, ShieldAlert, Trash2 } from "lucide-react";
-import { Card } from "@/components/ui/Card";
+import { ChevronRight, Search } from "lucide-react";
+import { Badge, RiskScore } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
-import { EmptyState } from "@/components/ui/EmptyState";
-import { RiskBadge } from "@/components/ui/Badge";
+import { Pager } from "@/components/ui/Pager";
+import { SearchInput } from "@/components/ui/SearchInput";
+import { Select } from "@/components/ui/Select";
+import { Detail, SidePanel } from "@/components/ui/SidePanel";
 import {
+  RowButton,
   Table,
   TableHeader,
   TableBody,
@@ -15,6 +18,12 @@ import {
   TableHead,
   TableCell,
 } from "@/components/ui/Table";
+import {
+  ListBody,
+  ListEmpty,
+  ListError,
+  ListSkeleton,
+} from "@/components/app/ListStates";
 import {
   deleteRiskUser,
   errorText,
@@ -25,8 +34,11 @@ import {
   type RiskCheckPage,
 } from "@/lib/api";
 import { useToast } from "@/lib/toast";
-import { cn } from "@/lib/cn";
-import { filterInputClass, useDebounced } from "./AuditLogTable";
+import { formatDateTime, formatExact } from "@/lib/format-time";
+import { useDebounced } from "@/lib/use-debounced";
+
+/** The API's page size. */
+const PAGE_SIZE = 20;
 
 const SIGNALS: Record<string, string> = {
   new_device: "New device",
@@ -47,18 +59,25 @@ const NO_SCORE: Record<string, string> = {
   engine_unavailable: "Not available",
 };
 
-const formatTime = (value: string) =>
-  new Date(value).toLocaleString(undefined, {
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+const unusual = (entry: RiskCheckEntry) =>
+  entry.signals.map((s) => SIGNALS[s] ?? s).join(", ") || "—";
 
-const iconButton =
-  "rounded-[var(--radius-sm)] p-2 text-[var(--color-text-secondary)] hover:bg-[var(--color-danger)]/10 hover:text-[var(--color-danger)]";
+function Score({ entry }: { entry: RiskCheckEntry }) {
+  return entry.score === null ? (
+    <span className="text-caption">{NO_SCORE[entry.status] ?? "—"}</span>
+  ) : (
+    <RiskScore score={entry.score} />
+  );
+}
 
-/** What a button in the list asks about before it does anything. */
+function Outcome({ outcome }: { outcome: RiskCheckOutcome | null }) {
+  if (!outcome) return <span className="text-caption">None yet</span>;
+  if (outcome === "account_takeover")
+    return <Badge variant="danger">{OUTCOMES[outcome]}</Badge>;
+  return OUTCOMES[outcome];
+}
+
+/** What a button in the panel asks about before it does anything. */
 interface Pending {
   action: "takeover" | "delete";
   entry: RiskCheckEntry;
@@ -80,6 +99,7 @@ export function RiskCheckTable({
   const [data, setData] = useState<RiskCheckPage | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [selected, setSelected] = useState<RiskCheckEntry | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -113,6 +133,7 @@ export function RiskCheckTable({
         title: action === "takeover" ? "Takeover reported" : "Data deleted",
       });
       setPending(null);
+      setSelected(null);
       if (action === "delete" && page > 1) setPage(1);
       else await load();
       await onChange();
@@ -133,21 +154,23 @@ export function RiskCheckTable({
     };
 
   return (
-    <div className="space-y-4">
-      <div className="grid gap-3 sm:grid-cols-3">
-        <input
-          type="search"
+    <section className="space-y-3" aria-labelledby="checks-title">
+      <h2 id="checks-title" className="text-heading">
+        Checks
+      </h2>
+      <div className="flex flex-wrap gap-2">
+        <SearchInput
           value={user}
           onChange={filter(setUser)}
           placeholder="User ID starts with"
           aria-label="Filter by user ID"
-          className={filterInputClass}
+          className="basis-full sm:max-w-80 sm:flex-1 sm:basis-60"
         />
-        <select
+        <Select
           value={minScore}
           onChange={filter(setMinScore)}
           aria-label="Lowest score"
-          className={filterInputClass}
+          className="max-sm:flex-1 sm:w-36"
         >
           <option value="">Any score</option>
           {["0.3", "0.5", "0.7", "0.9"].map((score) => (
@@ -155,12 +178,12 @@ export function RiskCheckTable({
               {score} or more
             </option>
           ))}
-        </select>
-        <select
+        </Select>
+        <Select
           value={outcome}
           onChange={filter(setOutcome)}
           aria-label="Outcome"
-          className={filterInputClass}
+          className="max-sm:flex-1 sm:w-44"
         >
           <option value="">Any outcome</option>
           {Object.entries(OUTCOMES).map(([value, label]) => (
@@ -169,155 +192,153 @@ export function RiskCheckTable({
             </option>
           ))}
           <option value="none">No outcome yet</option>
-        </select>
+        </Select>
       </div>
 
-      {error && (
-        <Card>
-          <EmptyState
-            icon={<AlertTriangle />}
-            title="Couldn't load the checks"
-            description={error}
-            action={
-              <Button variant="secondary" size="sm" onClick={() => void load()}>
-                Try again
-              </Button>
-            }
-          />
-        </Card>
+      {loading && !data && <ListSkeleton />}
+
+      {!loading && error && (
+        <ListError
+          title="Couldn't load the checks"
+          description={error}
+          onRetry={() => void load()}
+        />
       )}
 
       {!error && data?.total === 0 && (
-        <Card>
-          <EmptyState
-            icon={<Search />}
-            title={filtered ? "No matching checks" : "No checks"}
-            description={filtered ? "Try other filters." : undefined}
-          />
-        </Card>
+        <ListEmpty
+          icon={<Search />}
+          title={filtered ? "No matching checks" : "No checks"}
+          description={filtered ? "Try other filters." : undefined}
+        />
       )}
 
       {!error && data && data.total > 0 && (
-        <div
-          aria-busy={loading}
-          className={cn(
-            "space-y-4 transition-opacity",
-            loading && "opacity-50"
-          )}
-        >
-          <Table>
+        <ListBody loading={loading}>
+          <Table stack>
             <TableHeader>
               <TableRow>
-                <TableHead>Time</TableHead>
                 <TableHead>User ID</TableHead>
                 <TableHead>Score</TableHead>
                 <TableHead>Unusual</TableHead>
                 <TableHead>Outcome</TableHead>
                 <TableHead>IP address</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
+                <TableHead>Time</TableHead>
+                <TableHead className="w-10 px-0">
+                  <span className="sr-only">Details</span>
+                </TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {data.entries.map((entry) => (
-                <TableRow key={entry.id}>
-                  <TableCell className="text-data whitespace-nowrap text-xs">
-                    {formatTime(entry.createdAt)}
+                <TableRow key={entry.id} onOpen={() => setSelected(entry)}>
+                  <TableCell className="max-w-56">
+                    <span className="flex items-center gap-2">
+                      <RowButton
+                        className="font-mono text-[0.8125rem]"
+                        title={entry.userId}
+                      >
+                        {entry.userId}
+                      </RowButton>
+                      {entry.outcome === "account_takeover" && (
+                        <span className="sm:hidden">
+                          <Outcome outcome={entry.outcome} />
+                        </span>
+                      )}
+                    </span>
                   </TableCell>
-                  <TableCell
-                    className="text-data max-w-48 truncate text-xs"
-                    title={entry.userId}
-                  >
-                    {entry.userId}
+                  <TableCell className="whitespace-nowrap max-sm:text-right">
+                    <Score entry={entry} />
                   </TableCell>
-                  <TableCell className="whitespace-nowrap">
-                    {entry.score === null ? (
-                      <span className="text-caption">
-                        {NO_SCORE[entry.status] ?? "—"}
-                      </span>
-                    ) : (
-                      <RiskBadge score={entry.score} />
-                    )}
+                  <TableCell className="max-sm:text-[var(--color-text-secondary)]">
+                    <span className="max-sm:hidden">{unusual(entry)}</span>
+                    {/* One line for both on a phone: what stands out first. */}
+                    <span className="sm:hidden">
+                      {entry.signals.length > 0 || !entry.outcome
+                        ? unusual(entry)
+                        : OUTCOMES[entry.outcome]}
+                    </span>
                   </TableCell>
-                  <TableCell className="min-w-40">
-                    {entry.signals.map((s) => SIGNALS[s] ?? s).join(", ") || (
-                      <span className="text-caption">—</span>
-                    )}
+                  <TableCell className="whitespace-nowrap max-sm:hidden">
+                    <Outcome outcome={entry.outcome} />
                   </TableCell>
-                  <TableCell
-                    className={cn(
-                      "whitespace-nowrap",
-                      entry.outcome === "account_takeover" &&
-                        "text-[var(--color-danger)]"
-                    )}
-                  >
-                    {entry.outcome ? (
-                      OUTCOMES[entry.outcome]
-                    ) : (
-                      <span className="text-caption">—</span>
-                    )}
-                  </TableCell>
-                  <TableCell className="text-data text-xs">
+                  <TableCell className="font-mono text-[0.8125rem] text-[var(--color-text-secondary)] max-sm:hidden">
                     {entry.ipAddress}
                   </TableCell>
-                  <TableCell className="text-right whitespace-nowrap">
-                    {entry.outcome !== "account_takeover" && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setPending({ action: "takeover", entry })
-                        }
-                        aria-label={`This wasn't ${entry.userId}`}
-                        title="This wasn't the user"
-                        className={iconButton}
-                      >
-                        <ShieldAlert className="h-4 w-4" />
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => setPending({ action: "delete", entry })}
-                      aria-label={`Delete the data of ${entry.userId}`}
-                      title="Delete this user's data"
-                      className={iconButton}
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
+                  <TableCell className="whitespace-nowrap text-[var(--color-text-secondary)]">
+                    {formatDateTime(entry.createdAt)}
+                  </TableCell>
+                  <TableCell className="px-0 max-sm:hidden">
+                    <ChevronRight
+                      className="h-4 w-4 text-[var(--color-text-secondary)]"
+                      aria-hidden="true"
+                    />
                   </TableCell>
                 </TableRow>
               ))}
             </TableBody>
           </Table>
-          <div className="flex items-center justify-between">
-            <p className="text-caption">
-              {data.totalPages > 1
-                ? `Page ${data.page} of ${data.totalPages} · `
-                : ""}
-              {data.total.toLocaleString("en-US")} check
-              {data.total === 1 ? "" : "s"}
-            </p>
-            {data.totalPages > 1 && (
-              <div className="flex gap-2">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled={loading || page <= 1}
-                  onClick={() => setPage((p) => p - 1)}
-                >
-                  Previous
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled={loading || page >= data.totalPages}
-                  onClick={() => setPage((p) => p + 1)}
-                >
-                  Next
-                </Button>
-              </div>
-            )}
-          </div>
-        </div>
+          <Pager
+            page={data.page}
+            pageSize={PAGE_SIZE}
+            shown={data.entries.length}
+            total={data.total}
+            totalPages={data.totalPages}
+            noun={["check", "checks"]}
+            loading={loading}
+            onPage={setPage}
+          />
+        </ListBody>
       )}
+
+      <SidePanel
+        open={selected !== null}
+        onOpenChange={(open) => !open && setSelected(null)}
+        title={selected?.userId ?? ""}
+        description={selected && formatExact(selected.createdAt)}
+        footer={
+          selected && (
+            <>
+              <Button
+                variant="danger"
+                onClick={() =>
+                  setPending({ action: "delete", entry: selected })
+                }
+              >
+                Delete this user&apos;s data
+              </Button>
+              {selected.outcome !== "account_takeover" && (
+                <Button
+                  variant="secondary"
+                  onClick={() =>
+                    setPending({ action: "takeover", entry: selected })
+                  }
+                >
+                  This wasn&apos;t the user
+                </Button>
+              )}
+            </>
+          )
+        }
+      >
+        {selected && (
+          <dl>
+            <Detail label="Score">
+              <Score entry={selected} />
+            </Detail>
+            <Detail label="Unusual">{unusual(selected)}</Detail>
+            <Detail label="Outcome">
+              <Outcome outcome={selected.outcome} />
+            </Detail>
+            <Detail label="IP address" mono>
+              {selected.ipAddress}
+            </Detail>
+            <Detail label="User ID" mono>
+              {selected.userId}
+            </Detail>
+          </dl>
+        )}
+      </SidePanel>
 
       <Dialog
         open={pending !== null}
@@ -335,7 +356,7 @@ export function RiskCheckTable({
               : undefined
         }
       >
-        <div className="flex justify-end gap-2 pt-2">
+        <div className="flex justify-end gap-2">
           <Button
             variant="ghost"
             onClick={() => setPending(null)}
@@ -352,6 +373,6 @@ export function RiskCheckTable({
           </Button>
         </div>
       </Dialog>
-    </div>
+    </section>
   );
 }

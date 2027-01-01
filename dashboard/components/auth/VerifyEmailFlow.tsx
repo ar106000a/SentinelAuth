@@ -4,6 +4,7 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/Button";
 import { SecretReveal } from "@/components/ui/SecretReveal";
+import { PlainTitle } from "@/components/shell/PlainPage";
 import { OtpInput } from "@/components/auth/OtpInput";
 import {
   verifyTenantEmail,
@@ -25,6 +26,7 @@ interface VerifyEmailFlowProps {
   resend?: () => Promise<string>;
   onDone: () => void;
   doneLabel: string;
+  /** One or two sentences under the title. */
   children: ReactNode;
 }
 
@@ -75,28 +77,31 @@ export function VerifyEmailFlow({
 
   if (result) {
     return (
-      <SecretReveal
-        warning="The secret key will not be shown again. Store it in your server's environment now, never in browser code or source control. The publishable key and public key stay visible under API keys."
-        acknowledgeLabel={doneLabel}
-        fields={[
-          {
-            label: "Publishable key (browser code)",
-            value: result.publishableKey,
-          },
-          { label: "Secret key (your server only)", value: result.secretKey },
-          {
-            label: "Public key (verify access tokens)",
-            value: result.publicKey,
-          },
-        ]}
-        onAcknowledge={onDone}
-      />
+      <>
+        <PlainTitle title="Save your keys">Your email is confirmed.</PlainTitle>
+        <SecretReveal
+          warning="The secret key will not be shown again. Store it in your server's environment now, never in browser code or source control. The publishable key and public key stay visible under API keys."
+          acknowledgeLabel={doneLabel}
+          fields={[
+            {
+              label: "Publishable key (browser code)",
+              value: result.publishableKey,
+            },
+            { label: "Secret key (your server only)", value: result.secretKey },
+            {
+              label: "Public key (verify access tokens)",
+              value: result.publicKey,
+            },
+          ]}
+          onAcknowledge={onDone}
+        />
+      </>
     );
   }
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
-      {children}
+      <PlainTitle title="Verify your email">{children}</PlainTitle>
 
       <OtpInput value={otp} onChange={setOtp} disabled={busy !== null} />
 

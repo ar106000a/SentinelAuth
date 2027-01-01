@@ -37,7 +37,7 @@ export function NavLink({ href, icon, children, onNavigate }: NavLinkProps) {
       onClick={handleClick}
       aria-current={isActive ? "page" : undefined}
       className={cn(
-        "flex items-center gap-3 rounded-[var(--radius-sm)] px-3 py-2.5 text-sm lg:py-2 font-medium transition-colors",
+        "flex h-11 items-center gap-2.5 rounded-[var(--radius-sm)] px-2 text-sm font-medium transition-colors lg:h-[2.125rem]",
         isActive
           ? "bg-[var(--color-surface-raised)] text-[var(--color-text-primary)]"
           : "text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text-primary)]"

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/Button";
+import { PlainTitle } from "@/components/shell/PlainPage";
 import { errorText, openSecurityLink } from "@/lib/api";
 
 const DONE = {
@@ -50,23 +51,17 @@ export function SecurityLink() {
 
   if (done) {
     return (
-      <div className="space-y-2" role="status">
-        <h1 className="text-display-lg">{done.title}</h1>
-        <p className="text-body text-[var(--color-text-secondary)]">
-          {done.text}
-        </p>
+      <div role="status">
+        <PlainTitle title={done.title}>{done.text}</PlainTitle>
       </div>
     );
   }
 
   if (!token) {
     return (
-      <div className="space-y-2">
-        <h1 className="text-display-lg">This link is incomplete</h1>
-        <p className="text-body text-[var(--color-text-secondary)]">
-          Open it again from the email.
-        </p>
-      </div>
+      <PlainTitle title="This link is incomplete">
+        Open it again from the email.
+      </PlainTitle>
     );
   }
 
@@ -85,19 +80,16 @@ export function SecurityLink() {
 
   return (
     <>
-      <div className="space-y-2">
-        <h1 className="text-display-lg">Wasn&apos;t it you?</h1>
-        <p className="text-body text-[var(--color-text-secondary)]">
-          Confirm that you didn&apos;t do what the email says. We then stop it,
-          and everyone who is signed in to the account is signed out if someone
-          changed its phone.
-        </p>
-        <p className="text-body text-[var(--color-text-secondary)]">
-          If it was you, just close this page.
-        </p>
-      </div>
+      <PlainTitle title="Wasn't it you?">
+        Confirm that you didn&apos;t do what the email says. We then stop it,
+        and everyone who is signed in to the account is signed out if someone
+        changed its phone. If it was you, just close this page.
+      </PlainTitle>
       {error && (
-        <p role="alert" className="text-caption text-[var(--color-danger)]">
+        <p
+          role="alert"
+          className="text-caption mb-4 text-[var(--color-danger)]"
+        >
           {error}
         </p>
       )}

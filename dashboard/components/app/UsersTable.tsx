@@ -1,15 +1,15 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import { Search, ShieldOff, Trash2, AlertTriangle } from "lucide-react";
-import { Card } from "@/components/ui/Card";
-import { Input } from "@/components/ui/Input";
-import { Button } from "@/components/ui/Button";
+import { ChevronRight, Search, Users } from "lucide-react";
+import { Button, buttonVariants } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
 import { Dialog } from "@/components/ui/Dialog";
-import { EmptyState } from "@/components/ui/EmptyState";
-import { Skeleton } from "@/components/ui/Skeleton";
+import { PageHeader } from "@/components/ui/PageHeader";
+import { Pager } from "@/components/ui/Pager";
+import { SearchInput } from "@/components/ui/SearchInput";
 import {
+  RowButton,
   Table,
   TableHeader,
   TableBody,
@@ -17,6 +17,14 @@ import {
   TableHead,
   TableCell,
 } from "@/components/ui/Table";
+import Link from "next/link";
+import {
+  ListBody,
+  ListEmpty,
+  ListError,
+  ListSkeleton,
+} from "@/components/app/ListStates";
+import { UserPanel } from "@/components/app/UserPanel";
 import {
   fetchTenantUsers,
   deleteTenantUser,
@@ -27,20 +35,11 @@ import {
   type PaginatedUsers,
 } from "@/lib/api";
 import { OwnerProofForm } from "@/components/two-factor/OwnerProofForm";
+import { formatAgo, formatDay, formatExact } from "@/lib/format-time";
 import { useToast } from "@/lib/toast";
-import { cn } from "@/lib/cn";
 
 const PAGE_SIZE = 20;
 const SEARCH_DEBOUNCE_MS = 350;
-
-function formatDate(value: string | null): string {
-  if (!value) return "Never";
-  return new Date(value).toLocaleDateString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  });
-}
 
 export function UsersTable() {
   const { toast } = useToast();
@@ -51,6 +50,10 @@ export function UsersTable() {
   const [error, setError] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<TenantUser | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  /** The row whose panel is open. By ID, so the panel shows fresh data. */
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [resetError, setResetError] = useState<string | null>(null);
   /** The user to reset, and whether you need your own app code for it. */
   const [resetTarget, setResetTarget] = useState<{
     user: TenantUser;
@@ -93,10 +96,12 @@ export function UsersTable() {
   const handleDelete = async () => {
     if (!deleteTarget) return;
     setDeleting(true);
+    setDeleteError(null);
     try {
       await deleteTenantUser(deleteTarget.id);
       toast({ variant: "success", title: "User deleted" });
       setDeleteTarget(null);
+      setSelectedId(null);
       // Deleting the last user on a page would leave it empty.
       if (users.length === 1 && query.page > 1) {
         setQuery((q) => ({ ...q, page: q.page - 1 }));
@@ -104,176 +109,182 @@ export function UsersTable() {
         load(query.search, query.page);
       }
     } catch (err) {
-      toast({
-        variant: "danger",
-        title: "Couldn't delete user",
-        description:
-          err instanceof ApiError
-            ? err.message
-            : "Check your connection and try again.",
-      });
+      // In the dialog: it is still open, and covers a toast.
+      setDeleteError(
+        err instanceof ApiError
+          ? err.message
+          : "Couldn't delete the user. Check your connection and try again."
+      );
     } finally {
       setDeleting(false);
     }
   };
 
   const openReset = async (user: TenantUser) => {
+    setResetError(null);
     try {
       const { mfaEnabled } = await fetchTwoFactorStatus();
       setResetTarget({ user, needsCode: mfaEnabled });
     } catch {
-      toast({ variant: "danger", title: "Couldn't open this. Try again." });
+      setResetError("Couldn't open this. Try again.");
     }
   };
 
   const users = Array.isArray(data?.entries) ? data.entries : [];
 
+  const selected = users.find((u) => u.id === selectedId) ?? null;
+
   return (
-    <div className="space-y-4">
-      <Input
-        placeholder="Search by email"
-        value={search}
-        onChange={(e) => setSearch(e.target.value)}
-        aria-label="Search users by email"
-        type="search"
-        className="max-w-md"
+    <div className="space-y-5">
+      <PageHeader
+        title="Users"
+        description="Everyone who has registered in your app."
       />
 
-      {loading && !data && (
-        <Card className="space-y-3 p-5">
-          {Array.from({ length: 5 }).map((_, i) => (
-            <Skeleton key={i} className="h-10 w-full" />
-          ))}
-        </Card>
-      )}
+      <div className="space-y-3">
+        <SearchInput
+          placeholder="Search by email"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          aria-label="Search users by email"
+          className="sm:max-w-80"
+        />
 
-      {!loading && error && (
-        <Card>
-          <EmptyState
-            icon={<AlertTriangle />}
+        {loading && !data && <ListSkeleton rows={12} />}
+
+        {!loading && error && (
+          <ListError
             title="Couldn't load users"
             description={error}
-            action={
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => load(query.search, query.page)}
-              >
-                Try again
-              </Button>
-            }
+            onRetry={() => void load(query.search, query.page)}
           />
-        </Card>
-      )}
+        )}
 
-      {!error && data && users.length === 0 && (
-        <Card>
-          <EmptyState
-            icon={<Search />}
-            title={query.search ? "No matching users" : "No users yet"}
-            description={
-              query.search
-                ? "Try a different search."
-                : "Users will appear here once they register through your app."
-            }
-          />
-        </Card>
-      )}
+        {!error &&
+          data &&
+          users.length === 0 &&
+          (query.search ? (
+            <ListEmpty
+              icon={<Search />}
+              title="No matching users"
+              description="Try a different search."
+              action={
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => setSearch("")}
+                >
+                  Show all users
+                </Button>
+              }
+            />
+          ) : (
+            <ListEmpty
+              icon={<Users />}
+              title="No users yet"
+              description="Users will appear here once they register through your app."
+              action={
+                <Link
+                  href="/app/api-keys"
+                  className={buttonVariants({
+                    variant: "secondary",
+                    size: "sm",
+                  })}
+                >
+                  Add sign-in to your app
+                </Link>
+              }
+            />
+          ))}
 
-      {!error && data && users.length > 0 && (
-        <div
-          aria-busy={loading}
-          className={cn(
-            "space-y-4 transition-opacity",
-            loading && "opacity-50"
-          )}
-        >
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Email</TableHead>
-                <TableHead>Verified</TableHead>
-                <TableHead>MFA</TableHead>
-                <TableHead>Last login</TableHead>
-                <TableHead>Joined</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {users.map((user) => (
-                <TableRow key={user.id}>
-                  <TableCell>
-                    {user.email}
-                    {user.frozen && (
-                      <Badge variant="danger" className="ml-2">
-                        Frozen
-                      </Badge>
-                    )}
-                  </TableCell>
-                  <TableCell>{user.isVerified ? "Yes" : "No"}</TableCell>
-                  <TableCell>{user.mfaEnabled ? "Yes" : "No"}</TableCell>
-                  <TableCell className="text-data whitespace-nowrap text-xs">
-                    {formatDate(user.lastLoginAt)}
-                  </TableCell>
-                  <TableCell className="text-data whitespace-nowrap text-xs">
-                    {formatDate(user.createdAt)}
-                  </TableCell>
-                  <TableCell className="text-right whitespace-nowrap">
-                    {(user.mfaEnabled || user.frozen) && (
-                      <button
-                        type="button"
-                        onClick={() => void openReset(user)}
-                        aria-label={`${user.frozen ? "Unfreeze" : "Reset two-factor for"} ${user.email}`}
-                        title={user.frozen ? "Unfreeze" : "Reset two-factor"}
-                        className="rounded-[var(--radius-sm)] p-2 text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text-primary)]"
-                      >
-                        <ShieldOff className="h-4 w-4" />
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => setDeleteTarget(user)}
-                      aria-label={`Delete ${user.email}`}
-                      className="rounded-[var(--radius-sm)] p-2 text-[var(--color-text-secondary)] hover:bg-[var(--color-danger)]/10 hover:text-[var(--color-danger)]"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
-                  </TableCell>
+        {!error && data && users.length > 0 && (
+          <ListBody loading={loading}>
+            <Table stack>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Email</TableHead>
+                  <TableHead>Two-factor</TableHead>
+                  <TableHead>Last sign-in</TableHead>
+                  <TableHead>Joined</TableHead>
+                  <TableHead className="w-10 px-0">
+                    <span className="sr-only">Details</span>
+                  </TableHead>
                 </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+              </TableHeader>
+              <TableBody>
+                {users.map((user) => (
+                  <TableRow
+                    key={user.id}
+                    onOpen={() => {
+                      setResetError(null);
+                      setSelectedId(user.id);
+                    }}
+                  >
+                    <TableCell className="max-w-0 sm:w-1/2">
+                      <span className="flex items-center gap-2">
+                        <RowButton title={user.email}>{user.email}</RowButton>
+                        {user.frozen && <Badge variant="danger">Frozen</Badge>}
+                        {!user.isVerified && (
+                          <Badge variant="warning">Unverified</Badge>
+                        )}
+                      </span>
+                    </TableCell>
+                    <TableCell
+                      className={
+                        user.mfaEnabled
+                          ? "max-sm:hidden"
+                          : "text-[var(--color-text-secondary)] max-sm:hidden"
+                      }
+                    >
+                      {user.mfaEnabled ? "On" : "Off"}
+                    </TableCell>
+                    <TableCell
+                      className="whitespace-nowrap text-[var(--color-text-secondary)]"
+                      title={
+                        user.lastLoginAt
+                          ? formatExact(user.lastLoginAt)
+                          : undefined
+                      }
+                    >
+                      {formatAgo(user.lastLoginAt)}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap text-[var(--color-text-secondary)] max-sm:hidden">
+                      {formatDay(user.createdAt)}
+                    </TableCell>
+                    <TableCell className="px-0 max-sm:hidden">
+                      <ChevronRight
+                        className="h-4 w-4 text-[var(--color-text-secondary)]"
+                        aria-hidden="true"
+                      />
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+            <Pager
+              page={data.page}
+              pageSize={PAGE_SIZE}
+              shown={users.length}
+              total={data.total}
+              totalPages={data.totalPages}
+              noun={["user", "users"]}
+              loading={loading}
+              onPage={(page) => setQuery((q) => ({ ...q, page }))}
+            />
+          </ListBody>
+        )}
+      </div>
 
-          <div className="flex items-center justify-between">
-            <p className="text-caption">
-              {data.totalPages > 1
-                ? `Page ${data.page} of ${data.totalPages} · `
-                : ""}
-              {data.total} user{data.total === 1 ? "" : "s"}
-            </p>
-            {data.totalPages > 1 && (
-              <div className="flex gap-2">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled={loading || query.page <= 1}
-                  onClick={() => setQuery((q) => ({ ...q, page: q.page - 1 }))}
-                >
-                  Previous
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled={loading || query.page >= data.totalPages}
-                  onClick={() => setQuery((q) => ({ ...q, page: q.page + 1 }))}
-                >
-                  Next
-                </Button>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
+      <UserPanel
+        user={selected}
+        error={resetError}
+        onClose={() => setSelectedId(null)}
+        onReset={(user) => void openReset(user)}
+        onDelete={(user) => {
+          setDeleteError(null);
+          setDeleteTarget(user);
+        }}
+      />
 
       <Dialog
         open={!!deleteTarget}
@@ -285,6 +296,11 @@ export function UsersTable() {
             : undefined
         }
       >
+        {deleteError && (
+          <p role="alert" className="text-caption text-[var(--color-danger)]">
+            {deleteError}
+          </p>
+        )}
         <div className="flex justify-end gap-2 pt-2">
           <Button
             variant="ghost"

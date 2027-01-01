@@ -60,7 +60,7 @@ export function RecoveryCodes({
         </p>
       </div>
 
-      <ul className="text-data grid gap-x-6 gap-y-1.5 rounded-[var(--radius-sm)] border border-[var(--color-border-strong)] bg-[var(--color-surface-raised)] p-3 text-xs text-[var(--color-text-primary)]">
+      <ul className="grid gap-y-1 rounded-[var(--radius-sm)] border border-[var(--color-border-strong)] bg-[var(--color-field)] p-3 font-mono text-[0.8125rem] text-[var(--color-text-primary)]">
         {codes.map((code) => (
           <li key={code} className="whitespace-nowrap">
             {code}

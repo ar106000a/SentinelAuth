@@ -1,9 +1,9 @@
 "use client";
 
 import { type FormEvent, useState } from "react";
-import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
+import { SettingRow } from "@/components/ui/SettingRow";
 import { ApiError, setExtraEmailsCap, type BillingOverview } from "@/lib/api";
 import { usd } from "@/lib/pricing";
 import { useToast } from "@/lib/toast";
@@ -63,70 +63,70 @@ export function ExtraEmails({
   };
 
   return (
-    <Card className="space-y-4 p-6">
-      <div>
-        <h2 className="text-body font-medium text-[var(--color-text-primary)]">
-          Extra emails: {capUsd === null ? "off" : available ? "on" : "paused"}
-        </h2>
-        <p className="text-caption mt-1">
+    <SettingRow
+      title={`Extra emails: ${capUsd === null ? "off" : available ? "on" : "paused"}`}
+      description={
+        <>
           Keep sign-ups open after {n(billing.limits.emails)} emails for{" "}
           {usd(usdPerThousand)} per 1,000 extra. Only full thousands are
           charged, on your next monthly bill, and never more than the maximum
           you set. Sales tax may be added.
-        </p>
-      </div>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        {(capUsd !== null || billing.usage.extraEmails > 0) && (
+          <p className="text-body">
+            This month: {n(billing.usage.extraEmails)} extra emails,{" "}
+            {usd(costUsd)}
+            {capUsd !== null && ` of your ${usd(capUsd)} maximum`}.
+          </p>
+        )}
 
-      {(capUsd !== null || billing.usage.extraEmails > 0) && (
-        <p className="text-body">
-          This month: {n(billing.usage.extraEmails)} extra emails,{" "}
-          {usd(costUsd)}
-          {capUsd !== null && ` of your ${usd(capUsd)} maximum`}.
-        </p>
-      )}
-
-      {available ? (
-        <form
-          onSubmit={submit}
-          noValidate
-          className="flex flex-wrap items-end gap-2"
-        >
-          <div className="w-48">
-            <Input
-              label="Monthly maximum (US$)"
-              inputMode="numeric"
-              value={amount}
-              error={error}
-              onChange={(e) => setAmount(e.target.value.trim())}
-            />
-          </div>
-          <Button type="submit" disabled={busy || value === capUsd}>
-            {capUsd === null ? "Turn on extra emails" : "Save maximum"}
-          </Button>
-          {capUsd !== null && (
-            <Button
-              type="button"
-              variant="ghost"
-              disabled={busy}
-              onClick={() => void save(null)}
-            >
-              Turn off
+        {available ? (
+          <form
+            onSubmit={submit}
+            noValidate
+            className="flex flex-wrap items-end gap-2"
+          >
+            <div className="w-48">
+              <Input
+                label="Monthly maximum (US$)"
+                inputMode="numeric"
+                value={amount}
+                error={error}
+                onChange={(e) => setAmount(e.target.value.trim())}
+              />
+            </div>
+            <Button type="submit" disabled={busy || value === capUsd}>
+              {capUsd === null ? "Turn on extra emails" : "Save maximum"}
             </Button>
-          )}
-          {valid && (
-            <p className="text-caption w-full">
-              {usd(value)} covers{" "}
-              {n(Math.round((value / usdPerThousand) * 1000))} extra emails a
-              month.
-            </p>
-          )}
-        </form>
-      ) : (
-        <p className="text-caption">
-          {billing.subscription?.endsAt
-            ? "Not available once Pro is cancelled. Extra emails you already used are charged now."
-            : "Not available until your overdue payment goes through."}
-        </p>
-      )}
-    </Card>
+            {capUsd !== null && (
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={busy}
+                onClick={() => void save(null)}
+              >
+                Turn off
+              </Button>
+            )}
+            {valid && (
+              <p className="text-caption w-full">
+                {usd(value)} covers{" "}
+                {n(Math.round((value / usdPerThousand) * 1000))} extra emails a
+                month.
+              </p>
+            )}
+          </form>
+        ) : (
+          <p className="text-caption">
+            {billing.subscription?.endsAt
+              ? "Not available once Pro is cancelled. Extra emails you already used are charged now."
+              : "Not available until your overdue payment goes through."}
+          </p>
+        )}
+      </div>
+    </SettingRow>
   );
 }

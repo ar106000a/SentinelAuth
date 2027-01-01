@@ -2,20 +2,23 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { AlertTriangle, Eye, ShieldAlert, Store, Users } from "lucide-react";
+import { AlertTriangle, ShieldAlert } from "lucide-react";
+import { CardSkeleton } from "@/components/app/ListStates";
 import { AccountsTable } from "@/components/app/AccountsTable";
-import { MetricCard } from "@/components/app/MetricCard";
+import { MetricCard, MetricRow } from "@/components/app/MetricCard";
 import { VisitsChart } from "@/components/charts/VisitsChart";
 import { Button, buttonVariants } from "@/components/ui/Button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
+import { Card } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { Skeleton } from "@/components/ui/Skeleton";
+import { PageHeader } from "@/components/ui/PageHeader";
 import {
   ApiError,
   errorText,
   fetchOwnerOverview,
   type OwnerOverview,
 } from "@/lib/api";
+
+const n = (value: number) => value.toLocaleString("en-US");
 
 export function OwnerPage() {
   const [data, setData] = useState<OwnerOverview | null>(null);
@@ -36,7 +39,10 @@ export function OwnerPage() {
 
   return (
     <div className="space-y-6">
-      <h1 className="text-display-xl">Owner</h1>
+      <PageHeader
+        title="Owner"
+        description="Every customer of this server, and who visits the website."
+      />
       {error !== null ? (
         <Card>
           <EmptyState
@@ -54,7 +60,7 @@ export function OwnerPage() {
             action={
               needsTwoFactor ? (
                 <Link
-                  href="/app/settings"
+                  href="/app/settings#your-login"
                   className={buttonVariants({ size: "sm" })}
                 >
                   Open Settings
@@ -73,13 +79,9 @@ export function OwnerPage() {
         </Card>
       ) : (
         <>
-          {data ? (
-            <Figures data={data} />
-          ) : (
-            <Skeleton className="h-96 w-full" />
-          )}
-          <section className="space-y-4">
-            <h2 className="text-display-md">Customers</h2>
+          {data ? <Figures data={data} /> : <CardSkeleton className="h-96" />}
+          <section className="space-y-3">
+            <h2 className="text-heading">Customers</h2>
             <AccountsTable />
           </section>
         </>
@@ -92,55 +94,54 @@ function Figures({ data }: { data: OwnerOverview }) {
   const { days, pages } = data.visits;
   const today = days[days.length - 1];
   return (
-    <>
-      <div className="grid gap-4 sm:grid-cols-3">
+    <Card>
+      <MetricRow>
         <MetricCard
-          icon={<Store />}
           label="Customers"
-          value={data.customers}
-          hint={`${data.newCustomers} new in the last 7 days`}
+          value={n(data.customers)}
+          hint={`${n(data.newCustomers)} new in the last 7 days`}
         />
+        <MetricCard label="Users in all apps" value={n(data.users)} />
         <MetricCard
-          icon={<Users />}
-          label="Users in all apps"
-          value={data.users}
-        />
-        <MetricCard
-          icon={<Eye />}
           label="Website visitors today"
-          value={today.visitors}
-          hint={`${today.views} page${today.views === 1 ? "" : "s"} opened`}
+          value={n(today.visitors)}
+          hint={`${n(today.views)} page${today.views === 1 ? "" : "s"} opened`}
         />
-      </div>
-      <Card>
-        <CardHeader>
-          <CardTitle>Website visitors, last 30 days</CardTitle>
-        </CardHeader>
-        <CardContent className="grid gap-6 lg:grid-cols-[2fr_1fr]">
-          <VisitsChart days={days} />
-          <div>
-            <h4 className="text-caption mb-2">Pages opened</h4>
-            {pages.length === 0 ? (
-              <p className="text-body text-[var(--color-text-secondary)]">
-                No visits yet.
-              </p>
-            ) : (
-              <ul className="space-y-2 text-sm">
-                {pages.map(({ page, views }) => (
-                  <li key={page} className="flex justify-between gap-4">
-                    <span>{page === "/" ? "Home" : page}</span>
-                    <span className="text-data">{views}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-          <p className="text-caption lg:col-span-2">
+      </MetricRow>
+      <div className="grid gap-x-10 gap-y-5 p-5 lg:grid-cols-[2fr_1fr]">
+        <section>
+          <h2 className="text-heading">Website visitors, last 30 days</h2>
+          <p className="text-caption mb-3 mt-0.5">
             Days start at midnight UTC. Your own visits count too, most bots
             don&apos;t.
           </p>
-        </CardContent>
-      </Card>
-    </>
+          <VisitsChart days={days} />
+        </section>
+        <section>
+          <h2 className="text-heading mb-1">Pages opened</h2>
+          {pages.length === 0 ? (
+            <p className="text-body text-[var(--color-text-secondary)]">
+              No visits yet.
+            </p>
+          ) : (
+            <ul>
+              {pages.map(({ page, views }) => (
+                <li
+                  key={page}
+                  className="text-body flex justify-between gap-4 border-t border-[var(--color-border)] py-1.5 first:border-t-0"
+                >
+                  <span className="min-w-0 truncate">
+                    {page === "/" ? "Home" : page}
+                  </span>
+                  <span className="tabular-nums text-[var(--color-text-secondary)]">
+                    {n(views)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      </div>
+    </Card>
   );
 }

@@ -1,13 +1,17 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { AlertTriangle } from "lucide-react";
-import { Card } from "@/components/ui/Card";
+import { Badge } from "@/components/ui/Badge";
 import { Dialog } from "@/components/ui/Dialog";
 import { Button } from "@/components/ui/Button";
 import { Switch } from "@/components/ui/Switch";
 import { Input } from "@/components/ui/Input";
-import { Skeleton } from "@/components/ui/Skeleton";
+import {
+  SettingRow,
+  SettingRowError,
+  SettingRowSkeleton,
+} from "@/components/ui/SettingRow";
 import {
   fetchBotCheck,
   updateBotCheck,
@@ -39,15 +43,18 @@ export function BotCheckCard() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const [editing, setEditing] = useState(false);
 
-  useEffect(() => {
+  const load = useCallback(() => {
     fetchBotCheck()
       .then((s) => {
+        setLoadError(false);
         setSettings(s);
         setSiteKey(s.siteKey ?? "");
       })
       .catch(() => setLoadError(true));
   }, []);
+  useEffect(load, [load]);
 
   const save = async (update: BotCheckUpdate, done: string) => {
     setBusy(true);
@@ -57,6 +64,7 @@ export function BotCheckCard() {
       setSettings(s);
       setSiteKey(s.siteKey ?? "");
       setSecretKey("");
+      if (update.siteKey !== undefined) setEditing(false);
       toast({ variant: "success", title: done });
     } catch (err) {
       setError(
@@ -68,20 +76,9 @@ export function BotCheckCard() {
   };
 
   if (loadError) {
-    return (
-      <Card className="p-6">
-        <p className="text-caption">Couldn&apos;t load bot check settings.</p>
-      </Card>
-    );
+    return <SettingRowError title="Bot check on sign-ups" onRetry={load} />;
   }
-  if (!settings) {
-    return (
-      <Card className="space-y-3 p-6">
-        <Skeleton className="h-5 w-48" />
-        <Skeleton className="h-4 w-80 max-w-full" />
-      </Card>
-    );
-  }
+  if (!settings) return <SettingRowSkeleton />;
 
   const { enabled, oldSdkSeenAt, sdkVersions } = settings;
   const turnOn = () => save({ enabled: true }, "Bot check turned on");
@@ -90,18 +87,39 @@ export function BotCheckCard() {
     siteKey.trim() !== (settings.siteKey ?? "") || secretKey.trim() !== "";
 
   return (
-    <Card className="space-y-5 p-6">
+    <SettingRow
+      title="Bot check on sign-ups"
+      badge={enabled ? <Badge variant="success">On</Badge> : <Badge>Off</Badge>}
+      description={
+        <>
+          Stops scripts from creating fake accounts in your app, using
+          Cloudflare Turnstile. People rarely notice it: Cloudflare asks for a
+          click only when it isn&apos;t sure.
+        </>
+      }
+    >
       <div className="flex items-start justify-between gap-6">
-        <div>
-          <p className="text-body font-medium text-[var(--color-text-primary)]">
-            Bot check on sign-ups
+        {enabled && oldSdkSeenAt ? (
+          <div role="alert" className="flex gap-2.5">
+            <AlertTriangle
+              className="mt-0.5 h-4 w-4 shrink-0 text-[var(--color-warning)]"
+              aria-hidden="true"
+            />
+            <p className="text-caption text-[var(--color-text-primary)]">
+              On, but someone used your app on {formatTime(oldSdkSeenAt)} with
+              an SDK that is too old or that we can&apos;t identify. People
+              using it can&apos;t sign up. Update your app to 0.4.0 or later.
+            </p>
+          </div>
+        ) : (
+          <p className="text-caption">
+            {enabled
+              ? "On. Create a test account in your app to make sure sign-ups work."
+              : hasKeys
+                ? "Off. Your keys are saved."
+                : "Add your Turnstile keys to turn this on. They are free."}
           </p>
-          <p className="text-caption mt-1 max-w-md">
-            Stops scripts from creating fake accounts in your app, using
-            Cloudflare Turnstile. People rarely notice it: Cloudflare asks for a
-            click only when it isn&apos;t sure.
-          </p>
-        </div>
+        )}
         <Switch
           checked={enabled}
           disabled={busy || (!enabled && !hasKeys)}
@@ -114,29 +132,7 @@ export function BotCheckCard() {
         />
       </div>
 
-      {enabled && oldSdkSeenAt ? (
-        <div role="alert" className="flex gap-3">
-          <AlertTriangle
-            className="mt-0.5 h-5 w-5 shrink-0 text-[var(--color-warning)]"
-            aria-hidden="true"
-          />
-          <p className="text-caption text-[var(--color-text-primary)]">
-            On, but someone used your app on {formatTime(oldSdkSeenAt)} with an
-            SDK that is too old or that we can&apos;t identify. People using it
-            can&apos;t sign up. Update your app to 0.4.0 or later.
-          </p>
-        </div>
-      ) : (
-        <p className="text-caption text-[var(--color-text-secondary)]">
-          {enabled
-            ? "On. Create a test account in your app to make sure sign-ups work."
-            : hasKeys
-              ? "Off. Your keys are saved."
-              : "Add your Turnstile keys to turn this on. They are free."}
-        </p>
-      )}
-
-      <div className="text-caption space-y-2 text-[var(--color-text-secondary)]">
+      <div className="text-caption mt-4 space-y-2">
         <p>
           Needs version 0.4.0 or later of <code>@sentinelauth/react</code> or{" "}
           <code>@sentinelauth/sdk</code>. If you built your own sign-up form,{" "}
@@ -169,10 +165,30 @@ export function BotCheckCard() {
         )}
       </div>
 
-      <div className="space-y-4 border-t border-[var(--color-border)] pt-5">
-        <p className="text-body font-medium text-[var(--color-text-primary)]">
-          Your Turnstile keys
+      {error && (
+        <p
+          role="alert"
+          className="text-caption mt-3 text-[var(--color-danger)]"
+        >
+          {error}
         </p>
+      )}
+      <Button
+        variant="secondary"
+        className="mt-4"
+        aria-expanded={editing}
+        aria-controls="turnstile-keys"
+        onClick={() => setEditing((open) => !open)}
+      >
+        {editing ? "Close" : hasKeys ? "Edit keys" : "Set up"}
+      </Button>
+
+      <div
+        id="turnstile-keys"
+        hidden={!editing}
+        className="mt-5 space-y-4 border-t border-[var(--color-border)] pt-5"
+      >
+        <h3 className="text-body font-semibold">Your Turnstile keys</h3>
         <ol className="text-caption list-decimal space-y-1 pl-5 text-[var(--color-text-secondary)]">
           <li>
             In your{" "}
@@ -214,11 +230,6 @@ export function BotCheckCard() {
           disabled={busy}
           autoComplete="new-password"
         />
-        {error && (
-          <p role="alert" className="text-caption text-[var(--color-danger)]">
-            {error}
-          </p>
-        )}
         <div className="flex flex-wrap gap-2">
           <Button
             disabled={busy || !keysChanged || !siteKey.trim()}
@@ -254,7 +265,7 @@ export function BotCheckCard() {
         title="Turn on the bot check anyway?"
         description={`Someone used your app on ${oldSdkSeenAt ? formatTime(oldSdkSeenAt) : ""} with an SDK older than 0.4.0, or one we can't identify. People using it won't be able to sign up. Update your app first, and turn this on a day later.`}
       >
-        <div className="flex justify-end gap-2 pt-2">
+        <div className="flex justify-end gap-2">
           <Button variant="ghost" onClick={() => setConfirming(false)}>
             Cancel
           </Button>
@@ -267,6 +278,6 @@ export function BotCheckCard() {
           </Button>
         </div>
       </Dialog>
-    </Card>
+    </SettingRow>
   );
 }

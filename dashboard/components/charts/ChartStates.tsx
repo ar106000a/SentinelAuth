@@ -53,19 +53,23 @@ export function ChartEmptyState({
 
 interface ChartErrorStateProps {
   height?: number;
+  title?: string;
+  description?: string;
   onRetry?: () => void;
 }
 
 export function ChartErrorState({
   height = 240,
+  title = "Couldn't load this chart",
+  description = "Something went wrong fetching the data.",
   onRetry,
 }: ChartErrorStateProps) {
   return (
     <div style={{ height }} className="flex items-center justify-center">
       <EmptyState
         icon={<AlertTriangle className="text-[var(--color-danger)]" />}
-        title="Couldn't load this chart"
-        description="Something went wrong fetching the data."
+        title={title}
+        description={description}
         action={
           onRetry && (
             <Button variant="secondary" size="sm" onClick={onRetry}>

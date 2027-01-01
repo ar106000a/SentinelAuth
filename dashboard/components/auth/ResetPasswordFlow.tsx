@@ -2,8 +2,8 @@
 
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { CheckCircle2 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
+import { PlainTitle } from "@/components/shell/PlainPage";
 import { OtpInput } from "@/components/auth/OtpInput";
 import {
   PasswordFields,
@@ -28,10 +28,8 @@ export function ResetPasswordFlow({ email }: { email: string }) {
       setError(`Password must be at least ${MIN_PASSWORD_LENGTH} characters.`);
       return;
     }
-    if (password !== confirmPassword) {
-      setError("Passwords don't match.");
-      return;
-    }
+    // The field already says so.
+    if (password !== confirmPassword) return;
 
     setSubmitting(true);
     try {
@@ -49,20 +47,11 @@ export function ResetPasswordFlow({ email }: { email: string }) {
 
   if (done) {
     return (
-      <div className="space-y-4 text-center">
-        <CheckCircle2
-          className="mx-auto h-8 w-8 text-[var(--color-success)]"
-          aria-hidden="true"
-        />
-        <div className="space-y-1">
-          <p className="text-body text-[var(--color-text-primary)]">
-            Password updated
-          </p>
-          <p className="text-caption">
-            You&apos;ve been signed out of every active session as a precaution.
-            Sign in again with your new password.
-          </p>
-        </div>
+      <div role="status">
+        <PlainTitle title="Password updated">
+          You&apos;ve been signed out of every active session as a precaution.
+          Sign in again with your new password.
+        </PlainTitle>
         <Button
           variant="primary"
           className="w-full"
@@ -76,11 +65,13 @@ export function ResetPasswordFlow({ email }: { email: string }) {
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
-      <p className="text-body text-[var(--color-text-secondary)]">
+      <PlainTitle title="Choose a new password">
         Enter the code sent to{" "}
-        <span className="text-[var(--color-text-primary)]">{email}</span> and
-        choose a new password.
-      </p>
+        <span className="break-words text-[var(--color-text-primary)]">
+          {email}
+        </span>{" "}
+        and choose a new password.
+      </PlainTitle>
 
       <OtpInput value={otp} onChange={setOtp} disabled={submitting} />
       <PasswordFields

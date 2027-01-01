@@ -17,7 +17,14 @@ export interface SecretRevealProps {
 }
 
 /** A labelled, copyable value. Also used for keys that are always visible. */
-export function CopyableField({ label, value }: SecretRevealField) {
+export function CopyableField({
+  label,
+  value,
+  hideLabel = false,
+}: SecretRevealField & {
+  /** When a heading beside it already says what it is. */
+  hideLabel?: boolean;
+}) {
   const [copied, setCopied] = useState(false);
 
   const handleCopy = async () => {
@@ -28,21 +35,22 @@ export function CopyableField({ label, value }: SecretRevealField) {
 
   return (
     <div className="space-y-1.5">
-      <span className="text-caption block">{label}</span>
-      <div className="flex items-start gap-2 rounded-[var(--radius-sm)] border border-[var(--color-border-strong)] bg-[var(--color-surface-raised)] p-3">
-        <code className="text-data flex-1 break-all text-xs text-[var(--color-text-primary)]">
+      {!hideLabel && <span className="text-caption block">{label}</span>}
+      <div className="flex items-start gap-2 rounded-[var(--radius-sm)] border border-[var(--color-border-strong)] bg-[var(--color-field)] py-1 pl-3 pr-1">
+        <code className="min-w-0 flex-1 whitespace-pre-wrap break-all py-1 font-mono text-[0.8125rem] leading-5 text-[var(--color-text-primary)]">
           {value}
         </code>
         <button
           type="button"
           onClick={handleCopy}
           aria-label={`Copy ${label}`}
-          className="shrink-0 rounded-[var(--radius-sm)] p-1 text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text-primary)]"
+          title="Copy"
+          className="shrink-0 rounded-[var(--radius-sm)] p-1.5 text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text-primary)]"
         >
           {copied ? (
-            <Check className="h-4 w-4" />
+            <Check className="h-4 w-4" aria-hidden="true" />
           ) : (
-            <Copy className="h-4 w-4" />
+            <Copy className="h-4 w-4" aria-hidden="true" />
           )}
         </button>
       </div>

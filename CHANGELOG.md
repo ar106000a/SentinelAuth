@@ -165,6 +165,10 @@ are listed by release date.
   visitor. The request log leaves out query strings.
 - The API's database user can only reach the tables that hold tenants' own data.
 - Every package was brought up to date; `pnpm audit --prod` reports nothing.
+- **The dashboard has a new layout**, in the same colours. Lists open a side panel
+  with details and actions, and work on phones. Settings is split into tabs with one
+  Save for its changes. The sign-in, sign-up and password reset pages match it; their
+  addresses stay the same.
 - **The website and dashboard run on Next.js 16.** Security fixes for version 15 end
   on 31 January 2027. Nothing changes for visitors or self-hosters.
 - **The API, website and dashboard run on Node.js 26.** Version 22 gets no security

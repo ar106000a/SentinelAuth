@@ -1,12 +1,14 @@
 import {
-  LayoutDashboard,
-  Users,
-  ScrollText,
-  KeyRound,
+  BookOpen,
   Gauge,
+  KeyRound,
+  LayoutDashboard,
+  LifeBuoy,
+  Radar,
+  ScrollText,
   Settings,
   Store,
-  Radar,
+  Users,
 } from "lucide-react";
 import { NavLink } from "./NavLink";
 import { PlanCard } from "./PlanCard";
@@ -14,58 +16,69 @@ import type { PlanSummary } from "@/lib/api";
 import { LogoMark } from "@/components/brand/LogoMark";
 
 /**
- * One nav item per real /dashboard/* endpoint in API_IMPLEMENTATION_DETAILS.md —
- * Overview, Users, Audit Logs, Risk check, API Keys, Usage, Settings. No tenant switcher: a
+ * What happens in the app first, then how it is set up. No tenant switcher: a
  * dashboard session is scoped to exactly one tenant (`GET /dashboard/me`
- * returns a single tenantId/tenantName), so there's nothing to switch
- * between.
+ * returns a single tenantId/tenantName), so there's nothing to switch between.
  */
-const NAV_ITEMS = [
-  { href: "/app", label: "Overview", icon: <LayoutDashboard /> },
-  { href: "/app/users", label: "Users", icon: <Users /> },
-  { href: "/app/audit-logs", label: "Audit logs", icon: <ScrollText /> },
-  { href: "/app/risk-check", label: "Risk check", icon: <Radar /> },
-  { href: "/app/api-keys", label: "API keys", icon: <KeyRound /> },
-  { href: "/app/usage", label: "Usage", icon: <Gauge /> },
-  { href: "/app/settings", label: "Settings", icon: <Settings /> },
+const NAV_GROUPS = [
+  [
+    { href: "/app", label: "Overview", icon: <LayoutDashboard /> },
+    { href: "/app/users", label: "Users", icon: <Users /> },
+    { href: "/app/audit-logs", label: "Audit logs", icon: <ScrollText /> },
+    { href: "/app/risk-check", label: "Risk check", icon: <Radar /> },
+  ],
+  [
+    { href: "/app/api-keys", label: "API keys", icon: <KeyRound /> },
+    { href: "/app/settings", label: "Settings", icon: <Settings /> },
+    { href: "/app/usage", label: "Usage and plan", icon: <Gauge /> },
+  ],
+];
+const OWNER_ITEM = { href: "/app/owner", label: "Owner", icon: <Store /> };
+const HELP_ITEMS = [
+  { href: "/quickstart", label: "Quickstart", icon: <BookOpen /> },
+  { href: "/contact", label: "Support", icon: <LifeBuoy /> },
 ];
 
 export function Wordmark() {
   return (
-    <span className="text-display-md flex items-center gap-2.5 text-[var(--color-text-primary)]">
-      <LogoMark className="h-6 w-6" />
+    <span className="flex items-center gap-2 font-display text-[1rem] font-semibold tracking-[-0.01em] text-[var(--color-text-primary)]">
+      <LogoMark className="h-[1.375rem] w-[1.375rem]" />
       SentinelAuth
     </span>
   );
 }
 
-/** The menu itself, shared by the sidebar and the small-screen drawer. */
-export function MainNav({
-  isOwner,
-  onNavigate,
-}: {
+interface MainNavProps {
+  plan: PlanSummary;
   isOwner: boolean;
   onNavigate?: () => void;
-}) {
-  const items = isOwner
-    ? [...NAV_ITEMS, { href: "/app/owner", label: "Owner", icon: <Store /> }]
-    : NAV_ITEMS;
+}
+
+/** Everything under the logo, shared by the sidebar and the phone's drawer. */
+export function MainNav({ plan, isOwner, onNavigate }: MainNavProps) {
+  const link = (item: (typeof HELP_ITEMS)[number]) => (
+    <li key={item.href}>
+      <NavLink href={item.href} icon={item.icon} onNavigate={onNavigate}>
+        {item.label}
+      </NavLink>
+    </li>
+  );
+  const [activity, setup] = NAV_GROUPS;
   return (
-    <nav
-      aria-label="Main"
-      className="flex flex-1 flex-col gap-1 overflow-y-auto px-3 py-2"
-    >
-      {items.map((item) => (
-        <NavLink
-          key={item.href}
-          href={item.href}
-          icon={item.icon}
-          onNavigate={onNavigate}
-        >
-          {item.label}
-        </NavLink>
-      ))}
-    </nav>
+    <div className="flex flex-1 flex-col overflow-y-auto px-3 pb-3">
+      <nav aria-label="Main">
+        <ul className="space-y-0.5 py-2">{activity.map(link)}</ul>
+        <ul className="space-y-0.5 border-t border-[var(--color-border)] py-2">
+          {(isOwner ? [...setup, OWNER_ITEM] : setup).map(link)}
+        </ul>
+      </nav>
+      <div className="mt-auto pt-4">
+        <ul aria-label="Help" className="space-y-0.5">
+          {HELP_ITEMS.map(link)}
+        </ul>
+        <PlanCard plan={plan} onNavigate={onNavigate} />
+      </div>
+    </div>
   );
 }
 
@@ -78,12 +91,11 @@ export function Sidebar({
   isOwner: boolean;
 }) {
   return (
-    <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col border-r border-[var(--color-border)] bg-[var(--color-surface)] lg:flex">
-      <div className="flex h-14 shrink-0 items-center px-4">
+    <aside className="sticky top-0 hidden h-dvh w-56 shrink-0 flex-col border-r border-[var(--color-border)] bg-[var(--color-surface)] lg:flex">
+      <div className="flex h-[3.375rem] shrink-0 items-center px-5">
         <Wordmark />
       </div>
-      <MainNav isOwner={isOwner} />
-      <PlanCard plan={plan} />
+      <MainNav plan={plan} isOwner={isOwner} />
     </aside>
   );
 }

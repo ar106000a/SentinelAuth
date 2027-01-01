@@ -18,7 +18,7 @@ import { cn } from "@/lib/cn";
  *   vocabulary, both mean "this is the dangerous end."
  */
 export const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-2 rounded-[var(--radius-sm)] text-sm font-medium font-body transition-colors duration-150 disabled:opacity-40 disabled:pointer-events-none",
+  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-[var(--radius-sm)] text-sm font-medium font-body transition-colors duration-150 disabled:opacity-40 disabled:pointer-events-none",
   {
     variants: {
       variant: {
@@ -31,11 +31,12 @@ export const buttonVariants = cva(
         ghost:
           "bg-transparent text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text-primary)]",
         danger:
-          "bg-[var(--color-danger)] text-white hover:bg-[var(--color-danger-hover)]",
+          "bg-[var(--color-danger)] text-[var(--color-on-danger)] hover:bg-[var(--color-danger-hover)]",
       },
       size: {
         sm: "h-8 px-3",
-        md: "h-10 px-4",
+        // The dashboard sets a lower height, see `.app-shell` in globals.css.
+        md: "h-[var(--control-h,2.5rem)] px-4",
         lg: "h-11 px-5 text-base",
       },
     },

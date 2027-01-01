@@ -19,13 +19,13 @@ export function EmptyState({
   return (
     <div
       className={cn(
-        "flex flex-col items-center justify-center gap-3 px-6 py-16 text-center",
+        "flex flex-col items-center justify-center gap-3 px-6 py-14 text-center",
         className
       )}
     >
       {icon && (
         <div
-          className="text-[var(--color-text-tertiary)] [&>svg]:h-8 [&>svg]:w-8"
+          className="text-[var(--color-text-secondary)] [&>svg]:h-6 [&>svg]:w-6"
           aria-hidden="true"
         >
           {icon}

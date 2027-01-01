@@ -3,10 +3,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, CalendarClock } from "lucide-react";
+import { Badge } from "@/components/ui/Badge";
 import { Card } from "@/components/ui/Card";
 import { Button, buttonVariants } from "@/components/ui/Button";
-import { Skeleton } from "@/components/ui/Skeleton";
+import { Meter } from "@/components/ui/Meter";
+import { Panel } from "@/components/ui/Panel";
+import { Notice } from "@/components/ui/Notice";
+import { SettingRow } from "@/components/ui/SettingRow";
+import { CardSkeleton, ListError } from "@/components/app/ListStates";
 import {
   ApiError,
   createCheckout,
@@ -35,50 +39,6 @@ function formatDate(value: string) {
 const errorText = (err: unknown) =>
   err instanceof ApiError ? err.message : "Something went wrong. Try again.";
 
-export function Meter({
-  label,
-  used,
-  limit,
-}: {
-  label: string;
-  used: number;
-  limit: number;
-}) {
-  const share = Math.min(used / limit, 1);
-  const color =
-    share >= 1
-      ? "var(--color-danger)"
-      : share >= 0.8
-        ? "var(--color-risk-mid)"
-        : "var(--color-text-primary)";
-  return (
-    <div>
-      <div className="flex items-baseline justify-between gap-4">
-        <span className="text-body text-[var(--color-text-primary)]">
-          {label}
-        </span>
-        <span className="text-data text-[var(--color-text-secondary)]">
-          {n(used)} of {n(limit)}
-        </span>
-      </div>
-      <div
-        role="meter"
-        aria-label={label}
-        aria-valuemin={0}
-        aria-valuemax={limit}
-        aria-valuenow={Math.min(used, limit)}
-        aria-valuetext={`${n(used)} of ${n(limit)}`}
-        className="mt-2 h-1.5 overflow-hidden rounded-[var(--radius-full)] bg-[var(--color-surface-raised)]"
-      >
-        <div
-          className="h-full rounded-[var(--radius-full)]"
-          style={{ width: `${share * 100}%`, backgroundColor: color }}
-        />
-      </div>
-    </div>
-  );
-}
-
 /** The closest an app is to one of its monthly limits, from 0 to 1 or more. */
 function nearestLimit({ usage, limits }: BillingOverview) {
   const emails = { share: usage.emails / limits.emails, what: "emails" };
@@ -93,59 +53,38 @@ function StatusNote({ billing }: { billing: BillingOverview }) {
   const nearest = nearestLimit(billing);
   if (billing.signupsPaused) {
     return (
-      <Card
-        role="alert"
-        className="flex gap-3 border-[var(--color-danger)] p-5"
-      >
-        <AlertTriangle
-          aria-hidden="true"
-          className="mt-0.5 h-4 w-4 shrink-0 text-[var(--color-danger)]"
-        />
-        <p className="text-body">
-          New sign-ups are paused until {formatDate(billing.usage.resetsAt)}.
-          Existing users can still sign in, and their codes keep going out up to{" "}
-          {n(billing.limits.emailCeiling)} emails.
-          {billing.plan === "free" &&
-            " Upgrade to Pro below to reopen sign-ups now."}
-          {billing.extraEmails.available &&
-            billing.usage.activeUsers < billing.limits.activeUsers &&
-            (billing.extraEmails.capUsd === null
-              ? " Turn on extra emails below to reopen sign-ups now."
-              : " Raise your extra emails maximum below to reopen sign-ups now.")}
-        </p>
-      </Card>
+      <Notice tone="danger" role="alert">
+        New sign-ups are paused until {formatDate(billing.usage.resetsAt)}.
+        Existing users can still sign in, and their codes keep going out up to{" "}
+        {n(billing.limits.emailCeiling)} emails.
+        {billing.plan === "free" &&
+          " Upgrade to Pro below to reopen sign-ups now."}
+        {billing.extraEmails.available &&
+          billing.usage.activeUsers < billing.limits.activeUsers &&
+          (billing.extraEmails.capUsd === null
+            ? " Turn on extra emails below to reopen sign-ups now."
+            : " Raise your extra emails maximum below to reopen sign-ups now.")}
+      </Notice>
     );
   }
-  if (billing.phase === "live") {
-    if (billing.plan !== "free" || nearest.share < 0.8) return null;
-    return (
-      <Card className="flex gap-3 border-[var(--color-risk-mid)]/40 p-5">
-        <AlertTriangle
-          aria-hidden="true"
-          className="mt-0.5 h-4 w-4 shrink-0 text-[var(--color-warning)]"
-        />
-        <p className="text-body">
-          You&apos;ve used {Math.floor(nearest.share * 100)}% of this
-          month&apos;s {nearest.what}. At 100%, new sign-ups pause until{" "}
-          {formatDate(billing.usage.resetsAt)}. Pro has {PRO_TIMES_FREE} times
-          the room.
-        </p>
-      </Card>
-    );
-  }
+  if (billing.phase !== "live") return null;
+  if (billing.plan !== "free" || nearest.share < 0.8) return null;
   return (
-    <Card className="flex gap-3 p-5">
-      <CalendarClock
-        aria-hidden="true"
-        className="mt-0.5 h-4 w-4 shrink-0 text-[var(--color-text-secondary)]"
-      />
-      <p className="text-body">
-        {billing.phase === "notice" && billing.limitsStartAt
-          ? `The free beta ends for your app on ${formatDate(billing.limitsStartAt)}. Until then nothing is limited; from that day these limits apply.`
-          : "SentinelAuth is free during the beta. Nothing is limited or charged yet; the limits below are for afterwards."}
-      </p>
-    </Card>
+    <Notice tone="warning">
+      You&apos;ve used {Math.floor(nearest.share * 100)}% of this month&apos;s{" "}
+      {nearest.what}. At 100%, new sign-ups pause until{" "}
+      {formatDate(billing.usage.resetsAt)}. Pro has {PRO_TIMES_FREE} times the
+      room.
+    </Notice>
   );
+}
+
+/** Before the plans are live, the meters are only a preview. */
+function betaNote({ phase, limitsStartAt }: BillingOverview) {
+  if (phase === "live") return null;
+  return phase === "notice" && limitsStartAt
+    ? `The free beta ends for your app on ${formatDate(limitsStartAt)}. Until then nothing is limited; from that day these limits apply.`
+    : "SentinelAuth is free during the beta. Nothing is limited or charged yet; the limits here are for afterwards.";
 }
 
 const PLAN_NAMES = {
@@ -169,13 +108,19 @@ export function UsageAndPlan() {
     return next;
   }, []);
 
+  const open = useCallback(() => {
+    load()
+      .then(() => setLoadError(false))
+      .catch(() => setLoadError(true));
+  }, [load]);
+
   useEffect(() => {
     mounted.current = true;
-    load().catch(() => setLoadError(true));
+    open();
     return () => {
       mounted.current = false;
     };
-  }, [load]);
+  }, [open]);
 
   // Paddle tells our API about the payment a few seconds after the checkout.
   const waitForPro = async () => {
@@ -222,38 +167,34 @@ export function UsageAndPlan() {
 
   if (loadError) {
     return (
-      <Card className="p-6">
-        <p className="text-caption">
-          Couldn&apos;t load your usage. Reload the page to try again.
-        </p>
-      </Card>
+      <ListError
+        title="Couldn't load your usage"
+        description="Check your connection and try again."
+        onRetry={open}
+      />
     );
   }
   if (!billing) {
     return (
-      <Card className="space-y-3 p-6">
-        <Skeleton className="h-5 w-48" />
-        <Skeleton className="h-4 w-80" />
-      </Card>
+      <div className="space-y-6">
+        <CardSkeleton className="h-36" />
+        <CardSkeleton className="h-96" />
+      </div>
     );
   }
 
   const { subscription } = billing;
+  const note = betaNote(billing);
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       <StatusNote billing={billing} />
 
-      <Card className="space-y-6 p-6">
-        <div>
-          <h2 className="text-body font-medium text-[var(--color-text-primary)]">
-            This month
-          </h2>
-          <p className="text-caption mt-1">
-            Resets on {formatDate(billing.usage.resetsAt)} (UTC).
-          </p>
-        </div>
-        <div className="grid gap-6 sm:grid-cols-2 sm:gap-8">
+      <Panel
+        title="This month"
+        hint={`Resets on ${formatDate(billing.usage.resetsAt)} (UTC).`}
+      >
+        <div className="grid gap-x-10 gap-y-5 pb-1 sm:auto-cols-fr sm:grid-flow-col">
           <Meter
             label="Emails to your users"
             used={billing.usage.emails}
@@ -272,7 +213,12 @@ export function UsageAndPlan() {
             />
           )}
         </div>
-      </Card>
+        {note && (
+          <p className="text-body mt-4 border-t border-[var(--color-border)] pt-3 text-[var(--color-text-secondary)]">
+            {note}
+          </p>
+        )}
+      </Panel>
 
       {billing.plan === "free" ? (
         <ProOffer
@@ -283,7 +229,6 @@ export function UsageAndPlan() {
           upgrade={
             billing.checkout ? (
               <Button
-                size="lg"
                 disabled={busy || confirming}
                 onClick={() => void upgrade()}
               >
@@ -291,7 +236,7 @@ export function UsageAndPlan() {
               </Button>
             ) : (
               <a
-                className={buttonVariants({ size: "lg" })}
+                className={buttonVariants()}
                 href={`mailto:${LEGAL.CONTACT_EMAIL}?subject=${encodeURIComponent("Upgrade to Pro")}`}
               >
                 Email us to upgrade
@@ -300,13 +245,12 @@ export function UsageAndPlan() {
           }
         />
       ) : (
-        <Card className="space-y-4 p-6">
-          <div>
-            <h2 className="text-body font-medium text-[var(--color-text-primary)]">
-              {PLAN_NAMES[billing.plan]}
-            </h2>
-            <p className="text-caption mt-1">
-              {billing.plan === "custom"
+        <Card>
+          <SettingRow
+            title={PLAN_NAMES[billing.plan]}
+            badge={<Badge>Your plan</Badge>}
+            description={
+              billing.plan === "custom"
                 ? "These limits were agreed for your app. Write to us to change them."
                 : subscription?.endsAt
                   ? `Cancelled: Pro stays on until ${formatDate(subscription.endsAt)}, then your app moves to Free.`
@@ -314,31 +258,33 @@ export function UsageAndPlan() {
                     ? "Your last payment failed. Update your card to keep Pro."
                     : subscription?.renewsAt
                       ? `Renews on ${formatDate(subscription.renewsAt)}.`
-                      : "Pro is on for your app."}
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {subscription && (
-              <Button
-                variant="secondary"
-                disabled={busy}
-                onClick={() => void manage()}
+                      : "Pro is on for your app."
+            }
+          >
+            <div className="flex flex-wrap gap-2">
+              {subscription && (
+                <Button
+                  variant="secondary"
+                  disabled={busy}
+                  onClick={() => void manage()}
+                >
+                  Manage subscription
+                </Button>
+              )}
+              <Link
+                href="/pricing"
+                className={buttonVariants({ variant: "ghost" })}
               >
-                Manage subscription
-              </Button>
+                Compare plans
+              </Link>
+            </div>
+          </SettingRow>
+          {billing.phase === "live" &&
+            billing.plan === "pro" &&
+            subscription && (
+              <ExtraEmails billing={billing} onChange={setBilling} />
             )}
-            <Link
-              href="/pricing"
-              className={buttonVariants({ variant: "ghost" })}
-            >
-              Compare plans
-            </Link>
-          </div>
         </Card>
-      )}
-
-      {billing.phase === "live" && billing.plan === "pro" && subscription && (
-        <ExtraEmails billing={billing} onChange={setBilling} />
       )}
     </div>
   );

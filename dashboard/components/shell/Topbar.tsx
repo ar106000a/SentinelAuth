@@ -2,12 +2,13 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { LogOut } from "lucide-react";
+import { LogOut, Settings } from "lucide-react";
+import { Badge } from "@/components/ui/Badge";
+import { Menu } from "@/components/ui/Menu";
 import { ThemeSwitch } from "@/components/ui/ThemeSwitch";
 import { SignalLine } from "@/components/ui/SignalLine";
 import { MobileNav } from "./MobileNav";
 import { useNavigation } from "@/lib/navigation";
-import { PlanBadge } from "@/components/app/PlanBadge";
 import { dashboardLogout, type PlanSummary } from "@/lib/api";
 
 interface TopbarProps {
@@ -44,17 +45,17 @@ export function Topbar({ tenantName, plan, isOwner }: TopbarProps) {
   };
 
   return (
-    <header className="sticky top-0 z-10 bg-[var(--color-surface)]">
+    <header className="sticky top-0 z-10 bg-[var(--color-base)]">
       {/* Reserves its height whether pending or not, so the layout below never shifts. */}
       <SignalLine
         loading={isPending || loggingOut}
         className={isPending || loggingOut ? undefined : "opacity-0"}
       />
-      <div className="flex h-14 items-center justify-between gap-3 border-b border-[var(--color-border)] px-3 sm:px-5 lg:px-6">
+      <div className="flex h-13 items-center justify-between gap-3 border-b border-[var(--color-border)] px-2 sm:px-4 lg:px-8">
         <div className="flex min-w-0 items-center gap-2">
           <MobileNav plan={plan} isOwner={isOwner} />
           <span
-            className="text-body truncate text-[var(--color-text-secondary)]"
+            className="truncate text-sm font-medium text-[var(--color-text-primary)]"
             title={tenantName}
           >
             {tenantName}
@@ -62,24 +63,47 @@ export function Topbar({ tenantName, plan, isOwner }: TopbarProps) {
           <Link
             href="/app/usage"
             title="Usage and plan"
-            className="flex h-10 shrink-0 items-center"
+            className="group flex h-10 shrink-0 items-center"
           >
-            <PlanBadge className="transition-colors hover:border-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]">
+            <Badge className="transition-colors group-hover:text-[var(--color-text-primary)]">
               {planLabel(plan)}
-            </PlanBadge>
+            </Badge>
           </Link>
         </div>
-        <div className="flex shrink-0 items-center gap-1">
-          <ThemeSwitch />
-          <button
-            type="button"
-            onClick={handleLogout}
-            disabled={loggingOut}
-            className="flex h-10 shrink-0 items-center gap-2 rounded-[var(--radius-sm)] px-3 text-sm text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--color-surface-hover)] hover:text-[var(--color-text-primary)] disabled:opacity-40"
-          >
-            <LogOut className="h-4 w-4" aria-hidden="true" />
-            Log out
-          </button>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <ThemeSwitch className="lg:h-9 lg:w-9" />
+          <Menu
+            label="Account menu"
+            triggerClassName="group flex h-10 w-10 items-center justify-center rounded-full lg:h-9 lg:w-9"
+            trigger={
+              <span
+                aria-hidden="true"
+                className="flex h-[1.875rem] w-[1.875rem] items-center justify-center rounded-full border border-[var(--color-border-strong)] bg-[var(--color-surface-raised)] text-xs font-semibold text-[var(--color-text-primary)] transition-colors group-hover:border-[var(--color-text-secondary)]"
+              >
+                {[...tenantName.trim()][0]?.toUpperCase() ?? "?"}
+              </span>
+            }
+            header={
+              <p className="text-caption break-words">
+                Signed in to{" "}
+                <span className="font-medium text-[var(--color-text-primary)]">
+                  {tenantName}
+                </span>
+              </p>
+            }
+            items={[
+              {
+                label: "Settings",
+                icon: <Settings aria-hidden="true" />,
+                onSelect: () => navigate("/app/settings"),
+              },
+              {
+                label: loggingOut ? "Logging out…" : "Log out",
+                icon: <LogOut aria-hidden="true" />,
+                onSelect: () => void handleLogout(),
+              },
+            ]}
+          />
         </div>
       </div>
     </header>
