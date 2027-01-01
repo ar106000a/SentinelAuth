@@ -303,6 +303,9 @@ are listed by release date.
 
 ### Fixed
 
+- **Signing out with the SDK works on a Node 18 server.** That version has no
+  `CustomEvent`, so `logout()` threw after ending the session, and `onAuthChange`
+  never fired. Needs SDK 0.6.0.
 - **Two addresses in the same area no longer look like impossible travel**, such as
   home Wi-Fi and then mobile data. IP addresses are located only roughly, so the
   first 100 km between two sign-ins don't count. This also covers mobile addresses
