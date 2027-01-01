@@ -4,7 +4,7 @@
 #   ./scripts/setup-local.sh
 #
 # Safe to re-run. It never overwrites an existing .env or reference-app/.env.local.
-#   1. checks tools (Node 20+, pnpm, Docker, Python 3.11+)
+#   1. checks tools (Node 22+, pnpm, Docker, Python 3.11+)
 #   2. creates .env with freshly generated secrets (console email)
 #   3. starts Postgres and Redis (docker compose)
 #   4. installs dependencies and builds the shared packages
@@ -21,15 +21,12 @@ fail() { printf '\033[31m✗ %s\033[0m\n' "$*" >&2; exit 1; }
 need() { command -v "$1" >/dev/null 2>&1 || fail "$1 is required: $2"; }
 
 bold "1/7 Checking tools"
-need node "install Node.js 20+ (https://nodejs.org)"
+need node "install Node.js 26 (https://nodejs.org)"
 need docker "install Docker Desktop (https://docker.com) and start it"
 need openssl "install OpenSSL"
 NODE_MAJOR="$(node -p 'process.versions.node.split(".")[0]')"
-[ "$NODE_MAJOR" -ge 20 ] || fail "Node.js 20+ required (found $(node -v))"
-if ! command -v pnpm >/dev/null 2>&1; then
-  echo "pnpm not found; enabling it through corepack"
-  corepack enable || fail "run: npm install -g pnpm"
-fi
+[ "$NODE_MAJOR" -ge 22 ] || fail "Node.js 22+ required (found $(node -v))"
+need pnpm "run: npm install -g pnpm@10"
 PYTHON="$(command -v python3.13 || command -v python3.12 || command -v python3.11 || command -v python3 || true)"
 [ -n "$PYTHON" ] || fail "Python 3.11+ is required for the AI engine"
 "$PYTHON" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)' \

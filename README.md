@@ -90,7 +90,7 @@ current API and migration guidance.
 **Core API**
 
 - TypeScript · Hono
-- Node.js 22
+- Node.js 26
 - Drizzle ORM
 - PostgreSQL 15 (RLS)
 - Redis 7 (ioredis)
@@ -161,7 +161,7 @@ SentinelAuth is a hosted platform — this repo isn't intended to be self-deploy
 
 ### Prerequisites
 
-- Node.js 20+ (22 recommended), pnpm 10, Python 3.11+, Docker Desktop
+- Node.js 22+ (26 recommended), pnpm 10, Python 3.11+, Docker Desktop
 
 ### Local setup (one command)
 

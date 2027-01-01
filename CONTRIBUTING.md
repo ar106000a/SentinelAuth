@@ -37,7 +37,7 @@ it) rather than letting it fall far behind. Never force-push `staging` or
 
 ## Setup
 
-You need Node.js 22, pnpm 10, Python 3.11 or later and Docker.
+You need Node.js 26, pnpm 10, Python 3.11 or later and Docker.
 
 ```bash
 git clone https://github.com/ar106000a/SentinelAuth.git

@@ -21,7 +21,7 @@
     "prepublishOnly": "pnpm run build && pnpm run test"
   },
   "devDependencies": {
-    "@types/node": "^22.10.0",
+    "@types/node": "^20.19.0",
     "esbuild": "^0.27.0",
     "tsup": "^8.5.1",
     "typescript": "^5.9.3",

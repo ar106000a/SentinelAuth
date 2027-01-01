@@ -10,9 +10,11 @@
 # image, not root. It reads the files built here and writes only to stdout,
 # except Next.js, which keeps a cache in .next (owned by `node` below).
 
-FROM node:22-bookworm-slim AS base
+FROM node:26-bookworm-slim AS base
 ENV PNPM_HOME=/pnpm PATH=/pnpm:$PATH NEXT_TELEMETRY_DISABLED=1
-RUN corepack enable
+# Node 25 and later come without corepack. Same version as "packageManager" in
+# package.json.
+RUN npm install -g pnpm@10.33.0
 WORKDIR /repo
 
 # ── Dependencies (cached until a manifest or the lockfile changes) ──────────
@@ -63,7 +65,7 @@ EXPOSE 3001
 WORKDIR /repo/dashboard
 RUN chown -R node:node .next
 USER node
-# Started with node directly: pnpm (via corepack) is set up for root only.
+# Started with node directly, so stop signals reach Next.js without pnpm between.
 CMD ["node", "node_modules/next/dist/bin/next", "start", "-p", "3001"]
 
 # ── Reference app (Ledgerline) ──────────────────────────────────────────────

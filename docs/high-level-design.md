@@ -58,7 +58,7 @@ The tenant's own backend never calls SentinelAuth to check a user. It verifies t
 
 | Component      | Path                                                    | Tech                                                   | Responsibility                                                                                                                                                                  |
 | -------------- | ------------------------------------------------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Core API       | `api/`                                                  | Hono, TypeScript, Node 22, Drizzle ORM                 | Tenant onboarding, dashboard admin API, end-user auth (register, verify, login, MFA, refresh, logout, reset), threat detectors, audit logging, custom-domain checks             |
+| Core API       | `api/`                                                  | Hono, TypeScript, Node 26, Drizzle ORM                 | Tenant onboarding, dashboard admin API, end-user auth (register, verify, login, MFA, refresh, logout, reset), threat detectors, audit logging, custom-domain checks             |
 | AI risk engine | `ai/`                                                   | Python, FastAPI, XGBoost                               | `POST /infer`: turns 12 login fields into 9 features and returns a risk score in [0, 1] with the model version                                                                  |
 | Client SDK     | `sdk/` (`@sentinelauth/sdk`)                            | TypeScript, Web Components (Shadow DOM), FingerprintJS | API client, session manager (silent restore, single-flight refresh, cross-tab sync), and themeable UI elements: login, register, password reset, OTP, MFA setup/disable, logout |
 | Setup command  | `packages/create-sentinelauth/` (`create-sentinelauth`) | Node 20+, no dependencies                              | `npm create sentinelauth`: a new Next.js app, or package, settings, pages and `SENTINELAUTH.md` in an existing project. Its pages come from `dashboard/lib/quickstart-files.ts` |
@@ -354,7 +354,6 @@ An app that keeps its own login calls only the risk check API; the guide is the 
 - **Operations:** deploy to AWS, load testing, backups, monitoring, status page.
 - **Model:** retrain on real opt-in login data; tune the threshold per tenant.
 - **Database roles:** run the `adminDb` paths as a dedicated role with `BYPASSRLS` instead of the superuser owner, so the running API holds no superuser credentials.
-- **Platform:** upgrade from Node 22 to the next LTS (Node 24).
 
 ---
 
