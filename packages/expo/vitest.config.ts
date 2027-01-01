@@ -14,5 +14,10 @@ export default defineConfig({
     },
     dedupe: ["react", "react-dom"],
   },
-  test: { environment: "jsdom", setupFiles: ["src/testing/setup.ts"] },
+  test: {
+    environment: "jsdom",
+    setupFiles: ["src/testing/setup.ts"],
+    // Node 25 and later have a localStorage of their own, which would hide jsdom's.
+    execArgv: ["--no-experimental-webstorage"],
+  },
 });

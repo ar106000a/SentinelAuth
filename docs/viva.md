@@ -6,12 +6,12 @@ the first time (downloads), under a minute after that.
 
 ## Prerequisites
 
-| Tool           | Version                               | Check               |
-| -------------- | ------------------------------------- | ------------------- |
-| Node.js        | 20+ (22 recommended)                  | `node -v`           |
-| pnpm           | 10 (comes with Node through corepack) | `pnpm -v`           |
-| Docker Desktop | running                               | `docker info`       |
-| Python         | 3.11+                                 | `python3 --version` |
+| Tool           | Version                       | Check               |
+| -------------- | ----------------------------- | ------------------- |
+| Node.js        | 22+ (26 recommended)          | `node -v`           |
+| pnpm           | 10 (`npm install -g pnpm@10`) | `pnpm -v`           |
+| Docker Desktop | running                       | `docker info`       |
+| Python         | 3.11+                         | `python3 --version` |
 
 ## 1. One-time setup
 

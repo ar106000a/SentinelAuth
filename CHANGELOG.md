@@ -167,6 +167,9 @@ are listed by release date.
 - Every package was brought up to date; `pnpm audit --prod` reports nothing.
 - **The website and dashboard run on Next.js 16.** Security fixes for version 15 end
   on 31 January 2027. Nothing changes for visitors or self-hosters.
+- **The API, website and dashboard run on Node.js 26.** Version 22 gets no security
+  fixes after 30 April 2027. The published packages still run on the same Node
+  versions as before. Self-hosters: the next build of the images brings it.
 - Self-hosting: the containers sit on separate networks with fewer rights and
   capped logs, and Caddy limits request sizes. The local `docker-compose.yml`
   listens on this computer only. See the new update commands in
