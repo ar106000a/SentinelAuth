@@ -18,7 +18,7 @@ const STEPS = [
     n: 2,
     title: "Scored in real time",
     description:
-      "An XGBoost model returns a 0.0–1.0 risk score, built for sub-100ms response.",
+      "An XGBoost model returns a 0.0–1.0 risk score before the login goes through.",
   },
   {
     n: 3,

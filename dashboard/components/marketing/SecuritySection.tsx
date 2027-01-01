@@ -5,24 +5,29 @@ import { useGSAP } from "@gsap/react";
 import { gsap, prefersReducedMotion } from "@/lib/gsap";
 import { Card } from "@/components/ui/Card";
 
-// Sourced from SRS §3.5 (Non-Functional Requirements) — these are the
-// system's design targets, not measured production metrics. Framed as
-// "built for" rather than "we currently achieve," since there's no
-// production traffic yet to have measured.
-const STATS = [
+// Only what the code does today, not targets: each line can be checked in the
+// repository (api/src/utils/crypto.ts, utils/jwt.ts, services/hibp.service.ts).
+const FACTS = [
   {
-    value: "<100ms",
-    label: "Built for 95% of auth requests, excluding network latency",
+    value: "Argon2id",
+    label: "Passwords are stored only as salted Argon2id hashes",
   },
   {
-    value: "<50ms",
-    label: "Target response time for the AI risk-inference call",
+    value: "RS256",
+    label:
+      "Your backend checks tokens with your app's public key, so there is no shared secret",
   },
-  { value: "99.9%", label: "Availability SLA the system is designed to" },
-  { value: "1,000+", label: "Concurrent tenants the architecture targets" },
+  {
+    value: "Leak check",
+    label: "New passwords are checked against known data breaches",
+  },
+  {
+    value: "MIT",
+    label: "The code is open source, so you can read how all of this works",
+  },
 ];
 
-export function SecuritySection() {
+export function SecuritySection({ inBeta }: { inBeta: boolean }) {
   const sectionRef = useRef<HTMLDivElement>(null);
 
   useGSAP(
@@ -53,21 +58,22 @@ export function SecuritySection() {
       <div className="mx-auto max-w-6xl px-6 py-20">
         <div className="mb-10 max-w-xl">
           <h2 className="text-display-lg">
-            Designed for production from day one
+            Security you can check in the code
           </h2>
           <p className="text-body mt-3 text-[var(--color-text-secondary)]">
-            Argon2id hashing, RS256-signed tokens, and RLS-enforced isolation
-            aren&apos;t optional layers — they&apos;re the foundation. These are
-            the targets the system is architected against.
+            {inBeta &&
+              "SentinelAuth is still in beta and comes without an uptime guarantee. "}
+            This is what it does today, and every line of it is in the public
+            repository.
           </p>
         </div>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {STATS.map((stat) => (
-            <Card key={stat.label} className="security-stat p-5">
-              <p className="text-data text-3xl text-[var(--color-text-primary)]">
-                {stat.value}
+          {FACTS.map((fact) => (
+            <Card key={fact.label} className="security-stat p-5">
+              <p className="text-data text-2xl text-[var(--color-text-primary)]">
+                {fact.value}
               </p>
-              <p className="text-caption mt-2">{stat.label}</p>
+              <p className="text-caption mt-2">{fact.label}</p>
             </Card>
           ))}
         </div>
