@@ -54,6 +54,7 @@ export interface LoginInput {
   fingerprint?: string | null;
   userAgent?: string | null;
   traceId?: string;
+  isMobileApp: boolean;
 }
 export interface LoginOutput {
   accessToken?: string;
@@ -175,6 +176,7 @@ export async function loginUser(input: LoginInput): Promise<LoginOutput> {
     user,
     ...request,
     traceId,
+    isMobileApp: input.isMobileApp,
     authMethod: "password",
   });
 }
@@ -189,6 +191,7 @@ export interface CompleteLoginInput {
   userAgent: string | null;
   fingerprint: string | null;
   traceId?: string;
+  isMobileApp: boolean;
   authMethod: AuthMethod;
 }
 
@@ -500,6 +503,7 @@ export async function completeLogin(
       tenantId,
       userId: user.id,
       sessionId,
+      isMobileApp: input.isMobileApp,
     });
     await checkAndRecordDeviceFingerprint(
       client,
@@ -676,6 +680,7 @@ export async function refreshAccessToken(
       client,
       tenantId,
       refreshToken,
+      isMobileApp: payload.mobile === true,
     });
 
     const tenantDb = drizzle(client, { schema });

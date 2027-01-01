@@ -251,6 +251,7 @@ auth.post("/login", credentialStuffingGuard, noteSdk, async (c) => {
           userAgent: userAgent(c) ?? "unknown",
           fingerprint: fingerprint ?? null,
           traceId: c.get("requestId"),
+          isMobileApp: c.get("isMobileApp"),
         })
       ),
     // Also "confirm your email first": it shows that there is an account.
@@ -285,6 +286,7 @@ auth.post("/oauth/exchange", async (c) => {
     userAgent: userAgent(c) ?? "unknown",
     fingerprint: parsed.data.fingerprint ?? null,
     traceId: c.get("requestId"),
+    isMobileApp: c.get("isMobileApp"),
   });
   return loginResponse(c, output);
 });
@@ -549,6 +551,7 @@ auth.use("/mfa/*", noStore);
 const signInMeta = (c: Context) => ({
   ipAddress: visitorIp(c),
   userAgent: userAgent(c),
+  isMobileApp: c.get("isMobileApp"),
 });
 
 /** Tokens for a finished second step, the refresh token as the app wants it. */

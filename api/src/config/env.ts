@@ -117,6 +117,9 @@ const envSchema = z.object({
   REFRESH_IDLE_TTL: z.string().default("7d"),
   // Refresh absolute lifetime (e.g. "30d"). Hard ceiling regardless of activity.
   REFRESH_ABSOLUTE_TTL: z.string().default("30d"),
+  // The same two limits for sessions that began in a customer's mobile app.
+  MOBILE_REFRESH_IDLE_TTL: z.string().default("90d"),
+  MOBILE_REFRESH_ABSOLUTE_TTL: z.string().default("365d"),
   // Grace window in seconds for lost-response idempotency replay.
   REFRESH_GRACE_SECONDS: z.coerce.number().default(10),
   // Days to keep the security log (risk_logs) and remembered devices.
@@ -372,6 +375,8 @@ export const env = data as {
   REFRESH_SUCCESSOR_ENC_KEY: string;
   REFRESH_IDLE_TTL: string;
   REFRESH_ABSOLUTE_TTL: string;
+  MOBILE_REFRESH_IDLE_TTL: string;
+  MOBILE_REFRESH_ABSOLUTE_TTL: string;
   REFRESH_GRACE_SECONDS: number;
   RISK_LOG_RETENTION_DAYS: number;
   BETA_ENDS_AT?: Date;

@@ -1153,6 +1153,7 @@ SentinelAuth provides two refresh-token transport mechanisms:
 - `REFRESH_SUCCESSOR_ENC_KEY`: 64-hex-character AES-256-GCM symmetric key used to encrypt successor refresh tokens stored in `refresh_token_history`.
 - `REFRESH_IDLE_TTL`: Inactivity timeout string (default `"7d"`). Sliding window renewed on each refresh.
 - `REFRESH_ABSOLUTE_TTL`: Maximum session lifetime string (default `"30d"`). Hard ceiling never extended by rotation.
+- `MOBILE_REFRESH_IDLE_TTL`, `MOBILE_REFRESH_ABSOLUTE_TTL`: The same two limits for sessions that began in a registered mobile app (defaults `"90d"` and `"365d"`).
 - `REFRESH_GRACE_SECONDS`: Grace period window in seconds (default `10`).
 
 ### 11.2 Database Schema (`src/db/schema/refresh-token-history.ts` & `sessions.ts`)
@@ -1172,9 +1173,12 @@ SentinelAuth provides two refresh-token transport mechanisms:
 
 ### 11.3 Rotation, Grace Window & Successor Encryption (`src/services/refresh-issuance.service.ts`)
 
-- **Rotation with Single-Flight Serialisation**: Each refresh call acquires a row lock (`FOR UPDATE`) on the presented token's history row and its session.
+- **Rotation with Single-Flight Serialisation**: Each refresh call locks the session (`FOR UPDATE`) before it reads the presented token's history row, so concurrent refreshes of one session run one after the other, whichever token they present.
 - **Grace Window Replay**: If a client replays an already-consumed refresh token within `REFRESH_GRACE_SECONDS`, the server decrypts and re-emits the existing `successor_ciphertext` idempotently without rotating. This protects against lost responses and network retries.
 - **Replay Outside Grace**: Replaying a consumed token past the grace period indicates token theft. The entire session family is instantly revoked (`sessions.is_revoked = true`).
+- **Mobile Sessions**: A sign-in from a registered app (`isMobileApp`) puts `mobile: true` in the signed refresh token, and every rotation copies it. The refresh request itself decides nothing. These sessions differ in two ways:
+  - They use the `MOBILE_*` limits. Their token is valid until the absolute limit; the session row enforces the idle limit.
+  - **Lost answer**: outside the grace window, the token consumed last is still accepted while its successor is unused. The app gets a new token, and the unused successor counts as consumed from then on. Any older token, or the retired successor after its own grace window, revokes the family as above.
 - **Expiry Enforcement**:
   - If `NOW() > refresh_absolute_expires_at`: Family revoked with `401`.
   - If `NOW() > refresh_idle_expires_at`: Family revoked with `401`.

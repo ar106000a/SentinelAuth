@@ -171,12 +171,12 @@ Users without an authenticator app get a 6-digit code by email instead, so a hig
 
 ### 5.3 Tokens and sessions
 
-| Token         | Format                                                                                                 | Lifetime                      | Where it lives                                                                             |
-| ------------- | ------------------------------------------------------------------------------------------------------ | ----------------------------- | ------------------------------------------------------------------------------------------ |
-| Access token  | RS256 JWT signed with the tenant's private key (`sub`, `tenantId`, `email`, `isVerified`, `sessionId`) | 15 minutes                    | SDK memory only                                                                            |
-| Refresh token | JWT, rotated on every use                                                                              | 7 days idle, 30 days absolute | Body transport: browser storage, namespaced per API key. Cookie transport: HttpOnly cookie |
+| Token         | Format                                                                                                 | Lifetime                                                 | Where it lives                                                                             |
+| ------------- | ------------------------------------------------------------------------------------------------------ | -------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| Access token  | RS256 JWT signed with the tenant's private key (`sub`, `tenantId`, `email`, `isVerified`, `sessionId`) | 15 minutes                                               | SDK memory only                                                                            |
+| Refresh token | JWT, rotated on every use                                                                              | 7 days idle, 30 days absolute; in mobile apps 90 and 365 | Body transport: browser storage, namespaced per API key. Cookie transport: HttpOnly cookie |
 
-**Rotation and reuse detection.** Each refresh consumes the presented token and issues a successor. If the same token is presented again within a 10-second grace window (two tabs racing, a lost response), the same successor is returned. Outside the window it is treated as theft: the whole session family is revoked and `refresh_token_reuse_detected` is logged. Tabs coordinate with `navigator.locks` and `BroadcastChannel` so normally only one refresh happens.
+**Rotation and reuse detection.** Each refresh consumes the presented token and issues a successor. If the same token is presented again within a 10-second grace window (two tabs racing, a lost response), the same successor is returned. Outside the window it is treated as theft: the whole session family is revoked and `refresh_token_reuse_detected` is logged. One exception, for sessions that began in a mobile app: if nobody has used the successor, the app never got the answer, so it gets a new token and the unused one is retired. Reuse of any older or retired token still ends the session. Tabs coordinate with `navigator.locks` and `BroadcastChannel` so normally only one refresh happens.
 
 ### 5.4 Per-tenant refresh transport and custom domains
 
