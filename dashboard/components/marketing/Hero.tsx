@@ -8,7 +8,7 @@ import { buttonVariants } from "@/components/ui/Button";
 import { DASHBOARD_URL } from "@/lib/env";
 import { RiskGauge } from "@/components/marketing/RiskGauge";
 
-export function Hero() {
+export function Hero({ inBeta }: { inBeta: boolean }) {
   const containerRef = useRef<HTMLDivElement>(null);
 
   useGSAP(
@@ -36,7 +36,9 @@ export function Hero() {
       <div className="grid items-center gap-12 md:grid-cols-2">
         <div>
           <p className="hero-eyebrow text-caption uppercase tracking-wide">
-            Auth-as-a-Service, adaptive by default
+            {inBeta
+              ? "Free public beta, built by a solo developer"
+              : "Built by a solo developer"}
           </p>
           <h1 className="hero-headline text-display-xl mt-3 text-balance">
             Authentication that scores every login, not just gates it.

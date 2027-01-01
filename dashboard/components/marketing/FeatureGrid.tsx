@@ -73,7 +73,7 @@ const PILLARS = [
         icon: Activity,
         title: "Real-time risk inference",
         description:
-          "Every login scored 0.0–1.0 by an XGBoost model built for sub-100ms response, before a decision is made.",
+          "Every login scored 0.0–1.0 by an XGBoost model before a decision is made.",
       },
       {
         icon: MapPin,
