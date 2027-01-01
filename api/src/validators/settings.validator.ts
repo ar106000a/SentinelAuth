@@ -1,4 +1,5 @@
 import z from "zod";
+import { APP_ID_PATTERN } from "../lib/mobile-apps";
 
 export const allowedOriginSchema = z
   .string()
@@ -51,6 +52,29 @@ export const allowedOriginSchema = z
     }
   });
 
+/**
+ * An iOS bundle id or Android package name. Two that differ only in case count
+ * as one: Apple treats them as the same.
+ */
+const mobileAppsSchema = z
+  .array(
+    z
+      .string()
+      .trim()
+      .max(155, "An app id has at most 155 characters")
+      .regex(
+        APP_ID_PATTERN,
+        "Enter the app's bundle id or package name, like com.example.game"
+      )
+  )
+  .max(20, "At most 20 mobile apps")
+  .transform((ids) =>
+    ids.filter(
+      (id, i) =>
+        ids.findIndex((other) => other.toLowerCase() === id.toLowerCase()) === i
+    )
+  );
+
 export const updateSettingsSchema = z
   .object({
     riskThreshold: z
@@ -63,6 +87,7 @@ export const updateSettingsSchema = z
       .array(allowedOriginSchema)
       .max(100, "At most 100 allowed origins")
       .optional(),
+    mobileApps: mobileAppsSchema.optional(),
     tokenTransport: z.enum(["body", "cookie"]).optional(),
   })
   .refine(

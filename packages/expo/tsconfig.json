@@ -1,0 +1,18 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "lib": ["ES2022", "DOM"],
+    "types": ["node"],
+    "jsx": "react-jsx",
+    "noEmit": true,
+    // For the example, which has no packages of its own here.
+    "paths": {
+      "@sentinelauth/expo": ["./src/index.ts"],
+      "react-native-safe-area-context": ["./src/testing/safe-area.ts"]
+    }
+  },
+  "include": ["src", "example"],
+  "exclude": ["example/node_modules"]
+}

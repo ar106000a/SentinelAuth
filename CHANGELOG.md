@@ -1,13 +1,21 @@
 # Changelog
 
 Published packages (`@sentinelauth/sdk`, `@sentinelauth/react`,
-`@sentinelauth/nextjs`, `create-sentinelauth`) are listed by version. Changes to the hosted platform (Core API, AI engine, dashboard,
-deployment) are listed by release date.
+`@sentinelauth/nextjs`, `@sentinelauth/expo`, `create-sentinelauth`) are listed by
+version. Changes to the hosted platform (Core API, AI engine, dashboard, deployment)
+are listed by release date.
 
 ## Unreleased
 
 ### Added
 
+- **Sign-in inside mobile apps** (new package `@sentinelauth/expo` 0.1.0, for Expo
+  and React Native on iOS and Android): sign-in screens, `useAuth()` with an
+  offline state, and sessions in the Keychain or Keystore. Email and password only,
+  no Google yet. Apps are registered by bundle ID or package name under Settings →
+  Mobile apps, and their users can delete their own account
+  (`POST /api/auth/delete-account`). Needs SDK 0.6.0, whose new entry
+  `@sentinelauth/sdk/core` runs without a browser. Self-hosters update the API first.
 - **Sessions on the customer's own Next.js server** (new package
   `@sentinelauth/nextjs` 0.1.0, Next.js 15 and 16): refresh tokens in HttpOnly
   cookies on their domain, and `auth()` for server components and route handlers.

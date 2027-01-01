@@ -14,6 +14,8 @@ declare module "hono" {
     apiKeyType: ApiKeyType;
     /** The caller proved to be the tenant's own server (secret key). */
     isTenantServer: boolean;
+    /** Publishable key without an Origin. Says who calls, not that it's true. */
+    isMobileApp: boolean;
     tenantTransportMeta: TenantTransportFields;
     transportContext: TransportContextValue;
     requestId: string;

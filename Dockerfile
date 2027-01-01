@@ -28,6 +28,7 @@ COPY packages/react/package.json packages/react/
 COPY packages/create-sentinelauth/package.json packages/create-sentinelauth/
 COPY packages/nextjs/package.json packages/nextjs/
 COPY packages/nextjs/example/package.json packages/nextjs/example/
+COPY packages/expo/package.json packages/expo/
 RUN --mount=type=cache,id=pnpm,target=/pnpm/store pnpm install --frozen-lockfile
 
 # ── Shared packages ─────────────────────────────────────────────────────────

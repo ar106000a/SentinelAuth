@@ -21,6 +21,11 @@ const proof = {
 
 export const mfaSetupSchema = z.object(proof);
 export const mfaChangeSchema = z.object({ ...proof, code });
+/** Whether a code is needed depends on the account, see proveOwner(). */
+export const deleteAccountSchema = z.object({
+  ...proof,
+  code: code.optional(),
+});
 export const mfaConfirmSchema = z.object({ setupToken, code });
 export const mfaFinishSchema = z.object({
   setupToken,

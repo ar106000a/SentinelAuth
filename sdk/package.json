@@ -1,6 +1,6 @@
 {
   "name": "@sentinelauth/sdk",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Drop-in, themeable authentication for any web app: login, sign-up, MFA and silent session handling backed by SentinelAuth's adaptive risk engine.",
   "main": "dist/index.js",
   "module": "dist/index.mjs",
@@ -15,6 +15,11 @@
       "types": "./dist/components.d.ts",
       "import": "./dist/components.mjs",
       "require": "./dist/components.js"
+    },
+    "./core": {
+      "types": "./dist/core.d.ts",
+      "import": "./dist/core.mjs",
+      "require": "./dist/core.js"
     },
     "./package.json": "./package.json"
   },

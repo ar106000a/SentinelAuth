@@ -541,7 +541,7 @@ On `SIGTERM` the server stops accepting requests, finishes the ones that are run
 - **`tenantContext` (`src/middleware/tenant-context.ts`)**:
   - Extracts `Authorization: Bearer <key>`. A `pk_` prefix means a publishable key (matched as is against `publishableKey`, or `previousPublishableKey` before its expiry); anything else is a secret key (SHA-256, matched against `secretKeyHash` or `previousSecretKeyHash` before its expiry).
   - Verifies `tenant.isVerified === true` (otherwise throws `ForbiddenError`).
-  - Publishable key without an `Origin` header (a server call): `403 PUBLISHABLE_KEY_SERVER_USE`. `tenantOriginGuard` then checks the origin against `allowedOrigins`.
+  - Publishable key without an `Origin` header: accepted from a mobile app whose id (`X-SentinelAuth-App`) is in the setting `mobileApps`, and `isMobileApp` is set. Another id: `403 APP_NOT_ALLOWED`. No id (a server call): `403 PUBLISHABLE_KEY_SERVER_USE`. The id is a setting, not a proof: any program can send it. Requests with an `Origin` are browsers, whatever else they send. `tenantOriginGuard` then checks the origin against `allowedOrigins`.
   - Secret key with an `Origin` header (a browser call): `403 SECRET_KEY_IN_BROWSER`, unless `legacyKeysUntil` is in the future, in which case it is accepted with an `X-SentinelAuth-Warning` header and `legacyBrowserUseAt` is recorded.
   - Sets context variables: `c.set("tenantId")`, `c.set("tenantName")`, `c.set("tenantSettings")`, `c.set("apiKeyType")`.
 - **`userAuth` (`src/middleware/user-auth.ts`)**:
@@ -1010,6 +1010,12 @@ Signed in. `{ password | emailCode, code }`. New codes count after `/enable` wit
 
 - **Middleware**: `userAuth`
 - **Flow**: Hashes current `X-User-Token` -> Marks session `isRevoked = true` in `sessions` table -> Deletes `sentinel_refresh` cookie.
+
+#### `POST /api/auth/delete-account`
+
+- **Middleware**: `userAuth`
+- **Body**: `password`, or `emailCode` for accounts without a password (from `POST /api/auth/mfa/email-code`). Also `code` from the authenticator app when two-factor is on.
+- **Flow**: Refused with `403 ACCOUNT_DELETION_OFF` unless the tenant has a registered mobile app (`mobileApps`). Proves the owner, then deletes the user like `DELETE /dashboard/users/:id` does. In the same transaction it checks that the proof still holds, so a password or two-factor changed in between stops it.
 
 ---
 

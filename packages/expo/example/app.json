@@ -1,0 +1,10 @@
+{
+  "expo": {
+    "name": "SentinelAuth Example",
+    "slug": "sentinelauth-example",
+    "version": "1.0.0",
+    "userInterfaceStyle": "automatic",
+    "ios": { "bundleIdentifier": "com.example.game" },
+    "android": { "package": "com.example.game" }
+  }
+}

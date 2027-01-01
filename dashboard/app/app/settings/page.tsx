@@ -4,6 +4,7 @@ import { AppDetailsCard } from "@/components/app/AppDetailsCard";
 import { SettingsForm } from "@/components/app/SettingsForm";
 import { GoogleSignInCard } from "@/components/app/GoogleSignInCard";
 import { BotCheckCard } from "@/components/app/BotCheckCard";
+import { MobileAppsCard } from "@/components/app/MobileAppsCard";
 import { TwoFactorCard } from "@/components/app/TwoFactorCard";
 
 export const metadata: Metadata = { title: "Settings · SentinelAuth" };
@@ -21,6 +22,7 @@ export default async function SettingsPage() {
         initialRiskThreshold={settings.riskThreshold}
         initialFailOpen={settings.failOpen}
       />
+      <MobileAppsCard />
       <GoogleSignInCard />
       <BotCheckCard />
       <TwoFactorCard />

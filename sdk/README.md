@@ -275,6 +275,18 @@ inherit through the shadow boundary. Set them on any ancestor:
 Pass `storage` to the constructor to provide your own adapter
 (`getItem` / `setItem` / `removeItem`, sync or async).
 
+## Mobile apps
+
+For Expo and React Native use
+[`@sentinelauth/expo`](https://github.com/ar106000a/SentinelAuth/tree/main/packages/expo#readme).
+It builds on `@sentinelauth/sdk/core`, this client without the parts that need a
+browser (from version 0.6.0).
+
+Apps in the stores have to let people delete their account:
+`deleteAccount(undefined, { password })`, plus `code` when two-factor is on. It
+works once a mobile app is registered in your dashboard, and then on your website
+too.
+
 ## Requirements
 
 Modern browsers (ES2020, Custom Elements, Shadow DOM). Works on `http://`
