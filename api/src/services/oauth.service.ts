@@ -540,6 +540,7 @@ export async function exchangeOAuthCode(input: {
   userAgent: string | null;
   fingerprint: string | null;
   traceId?: string;
+  isMobileApp: boolean;
 }): Promise<LoginOutput> {
   const invalid = () =>
     new AuthenticationError(
@@ -592,6 +593,7 @@ export async function exchangeOAuthCode(input: {
     userAgent: input.userAgent,
     fingerprint: input.fingerprint,
     traceId: input.traceId,
+    isMobileApp: input.isMobileApp,
     authMethod: "google",
   });
 }

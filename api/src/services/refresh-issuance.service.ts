@@ -14,6 +14,10 @@
  * Body mode:
  *   Creates the family and first history row, returns refresh JWT in result
  *   so the route can include it in JSON response body (no cookie).
+ *
+ * Sessions that began in a customer's mobile app last longer and survive a lost
+ * answer. The mark for that is in the signed token and is copied on every
+ * rotation. It never comes from the refresh request: anyone can send an app id.
  */
 import { PoolClient } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
@@ -24,7 +28,6 @@ import { hashToken, signRefreshToken } from "../utils/jwt";
 import { encryptSuccessor, decryptSuccessor } from "../utils/crypto";
 import { AuthenticationError } from "../utils/error";
 
-/** How long to extend idle expiry on each successful rotation. */
 function parseTtlMs(ttl: string): number {
   const unit = ttl.slice(-1);
   const value = parseInt(ttl.slice(0, -1), 10);
@@ -40,11 +43,47 @@ function parseTtlMs(ttl: string): number {
   }
 }
 
+/** How long a session lasts without use, and in any case. */
+const sessionLimits = (isMobileApp: boolean) => ({
+  idleMs: parseTtlMs(
+    isMobileApp ? env.MOBILE_REFRESH_IDLE_TTL : env.REFRESH_IDLE_TTL
+  ),
+  absoluteMs: parseTtlMs(
+    isMobileApp ? env.MOBILE_REFRESH_ABSOLUTE_TTL : env.REFRESH_ABSOLUTE_TTL
+  ),
+});
+
+function signSessionToken(
+  session: {
+    tenantId: string;
+    userId: string;
+    sessionId: string;
+    isMobileApp: boolean;
+  },
+  absoluteExpiresAt: Date,
+  nowMs: number
+): string {
+  const { tenantId, userId, sessionId, isMobileApp } = session;
+  const remainingMs = absoluteExpiresAt.getTime() - nowMs;
+  // An app's token is valid as long as the session can last; the session row
+  // holds the shorter limit. Otherwise a token whose answer was lost could
+  // expire before the app asks again.
+  const lifetimeMs = isMobileApp
+    ? remainingMs
+    : Math.min(parseTtlMs(env.JWT_REFRESH_EXPIRY), remainingMs);
+  return signRefreshToken(
+    { sub: userId, tenantId, sessionId, ...(isMobileApp && { mobile: true }) },
+    `${Math.max(1, Math.floor(lifetimeMs / 1000))}s`
+  );
+}
+
 export interface IssueRefreshInput {
   client: PoolClient;
   tenantId: string;
   userId: string;
   sessionId: string;
+  /** Signed in from a registered mobile app. */
+  isMobileApp: boolean;
 }
 
 export function computeRefreshCookieMaxAge(
@@ -74,27 +113,14 @@ export interface IssueRefreshOutput {
 export async function issueInitialRefreshToken(
   input: IssueRefreshInput
 ): Promise<IssueRefreshOutput> {
-  const { client, tenantId, userId, sessionId } = input;
+  const { client, tenantId, sessionId } = input;
   const tenantDb = drizzle(client, { schema });
 
   const now = Date.now();
-  const idleExpiresAt = new Date(now + parseTtlMs(env.REFRESH_IDLE_TTL));
-  const absoluteExpiresAt = new Date(
-    now + parseTtlMs(env.REFRESH_ABSOLUTE_TTL)
-  );
-
-  const remainingSeconds = Math.max(
-    1,
-    Math.floor((absoluteExpiresAt.getTime() - now) / 1000)
-  );
-  const jwtExpirySec = Math.min(
-    parseTtlMs(env.JWT_REFRESH_EXPIRY) / 1000,
-    remainingSeconds
-  );
-  const refreshJwt = signRefreshToken(
-    { sub: userId, tenantId, sessionId },
-    `${jwtExpirySec}s`
-  );
+  const { idleMs, absoluteMs } = sessionLimits(input.isMobileApp);
+  const idleExpiresAt = new Date(now + idleMs);
+  const absoluteExpiresAt = new Date(now + absoluteMs);
+  const refreshJwt = signSessionToken(input, absoluteExpiresAt, now);
 
   // Set expiry on the session row.
   await tenantDb
@@ -132,6 +158,8 @@ export interface RotateRefreshInput {
   client: PoolClient;
   tenantId: string;
   refreshToken: string;
+  /** From the verified refresh token, never from the request. */
+  isMobileApp: boolean;
 }
 
 export interface RotateRefreshOutput {
@@ -144,56 +172,50 @@ export interface RotateRefreshOutput {
 }
 
 /**
- * Rotate the refresh token atomically (body mode only).
+ * Rotate the refresh token atomically.
  *
  * Implements the full state machine described in P0-6:
  *   1. Hash presented token; verify signature.
- *   2. Lock history row + session FOR UPDATE.
+ *   2. Lock the session FOR UPDATE, then read the token's history row.
  *   3. Reject if session is invalid/revoked/expired.
  *   4a. Unconsumed token → rotate normally.
  *   4b. Consumed inside grace → return stored successor (idempotent replay).
- *   4c. Consumed outside grace → revoke family and reject.
+ *   4c. Consumed outside grace, in an app that never got the answer → retire the
+ *       successor nobody used and rotate again.
+ *   4d. Consumed outside grace otherwise → revoke family and reject.
  *   5. Unknown/malformed → reject without revoking anything.
  */
 export async function rotateRefreshToken(
   input: RotateRefreshInput
 ): Promise<RotateRefreshOutput> {
-  const { client, tenantId, refreshToken } = input;
+  const { client, tenantId, refreshToken, isMobileApp } = input;
   const tenantDb = drizzle(client, { schema });
 
   // 1. Hash the presented token.
   const presentedHash = hashToken(refreshToken);
 
-  // 2. Find and lock the history row + session.
-  //    We use a raw SQL FOR UPDATE to serialise concurrent refreshes.
-  const historyRows = await client.query<{
-    id: string;
-    session_id: string;
-    consumed_at: Date | null;
-    successor_ciphertext: string | null;
-    created_at: Date;
-  }>(
-    `SELECT rth.id, rth.session_id, rth.consumed_at, rth.successor_ciphertext, rth.created_at
-     FROM refresh_token_history rth
-     WHERE rth.tenant_id = $1
-       AND rth.token_hash = $2
-     LIMIT 1
-     FOR UPDATE`,
+  // 2. Find the session and lock it. A refresh can change several tokens of its
+  //    session, so everything about them is read after this lock: that puts
+  //    concurrent refreshes in a row, whichever token they present.
+  const found = await client.query<{ id: string; session_id: string }>(
+    `SELECT id, session_id
+     FROM refresh_token_history
+     WHERE tenant_id = $1
+       AND token_hash = $2
+     LIMIT 1`,
     [tenantId, presentedHash]
   );
 
   // 5. Unknown token (including legacy tokens without a history row) — reject silently.
-  if (historyRows.rows.length === 0) {
+  if (found.rows.length === 0) {
     throw new AuthenticationError(
       "Invalid refresh token",
       "REFRESH_TOKEN_INVALID"
     );
   }
 
-  const historyRow = historyRows.rows[0];
-  const sessionId = historyRow.session_id;
+  const { id: historyId, session_id: sessionId } = found.rows[0];
 
-  // Lock the session row too.
   const sessionRows = await client.query<{
     id: string;
     user_id: string;
@@ -215,6 +237,28 @@ export async function rotateRefreshToken(
   }
 
   const session = sessionRows.rows[0];
+
+  const historyRows = await client.query<{
+    consumed_at: Date | null;
+    successor_ciphertext: string | null;
+    last_consumed_at: Date | null;
+  }>(
+    `SELECT consumed_at, successor_ciphertext,
+            (SELECT max(consumed_at) FROM refresh_token_history
+             WHERE session_id = $2) AS last_consumed_at
+     FROM refresh_token_history
+     WHERE id = $1`,
+    [historyId, sessionId]
+  );
+  const historyRow = historyRows.rows[0];
+  if (!historyRow) {
+    throw new AuthenticationError(
+      "Invalid refresh token",
+      "REFRESH_TOKEN_INVALID"
+    );
+  }
+
+  const lastConsumedMs = historyRow.last_consumed_at?.getTime() ?? 0;
 
   // 3a. Revoked session.
   if (session.is_revoked) {
@@ -294,22 +338,26 @@ export async function rotateRefreshToken(
       };
     }
 
-    // 4c. Consumed OUTSIDE grace — revoke the whole family.
-    await client.query(
-      `UPDATE sessions SET is_revoked = true WHERE id = $1 AND tenant_id = $2`,
-      [sessionId, tenantId]
-    );
-    // A rotated-out token came back: likely stolen. Visible on the dashboard.
-    await client.query(
-      `INSERT INTO risk_logs (tenant_id, user_id, event_type, mfa_triggered)
-       VALUES ($1, $2, 'refresh_token_reuse_detected', false)`,
-      [tenantId, session.user_id]
-    );
-    await client.query("COMMIT");
-    throw new AuthenticationError(
-      "Refresh token replay detected outside grace window. Family revoked.",
-      "REFRESH_TOKEN_INVALID"
-    );
+    // 4d. Consumed OUTSIDE grace — revoke the whole family.
+    if (!isMobileApp || consumedAt.getTime() < lastConsumedMs) {
+      await client.query(
+        `UPDATE sessions SET is_revoked = true WHERE id = $1 AND tenant_id = $2`,
+        [sessionId, tenantId]
+      );
+      // A rotated-out token came back: likely stolen. Visible on the dashboard.
+      await client.query(
+        `INSERT INTO risk_logs (tenant_id, user_id, event_type, mfa_triggered)
+         VALUES ($1, $2, 'refresh_token_reuse_detected', false)`,
+        [tenantId, session.user_id]
+      );
+      await client.query("COMMIT");
+      throw new AuthenticationError(
+        "Refresh token replay detected outside grace window. Family revoked.",
+        "REFRESH_TOKEN_INVALID"
+      );
+    }
+    // 4c. Nobody used the successor: the app never got it, as when a phone
+    // loses its connection. Rotate again below, which retires that successor.
   }
 
   // Lazily clean up expired successors on read for this session.
@@ -319,23 +367,12 @@ export async function rotateRefreshToken(
     env.REFRESH_GRACE_SECONDS
   ).catch(() => {});
 
-  // 4a. Unconsumed token — rotate.
+  // 4a, 4c. Rotate.
   const userId = session.user_id;
-  const remainingSeconds = Math.max(
-    1,
-    Math.floor(
-      (new Date(session.refresh_absolute_expires_at).getTime() -
-        now.getTime()) /
-        1000
-    )
-  );
-  const jwtExpirySec = Math.min(
-    parseTtlMs(env.JWT_REFRESH_EXPIRY) / 1000,
-    remainingSeconds
-  );
-  const newRefreshJwt = signRefreshToken(
-    { sub: userId, tenantId, sessionId },
-    `${jwtExpirySec}s`
+  const newRefreshJwt = signSessionToken(
+    { tenantId, userId, sessionId, isMobileApp },
+    new Date(session.refresh_absolute_expires_at),
+    now.getTime()
   );
   const newHash = hashToken(newRefreshJwt);
 
@@ -344,17 +381,36 @@ export async function rotateRefreshToken(
 
   const newIdleExpiresAt = new Date(
     Math.min(
-      now.getTime() + parseTtlMs(env.REFRESH_IDLE_TTL),
+      now.getTime() + sessionLimits(isMobileApp).idleMs,
       new Date(session.refresh_absolute_expires_at).getTime()
     )
   );
+
+  // For 4c, the order of these times says which token was consumed last. It has
+  // to hold for two refreshes in one millisecond, and when the clock is set back.
+  const consumedAt = isMobileApp
+    ? new Date(Math.max(now.getTime(), lastConsumedMs + 2))
+    : now;
+
+  // 4c. Retire the unused successor. If it does turn up after the grace window,
+  // two parties hold this session and it ends. Its time is just before the
+  // presented token's, so that one stays the last consumed and the app can lose
+  // this answer as well.
+  if (historyRow.consumed_at !== null) {
+    await client.query(
+      `UPDATE refresh_token_history
+       SET consumed_at = $1, successor_ciphertext = $2
+       WHERE session_id = $3 AND consumed_at IS NULL`,
+      [new Date(consumedAt.getTime() - 1), successorCiphertext, sessionId]
+    );
+  }
 
   // Mark current token consumed + store successor ciphertext.
   await client.query(
     `UPDATE refresh_token_history
      SET consumed_at = $1, successor_ciphertext = $2
      WHERE id = $3`,
-    [now, successorCiphertext, historyRow.id]
+    [consumedAt, successorCiphertext, historyId]
   );
 
   // Insert new history row.

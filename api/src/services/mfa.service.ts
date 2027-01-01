@@ -68,6 +68,7 @@ async function findEmailedCode(
 /** Where a second step comes from. */
 export interface SignInMeta extends Visitor {
   fingerprint?: string | null;
+  isMobileApp: boolean;
 }
 
 export interface MfaVerifyOutput {
@@ -299,7 +300,7 @@ async function completeSignIn(
   useUp: (db: NodePgDatabase, user: User) => Promise<void>
 ): Promise<MfaVerifyOutput> {
   const { tenantId, userId, challengeId } = signIn;
-  const { ipAddress, userAgent, fingerprint } = meta;
+  const { ipAddress, userAgent, fingerprint, isMobileApp } = meta;
 
   const [tenant] = await schema.adminDb
     .select({ privateKeyEncrypted: tenants.privateKeyEncrypted })
@@ -393,6 +394,7 @@ async function completeSignIn(
         tenantId,
         userId: user.id,
         sessionId,
+        isMobileApp,
       });
 
     await tenantDb

@@ -94,26 +94,37 @@ describe("data retention", () => {
         { tenantId, userId, fingerprintHash: "new", lastSeenAt: ago(1) },
       ])
       .returning();
-    const [deadSession, liveSession, legacySession] = await adminDb
-      .insert(sessions)
-      .values([
-        {
-          tenantId,
-          userId,
-          tokenHash: randomUUID(),
-          expiresAt: ago(40),
-          refreshAbsoluteExpiresAt: ago(2),
-        },
-        {
-          tenantId,
-          userId,
-          tokenHash: randomUUID(),
-          expiresAt: ago(1),
-          refreshAbsoluteExpiresAt: ahead(20),
-        },
-        { tenantId, userId, tokenHash: randomUUID(), expiresAt: ahead(1) },
-      ])
-      .returning();
+    const [deadSession, unusedSession, liveSession, legacySession] =
+      await adminDb
+        .insert(sessions)
+        .values([
+          {
+            tenantId,
+            userId,
+            tokenHash: randomUUID(),
+            expiresAt: ago(40),
+            refreshIdleExpiresAt: ago(2),
+            refreshAbsoluteExpiresAt: ago(2),
+          },
+          {
+            tenantId,
+            userId,
+            tokenHash: randomUUID(),
+            expiresAt: ago(90),
+            refreshIdleExpiresAt: ago(2),
+            refreshAbsoluteExpiresAt: ahead(200),
+          },
+          {
+            tenantId,
+            userId,
+            tokenHash: randomUUID(),
+            expiresAt: ago(1),
+            refreshIdleExpiresAt: ahead(6),
+            refreshAbsoluteExpiresAt: ahead(20),
+          },
+          { tenantId, userId, tokenHash: randomUUID(), expiresAt: ahead(1) },
+        ])
+        .returning();
     const [deadDash, liveDash] = await adminDb
       .insert(tenantSessions)
       .values([
@@ -185,7 +196,7 @@ describe("data retention", () => {
           .where(eq(otpTokens.tenantId, tenantId))
       )
     ).toEqual([recentOtp.id]);
-    void [oldLog, oldDevice, deadSession, deadDash, deadOtp];
+    void [oldLog, oldDevice, deadSession, unusedSession, deadDash, deadOtp];
   });
 });
 

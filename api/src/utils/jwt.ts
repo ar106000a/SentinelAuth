@@ -66,6 +66,8 @@ export interface RefreshTokenPayload {
   sub: string;
   tenantId: string;
   sessionId: string;
+  /** The session began in a customer's mobile app. */
+  mobile?: boolean;
   iat?: number;
   exp?: number;
   jti?: string;
@@ -75,6 +77,7 @@ const refreshTokenPayloadSchema = z.object({
   sub: z.string(),
   tenantId: z.string(),
   sessionId: z.string(),
+  mobile: z.boolean().optional(),
   iat: z.number().optional(),
   exp: z.number().optional(),
   jti: z.string().optional(),

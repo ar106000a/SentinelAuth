@@ -156,8 +156,9 @@ rest of
 
 - **Bot check.** It needs a web page. While it is on in your dashboard, nobody can
   create an account in the app; signing in works.
-- **How long a session lasts.** With the default settings, 7 days without opening
-  the app, and 30 days in any case.
+- **How long a session lasts.** With the default settings, 90 days without opening
+  the app, and a year in any case. Losing the connection doesn't sign anyone out.
+  Resetting the password ends all sessions.
 - **Phones only.** It doesn't run in Expo's web version, because a browser has no
   Keychain. Use [`@sentinelauth/react`](https://www.npmjs.com/package/@sentinelauth/react)
   on websites; the accounts are the same.

@@ -16,6 +16,11 @@ are listed by release date.
   Mobile apps, and their users can delete their own account
   (`POST /api/auth/delete-account`). Needs SDK 0.6.0, whose new entry
   `@sentinelauth/sdk/core` runs without a browser. Self-hosters update the API first.
+- **Longer sessions in mobile apps:** people stay signed in for 90 days without
+  opening the app, and for a year in any case (`MOBILE_REFRESH_IDLE_TTL`,
+  `MOBILE_REFRESH_ABSOLUTE_TTL`). An app that loses its connection during a refresh
+  stays signed in, however late it asks again. Websites keep 7 and 30 days.
+  Expired sessions are now deleted a day after whichever limit comes first.
 - **Sessions on the customer's own Next.js server** (new package
   `@sentinelauth/nextjs` 0.1.0, Next.js 15 and 16): refresh tokens in HttpOnly
   cookies on their domain, and `auth()` for server components and route handlers.

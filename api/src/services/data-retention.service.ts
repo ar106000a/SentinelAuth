@@ -31,7 +31,8 @@ const PURGES = {
   risk_logs: `created_at < NOW() - ($1 || ' days')::interval`,
   risk_checks: `created_at < NOW() - ($1 || ' days')::interval`,
   device_fingerprints: `last_seen_at < NOW() - ($1 || ' days')::interval`,
-  sessions: `COALESCE(refresh_absolute_expires_at, expires_at) < NOW() - INTERVAL '1 day'`,
+  // Over at whichever limit comes first. The privacy policy: within a day.
+  sessions: `COALESCE(LEAST(refresh_idle_expires_at, refresh_absolute_expires_at), expires_at) < NOW() - INTERVAL '1 day'`,
   tenant_sessions: `expires_at < NOW()`,
   otp_tokens: `expires_at < NOW() - INTERVAL '1 day'`,
   mfa_enrollments: `expires_at < NOW()`,
