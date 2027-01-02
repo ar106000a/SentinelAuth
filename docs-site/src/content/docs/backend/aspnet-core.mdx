@@ -1,0 +1,94 @@
+---
+title: ASP.NET Core
+description: Check tokens, manage users, score sign-ins and verify webhooks with SentinelAuth.AspNetCore.
+---
+
+import { Aside } from "@astrojs/starlight/components";
+import Source from "../../../components/Source.astro";
+
+```bash
+dotnet add package SentinelAuth.AspNetCore
+```
+
+.NET 10 or later.
+
+## Settings
+
+Environment variables, or any other source of your configuration:
+
+```ini
+SENTINEL_JWKS_URL=https://api.sentinelauth.org/tenants/your-tenant-id/.well-known/jwks.json
+SENTINEL_SECRET_KEY=sk_your_key
+SENTINEL_WEBHOOK_SECRET=whsec_your_secret
+```
+
+On your own computer, keep them out of Git with `dotnet user-secrets`. You need only those you use: the JWKS URL for tokens, the secret key for users and risk checks, the webhook secret for webhooks. What is missing is named in an exception when you first need it.
+
+## Who is calling
+
+<Source path="dotnet/Program.cs" />
+
+In controllers, use `[Authorize]` and `User.FindFirstValue("sub")`. `sub` is the user's ID; `isVerified` and `sessionId` are there too. Without a valid token they answer 401 with `{ "error": "Sign in first" }`.
+
+`HttpContext.GetSentinelSession()` gives the same as an object, or `null`. It works on open routes too:
+
+| Property | What it is |
+| --- | --- |
+| `User` | `Id`, `Email` and `IsVerified` |
+| `SessionId` | This sign-in |
+| `Token` | The access token, for calling your other backends |
+| `ExpiresAt` | When it expires |
+
+If your app has other ways to sign in, such as cookies, name ours where you need it: `[Authorize(AuthenticationSchemes = SentinelAuthDefaults.AuthenticationScheme)]`.
+
+## Users
+
+`AddSentinelAuth()` also adds a `SentinelAuthClient`:
+
+<Source path="dotnet/Users.cs" title="Support.cs" />
+
+All methods are in [Manage users](/backend/users/).
+
+## Risk checks
+
+```csharp
+RiskCheck? risk = await sentinel.Risk.CheckAsync(new SignIn(userId, deviceId, ip));
+```
+
+For apps that keep their own login. `CheckAsync()`, `ReportOutcomeAsync()` and `ReportFailureAsync()` never throw and wait 2 seconds at most, so a problem on our side never stops your sign-in; `CheckAsync()` then returns `null`. Only cancelling the call yourself throws, as always in .NET. See [Risk check](/guides/risk-check/).
+
+## Webhooks
+
+```csharp
+WebhookEvent webhook = await sentinel.Webhooks.VerifyAsync(request);
+```
+
+See [Webhooks](/guides/webhooks/).
+
+## Exceptions
+
+| Exception | When |
+| --- | --- |
+| `SentinelAuthException` | Our API refused, or couldn't be reached. Has `Status` (0 without an answer), [`Code`](/reference/errors/) and, when you are too fast, `RetryAfter`. |
+| `WebhookSignatureException` | The webhook isn't ours, or is too old. Answer with status 400. |
+| `SentinelAuthConfigException` | A setting is missing or can't be right. |
+
+An invalid token is not an exception. When our keys can't be loaded, routes that need a sign-in throw instead of answering 401, because that says nothing about the token.
+
+## Options
+
+```csharp
+builder.Services.AddSentinelAuth(options =>
+{
+    options.WebhookSecrets = [first, second]; // while you replace one
+    options.Timeout = TimeSpan.FromSeconds(5); // for answers about users; 10 by default
+    options.OnRiskError = error => Console.WriteLine(error); // logged by default
+    options.HttpClient = client; // your own, for proxies
+});
+```
+
+`SecretKey`, `JwksUrl` and `ApiUrl` replace the other settings.
+
+<Aside type="caution" title="On a server only">
+  The secret key can read and delete all your users. Our API refuses it when a browser sends it.
+</Aside>

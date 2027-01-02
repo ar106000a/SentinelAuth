@@ -25,3 +25,8 @@ deploy/.env
 *.patch
 .DS_Store
 .claude/launch.json
+
+# Python
+__pycache__/
+*.egg-info/
+.venv/

@@ -1,0 +1,116 @@
+---
+title: Java and Spring Boot
+description: Check tokens with Spring Security, manage users, score sign-ins and verify webhooks from Java.
+---
+
+import { Aside, Tabs, TabItem } from "@astrojs/starlight/components";
+import Source from "../../../components/Source.astro";
+
+<Tabs syncKey="java">
+<TabItem label="Spring Boot 4">
+```xml title="pom.xml"
+<dependency>
+  <groupId>org.sentinelauth</groupId>
+  <artifactId>sentinelauth-spring-boot-starter</artifactId>
+  <version>0.1.0</version>
+</dependency>
+```
+
+For Spring MVC. It sets up Spring Security for our access tokens and makes the client a bean.
+</TabItem>
+<TabItem label="Other Java apps">
+```xml title="pom.xml"
+<dependency>
+  <groupId>org.sentinelauth</groupId>
+  <artifactId>sentinelauth</artifactId>
+  <version>0.1.0</version>
+</dependency>
+```
+
+Java 17 or later. Also for Spring Boot 3, WebFlux, and Spring apps that keep their own login: the starter would ask for our access token on every route.
+</TabItem>
+</Tabs>
+
+## Settings
+
+```ini title="application.properties, or environment variables"
+SENTINEL_JWKS_URL=https://api.sentinelauth.org/tenants/your-tenant-id/.well-known/jwks.json
+SENTINEL_SECRET_KEY=sk_your_key
+SENTINEL_WEBHOOK_SECRET=whsec_your_secret
+```
+
+`application.properties` works only with the starter, and is no place for secrets that go into Git. You need only those you use: the JWKS URL for tokens, the secret key for users and risk checks, the webhook secret for webhooks. What is missing is named in an exception when you first need it.
+
+## Who is calling
+
+With the starter, every route needs a valid token and answers 401 without one:
+
+<Source path="spring/MeController.java" />
+
+`getSubject()` is the user's ID. [All claims](/backend/verify-tokens/#what-is-in-a-token). To keep some routes open, write your own rules:
+
+<Source path="spring/SecurityConfig.java" />
+
+Without the starter, or anywhere else, `authenticate()` takes the text of the `Authorization` header:
+
+```java
+SentinelAuth sentinel = SentinelAuth.create(); // one for the whole server
+
+Optional<Session> session = sentinel.authenticate(request.getHeader("Authorization"));
+```
+
+| `Session` | What it is |
+| --- | --- |
+| `user()` | `id()`, `email()` and `isVerified()` |
+| `sessionId()` | This sign-in |
+| `token()` | The access token, for calling your other backends |
+| `expiresAt()` | When it expires, as an `Instant` |
+
+## Users
+
+<Source path="spring/Support.java" />
+
+All methods are in [Manage users](/backend/users/).
+
+## Risk checks
+
+```java
+Optional<RiskCheck> risk = sentinel.risk().check(new SignIn(userId, deviceId, ip));
+```
+
+For apps that keep their own login. `check()`, `reportOutcome()` and `reportFailure()` never throw and wait 2 seconds at most, so a problem on our side never stops your sign-in; `check()` is then empty. See [Risk check](/guides/risk-check/).
+
+## Webhooks
+
+```java
+WebhookEvent event = sentinel.webhooks().verify(rawBody, request::getHeader);
+```
+
+See [Webhooks](/guides/webhooks/).
+
+## Exceptions
+
+| Exception | When |
+| --- | --- |
+| `SentinelAuthException` | Our API refused, or couldn't be reached. Has `status()` (0 without an answer), [`code()`](/reference/errors/) and, when you are too fast, `retryAfter()`. |
+| `WebhookSignatureException` | The webhook isn't ours, or is too old. Answer with status 400. |
+| `SentinelAuthConfigException` | A setting is missing or can't be right. |
+
+They are all unchecked. An invalid token is not an exception: `authenticate()` is empty. When our keys can't be loaded, it throws instead, because that says nothing about the token; the starter then answers 500, not 401.
+
+## Options
+
+```java
+SentinelAuth sentinel = SentinelAuth.builder() // starts from the environment
+    .webhookSecrets(first, second) // while you replace one
+    .timeout(Duration.ofSeconds(5)) // for answers about users; 10 by default
+    .onRiskError(error -> log.warn("Risk check failed", error)) // logged by default
+    .httpClient(client) // your own, for proxies
+    .build();
+```
+
+`secretKey()`, `jwksUrl()` and `apiUrl()` replace the other settings. With the starter, define your own `SentinelAuth` bean and it uses that one.
+
+<Aside type="caution" title="On a server only">
+  The secret key can read and delete all your users. Our API refuses it when a browser sends it.
+</Aside>

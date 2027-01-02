@@ -196,7 +196,11 @@ missing pages, and writes instructions for your AI assistant for the rest. Or by
 npm install @sentinelauth/react   # React / Next.js
 npm install @sentinelauth/sdk     # any framework, Web Components
 npm install @sentinelauth/node    # your Node backend
+pip install sentinelauth          # Python: FastAPI, Flask, Django
+dotnet add package SentinelAuth.AspNetCore
 ```
+
+For Java there are [`sentinelauth` and a Spring Boot starter](packages/java).
 
 The guides are at [docs.sentinelauth.org](https://docs.sentinelauth.org).
 [reference-app](reference-app) (Ledgerline) is a

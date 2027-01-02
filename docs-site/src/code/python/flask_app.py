@@ -1,24 +1,12 @@
-from functools import wraps
-
-from flask import Flask, g, jsonify, request
-
-from sentinel_auth import read_token
+from flask import Flask, g
+from sentinelauth import SentinelAuth
+from sentinelauth.flask import require_auth
 
 app = Flask(__name__)
-
-
-def sign_in_required(view):
-    @wraps(view)
-    def checked(*args, **kwargs):
-        g.user = read_token(request.headers.get("Authorization"))
-        if g.user is None:
-            return jsonify(error="Sign in first"), 401
-        return view(*args, **kwargs)
-
-    return checked
+sentinel = SentinelAuth()  # one for the whole server
 
 
 @app.get("/me")
-@sign_in_required
+@require_auth(sentinel)  # below the route
 def me():
-    return jsonify(id=g.user["sub"], email=g.user["email"])
+    return {"id": g.auth.user.id, "email": g.auth.user.email}

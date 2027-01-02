@@ -57,17 +57,25 @@ Anyone can send a request to your address. The signature proves that it comes fr
 <TabItem label="Python">
 <Source path="python/webhook.py" title="main.py" />
 </TabItem>
+<TabItem label="C#">
+<Source path="dotnet/Webhook.cs" />
+</TabItem>
+<TabItem label="Java">
+<Source path="spring/WebhookController.java" />
+
+With the starter, open this route in your [security rules](/backend/spring-boot/#who-is-calling): webhooks carry no access token.
+</TabItem>
 </Tabs>
 
 <Aside type="tip" title="Other languages">
-  We follow [Standard Webhooks](https://www.standardwebhooks.com), so its libraries for Go, Ruby, PHP, Java, C# and others check our signature too.
+  We follow [Standard Webhooks](https://www.standardwebhooks.com), so its libraries for Go, Ruby, PHP and others check our signature too.
 </Aside>
 
 ## When your server doesn't answer
 
 Answer with any 2xx status within 10 seconds, and do slow work afterwards. Anything else counts as failed, redirects included, and we try again after 10 seconds, 1 minute, 10 minutes, 1 hour, 3 hours, 8 hours and 16 hours.
 
-- **Events can come twice.** If your answer gets lost, we send the event again. Its `webhook-id` header (`event.id` in our package) stays the same.
+- **Events can come twice.** If your answer gets lost, we send the event again. Its `webhook-id` header (the event's `id` in our packages) stays the same.
 - **They can come in another order.** Use `timestamp` when that matters.
 - **A webhook can turn itself off.** When an event failed for the last time and nothing got through since it happened, we stop and email you. Events from while it is off aren't sent.
 
@@ -75,4 +83,4 @@ The dashboard keeps what we sent for 30 days, with your server's answer and a bu
 
 ## If the secret leaks
 
-Add a second webhook with the same address and accept both secrets for a moment (`webhookSecret: [first, second]`). Then delete the first one. An app can have five.
+Add a second webhook with the same address and accept both secrets for a moment (`webhookSecret: [first, second]` in Node.js, and alike in our other packages). Then delete the first one. An app can have five.

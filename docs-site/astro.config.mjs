@@ -60,6 +60,8 @@ export default defineConfig({
           "backend/verify-tokens",
           "backend/node",
           "backend/python",
+          "backend/spring-boot",
+          "backend/aspnet-core",
           "backend/users",
         ]),
         group("Guides", [

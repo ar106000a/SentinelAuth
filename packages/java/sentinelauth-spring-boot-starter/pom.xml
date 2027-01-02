@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>org.sentinelauth</groupId>
+    <artifactId>sentinelauth-parent</artifactId>
+    <version>0.1.0</version>
+  </parent>
+  <artifactId>sentinelauth-spring-boot-starter</artifactId>
+
+  <name>SentinelAuth Spring Boot Starter</name>
+  <description>SentinelAuth access tokens for Spring Security, and the SentinelAuth client as a bean.</description>
+  <url>https://docs.sentinelauth.org/backend/spring-boot/</url>
+
+  <dependencies>
+    <dependency>
+      <groupId>org.sentinelauth</groupId>
+      <artifactId>sentinelauth</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-security-oauth2-resource-server</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>jakarta.servlet</groupId>
+      <artifactId>jakarta.servlet-api</artifactId>
+      <scope>provided</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-webmvc</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-test</artifactId>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+</project>

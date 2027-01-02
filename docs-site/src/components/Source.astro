@@ -31,7 +31,13 @@ const code = from ? quickstart[from][path] : samples[`/src/code/${path}`];
 if (!code) throw new Error(`There is no ${from ?? "code"} file ${path}`);
 
 const ending = path.split(".").pop()!;
-const lang = ending === "local" ? "ini" : ending === "py" ? "python" : ending;
+const LANGUAGES: Record<string, string> = {
+  local: "ini",
+  properties: "ini",
+  py: "python",
+  cs: "csharp",
+};
+const lang = LANGUAGES[ending] ?? ending;
 ---
 
 <Code

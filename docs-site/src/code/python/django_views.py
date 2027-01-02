@@ -1,23 +1,11 @@
-from functools import wraps
-
 from django.http import JsonResponse
+from sentinelauth import SentinelAuth
+from sentinelauth.django import require_auth
 
-from sentinel_auth import read_token
-
-
-def sign_in_required(view):
-    @wraps(view)
-    def checked(request, *args, **kwargs):
-        request.claims = read_token(request.headers.get("Authorization"))
-        if request.claims is None:
-            return JsonResponse({"error": "Sign in first"}, status=401)
-        return view(request, *args, **kwargs)
-
-    return checked
+sentinel = SentinelAuth()  # one for the whole server
 
 
-@sign_in_required
+@require_auth(sentinel)
 def me(request):
-    return JsonResponse(
-        {"id": request.claims["sub"], "email": request.claims["email"]}
-    )
+    user = request.auth.user
+    return JsonResponse({"id": user.id, "email": user.email})
