@@ -1,4 +1,4 @@
-import { accountFrozen } from "./account";
+import { accountBlocked, accountFrozen } from "./account";
 import { and, count, eq, gte, sql } from "drizzle-orm";
 import { adminDb } from "../db";
 import { tenants } from "../db/schema";
@@ -45,6 +45,7 @@ import {
   verifyTransportConfirmToken,
   type ConfirmTokenCheckResult,
 } from "./refresh-issuance.service";
+import { emitEvent } from "./webhook-events.service";
 
 export interface LoginInput {
   tenantId: string;
@@ -73,6 +74,14 @@ type MfaReason =
   | "velocity_forced"
   | "wrong_passwords_new_device"
   | null;
+
+/** What customers' webhooks call them. */
+const CHALLENGE_REASONS = {
+  user_enrolled: "two_factor",
+  risk_threshold: "risk",
+  velocity_forced: "too_many_sign_ins",
+  wrong_passwords_new_device: "new_device_after_wrong_passwords",
+} as const;
 
 /** Wrong passwords in the last hour that make a new browser need a code. */
 const WRONG_PASSWORDS_BEFORE_CODE = 4;
@@ -216,7 +225,8 @@ async function lockUnchangedUser(
     current.passwordHash !== user.passwordHash ||
     current.mfaEnabled !== user.mfaEnabled ||
     current.mfaSecret !== user.mfaSecret ||
-    current.frozenAt !== null
+    current.frozenAt !== null ||
+    current.blockedAt !== null
   ) {
     throw new AuthenticationError(
       "Your account changed while you were signing in. Please try again."
@@ -245,6 +255,7 @@ export async function completeLogin(
     traceId,
     authMethod,
   } = input;
+  if (user.blockedAt) throw accountBlocked();
   if (user.frozenAt) throw accountFrozen({ userId: user.id });
   const tenant = input.tenant as {
     privateKeyEncrypted: string;
@@ -395,6 +406,9 @@ export async function completeLogin(
     score_source: scoreOutcome.source,
     model_version: scoreOutcome.modelVersion,
   };
+  // Without the engine the score is only a stand-in, which an app must not take
+  // for a real one.
+  const realScore = scoreOutcome.source === "model" ? riskScore : null;
   const riskThreshold = (tenant.settings?.riskThreshold as number) ?? 0.7;
 
   const mfaDecision = decideMfa({
@@ -458,11 +472,22 @@ export async function completeLogin(
           ...methodFeature,
         } as unknown as Record<string, number>,
       });
+      await emitEvent(
+        tenantDb,
+        { tenantId, userId: user.id },
+        "sign_in.challenged",
+        {
+          riskScore: realScore,
+          reason: CHALLENGE_REASONS[mfaDecision.reason!],
+          ipAddress: ipAddress ?? null,
+          userAgent: userAgent ?? null,
+        }
+      );
     });
 
     if (emailed) {
-      await sendCounted(tenantId, "existing", () =>
-        sendOtpEmail(user.email, rawOtp, "mfa_challenge")
+      await sendCounted(tenantId, "existing", (appName) =>
+        sendOtpEmail(user.email, rawOtp, "mfa_challenge", appName)
       );
     }
 
@@ -497,6 +522,9 @@ export async function completeLogin(
       tokenHash: hashToken(accessToken),
       isRevoked: false,
       expiresAt: new Date(Date.now() + parseExpiry(env.JWT_ACCESS_EXPIRY)),
+      userAgent,
+      ipAddress,
+      lastUsedAt: new Date(),
     });
     const refresh = await issueInitialRefreshToken({
       client,
@@ -530,6 +558,17 @@ export async function completeLogin(
         ...methodFeature,
       } as unknown as Record<string, unknown>,
     });
+    await emitEvent(
+      tenantDb,
+      { tenantId, userId: user.id },
+      "sign_in.succeeded",
+      {
+        riskScore: realScore,
+        codeAsked: false,
+        ipAddress: ipAddress ?? null,
+        userAgent: userAgent ?? null,
+      }
+    );
 
     //Update Login Hour Profile
     const hourProfile =
@@ -713,14 +752,19 @@ export async function refreshAccessToken(
       tenant.privateKeyEncrypted
     );
 
-    const newTokenHash = hashToken(accessToken);
-    const newExpiresAt = new Date(
-      Date.now() + parseExpiry(env.JWT_ACCESS_EXPIRY)
-    );
-    await client.query(
-      `UPDATE sessions SET token_hash = $1, expires_at = $2 WHERE id = $3 AND tenant_id = $4`,
-      [newTokenHash, newExpiresAt, rotated.sessionId, tenantId]
-    );
+    await tenantDb
+      .update(schema.sessions)
+      .set({
+        tokenHash: hashToken(accessToken),
+        expiresAt: new Date(Date.now() + parseExpiry(env.JWT_ACCESS_EXPIRY)),
+        lastUsedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(schema.sessions.id, rotated.sessionId),
+          eq(schema.sessions.tenantId, tenantId)
+        )
+      );
   });
 
   return {

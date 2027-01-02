@@ -20,7 +20,12 @@ import { randomUUID } from "crypto";
 import { hashToken, signJwt } from "../utils/jwt";
 import { env } from "../config/env";
 import { lookupIp } from "../lib/geoip";
-import { accountFrozen, logEvent, type Visitor } from "./account";
+import {
+  accountBlocked,
+  accountFrozen,
+  logEvent,
+  type Visitor,
+} from "./account";
 import { checkAndRecordDeviceFingerprint } from "./device-fingerprint.service";
 import { issueInitialRefreshToken } from "./refresh-issuance.service";
 import { sendOtpEmail } from "./email.service";
@@ -38,6 +43,7 @@ import {
   type OpenSignIn,
   type SecondStep,
 } from "./two-factor.service";
+import { emitEvent } from "./webhook-events.service";
 
 /** Whether this is the code emailed for this sign-in. Returns its id. */
 async function findEmailedCode(
@@ -129,8 +135,8 @@ export async function resendSignInCode(
     const { rawOtp, otpHash } = generateOtp(challengeId);
     // Sent before it is stored. Otherwise someone could pile up valid codes
     // while sending fails, and guess one of them.
-    await sendCounted(tenantId, "existing", () =>
-      sendOtpEmail(email, rawOtp, "mfa_challenge")
+    await sendCounted(tenantId, "existing", (appName) =>
+      sendOtpEmail(email, rawOtp, "mfa_challenge", appName)
     );
     const expiresAt = new Date(Date.now() + SIGN_IN_CODE_MS);
     await withTenant(tenantId, async (client: PoolClient) => {
@@ -329,6 +335,7 @@ async function completeSignIn(
       .limit(1)
       .for("no key update");
     if (!user) throw invalidChallenge();
+    if (user.blockedAt) throw accountBlocked();
     if (user.frozenAt) throw accountFrozen({ userId });
     await useUp(drizzle(client), user);
 
@@ -386,6 +393,9 @@ async function completeSignIn(
       tokenHash: hashToken(accessToken),
       isRevoked: false,
       expiresAt: new Date(Date.now() + parseExpiryMs(env.JWT_ACCESS_EXPIRY)),
+      userAgent,
+      ipAddress,
+      lastUsedAt: new Date(),
     });
 
     const { refreshToken, cookieMaxAgeSeconds } =
@@ -433,6 +443,20 @@ async function completeSignIn(
         completed_via: completedVia,
       } as unknown as Record<string, number>,
     });
+    await emitEvent(
+      tenantDb,
+      { tenantId, userId: user.id },
+      "sign_in.succeeded",
+      {
+        riskScore:
+          signInFeatures?.score_source === "model"
+            ? requestMeta.riskScore
+            : null,
+        codeAsked: true,
+        ipAddress: requestMeta.ipAddress,
+        userAgent: requestMeta.userAgent,
+      }
+    );
 
     return { accessToken, refreshToken, cookieMaxAgeSeconds };
   });

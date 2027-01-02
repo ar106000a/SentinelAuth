@@ -25,7 +25,7 @@ export const auditLogQuerySchema = z.object({
             .filter(Boolean)
         : undefined
     )
-    .pipe(z.array(eventTypeSchema).max(30).optional()),
+    .pipe(z.array(eventTypeSchema).max(100).optional()),
   fromDate: z.iso
     .datetime()
     .optional()

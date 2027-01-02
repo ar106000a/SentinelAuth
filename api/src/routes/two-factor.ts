@@ -43,6 +43,12 @@ export const noStore: MiddlewareHandler = async (c, next) => {
   await next();
 };
 
+/** Who asks. Customers call the API from our dashboard, users from an app. */
+export const visitorFor = (c: Context, { userId }: Account): Visitor => ({
+  ipAddress: userId === null ? clientIp(c) : visitorIp(c),
+  userAgent: userAgent(c),
+});
+
 /**
  * Two-factor settings, the same for an app's users and for customers' own
  * dashboard logins. `signedIn` checks the session, `accountOf` says whose it is.
@@ -52,10 +58,7 @@ export function twoFactorSettings(
   accountOf: (c: Context) => Account
 ): Hono {
   const routes = new Hono();
-  const visitor = (c: Context): Visitor => ({
-    ipAddress: accountOf(c).userId === null ? clientIp(c) : visitorIp(c),
-    userAgent: userAgent(c),
-  });
+  const visitor = (c: Context) => visitorFor(c, accountOf(c));
 
   // The access token doesn't carry the MFA flag, so apps ask for it here.
   routes.get("/status", signedIn, async (c) =>

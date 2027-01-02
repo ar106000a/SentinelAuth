@@ -17,6 +17,8 @@ export const users = pgTable("users", {
   // Someone reported a change to the account that wasn't theirs. Nobody can
   // sign in until the app's owner has sorted it out.
   frozenAt: timestamp("frozen_at"),
+  // The app's owner keeps this user out, until they say otherwise.
+  blockedAt: timestamp("blocked_at"),
   lastLoginAt: timestamp("last_login_at"),
   lastLoginIp: text("last_login_ip"),
   lastLoginLat: text("last_login_lat"),

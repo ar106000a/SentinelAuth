@@ -16,4 +16,6 @@ export const TENANT_TABLES = [
   "recovery_codes",
   "mfa_enrollments",
   "risk_checks",
+  "webhook_endpoints",
+  "webhook_deliveries",
 ] as const;

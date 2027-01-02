@@ -557,6 +557,11 @@ export default function QuickstartPage() {
               password guessing or notice sign-ins from unusual places.
             </li>
             <li>
+              Read <Link href="/edge-cases">when a real user looks risky</Link>:
+              what happens with VPNs, travel, new phones and when our risk
+              engine is down.
+            </li>
+            <li>
               Link your privacy policy: SentinelAuth processes your users&apos;
               sign-in data on your behalf (see our{" "}
               <Link href="/privacy">Privacy Policy</Link>).

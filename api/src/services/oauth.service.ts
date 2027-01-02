@@ -45,6 +45,7 @@ import {
   sendCounted,
   SignupsPausedError,
 } from "./metering.service";
+import { emitEvent } from "./webhook-events.service";
 
 export const GOOGLE_PROVIDER = "google";
 const STATE_TTL_SECONDS = 10 * 60;
@@ -474,6 +475,12 @@ async function resolveGoogleUser(
           removed_unverified_password: takeOver,
         },
       });
+      if (takeOver) {
+        await emitEvent(db, { tenantId, userId: existing.id }, "user.created", {
+          email: profile.email,
+          method: "google",
+        });
+      }
       return { kind: "user", userId: existing.id, linked: true };
     }
 
@@ -503,6 +510,10 @@ async function resolveGoogleUser(
       ipAddress: meta.ipAddress,
       userAgent: meta.userAgent,
       features: { auth_method: GOOGLE_PROVIDER },
+    });
+    await emitEvent(db, { tenantId, userId: created.id }, "user.created", {
+      email: profile.email,
+      method: "google",
     });
     return { kind: "user", userId: created.id, linked: false };
   });

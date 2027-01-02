@@ -1,3 +1,4 @@
+import { accountSecurity } from "./account-security";
 import { Context, Hono, type MiddlewareHandler } from "hono";
 import {
   AuthenticationError,
@@ -641,6 +642,14 @@ auth.post("/mfa/recover/finish", appCodeGuard, async (c) => {
 auth.route(
   "/mfa",
   twoFactorSettings(userAuth, (c) => ({
+    tenantId: c.get("tenantId"),
+    userId: c.get("userId"),
+  }))
+);
+
+auth.route(
+  "/",
+  accountSecurity(userAuth, (c) => ({
     tenantId: c.get("tenantId"),
     userId: c.get("userId"),
   }))

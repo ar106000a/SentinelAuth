@@ -1,6 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import {
+  GuideSections,
+  type GuideSection,
+} from "@/components/marketing/GuideSections";
 import { Snippet, trimCode } from "@/components/marketing/Snippet";
 import { DASHBOARD_URL } from "@/lib/env";
 import { PRICING } from "@/lib/pricing";
@@ -60,7 +64,7 @@ function Rows({
   );
 }
 
-const sections: { id: string; title: string; body: ReactNode }[] = [
+const sections: GuideSection[] = [
   {
     id: "first-check",
     title: "Your first check",
@@ -422,40 +426,7 @@ export default function RiskCheckGuidePage() {
         </p>
       </div>
 
-      <nav
-        aria-label="Contents"
-        className="mt-10 rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] p-6"
-      >
-        <h2 className="text-caption font-medium uppercase tracking-wide">
-          Contents
-        </h2>
-        <ol className="text-body mt-3 grid gap-1.5">
-          {sections.map((s) => (
-            <li key={s.id}>
-              <a
-                href={`#${s.id}`}
-                className="text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]"
-              >
-                {s.title}
-              </a>
-            </li>
-          ))}
-        </ol>
-      </nav>
-
-      {sections.map((s) => (
-        <section
-          key={s.id}
-          id={s.id}
-          aria-labelledby={`${s.id}-title`}
-          className="mt-12 scroll-mt-24 border-t border-[var(--color-border)] pt-8"
-        >
-          <h2 id={`${s.id}-title`} className="text-display-md">
-            {s.title}
-          </h2>
-          <div className="legal-prose mt-4">{s.body}</div>
-        </section>
-      ))}
+      <GuideSections sections={sections} />
     </article>
   );
 }

@@ -23,6 +23,10 @@ export const sessions = pgTable(
     isRevoked: boolean("is_revoked").notNull().default(false),
     expiresAt: timestamp("expires_at").notNull(),
     createdAt: timestamp("created_at").notNull().defaultNow(),
+    // For the list in which people recognise their devices.
+    userAgent: text("user_agent"),
+    ipAddress: text("ip_address"),
+    lastUsedAt: timestamp("last_used_at"),
     // Body-mode only: refresh-token family expiry.
     // NULL means this session was created in cookie mode and is not refreshable
     // in body mode — the user must sign in again after the flag is turned on.

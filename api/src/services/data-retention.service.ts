@@ -6,6 +6,7 @@
  *   - risk_logs (security log: IP, device, location) older than
  *     RISK_LOG_RETENTION_DAYS;
  *   - risk_checks (the same for apps with their own login), likewise;
+ *   - webhook_deliveries (what we sent to customers' servers) after 30 days;
  *   - device_fingerprints not seen for RISK_LOG_RETENTION_DAYS;
  *   - end-user sessions a day past their last possible expiry;
  *   - dashboard sessions past expiry;
@@ -30,6 +31,7 @@ export const RETENTION_INTERVAL_MS = 24 * 60 * 60 * 1000; // daily
 const PURGES = {
   risk_logs: `created_at < NOW() - ($1 || ' days')::interval`,
   risk_checks: `created_at < NOW() - ($1 || ' days')::interval`,
+  webhook_deliveries: `created_at < NOW() - INTERVAL '30 days'`,
   device_fingerprints: `last_seen_at < NOW() - ($1 || ' days')::interval`,
   // Over at whichever limit comes first. The privacy policy: within a day.
   sessions: `COALESCE(LEAST(refresh_idle_expires_at, refresh_absolute_expires_at), expires_at) < NOW() - INTERVAL '1 day'`,

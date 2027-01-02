@@ -24,6 +24,7 @@ import type {
   MfaVerifyResponse,
   RecoveryCodesResponse,
   RefreshResponse,
+  SessionInfo,
 } from "@sentinelauth/types";
 import {
   SessionManager,
@@ -48,6 +49,7 @@ export type {
   MfaVerifyResponse,
   RecoveryCodesResponse,
   RefreshResponse,
+  SessionInfo,
   TransportWire,
 } from "@sentinelauth/types";
 export type {
@@ -412,6 +414,60 @@ export class SentinelAuthCore extends EventTargetBase {
     return result;
   }
 
+  // ── Password & sessions ─────────────────────────────────────────────────────
+
+  /**
+   * Changes the signed-in user's password and signs out all their other
+   * devices. Asks for the current password, and for the authenticator app's
+   * `code` when two-factor is on. Accounts without a password (Google) set
+   * their first one with an `emailCode`, see `sendMfaEmailCode()`.
+   */
+  async changePassword(
+    accessToken: string | undefined,
+    change: MfaProof & { code?: string; newPassword: string }
+  ): Promise<{ message: string }> {
+    return this.http.post(
+      "/api/auth/change-password",
+      change,
+      await this.userHeader(accessToken)
+    );
+  }
+
+  /** Where the signed-in user is signed in, this device first. */
+  async getSessions(accessToken?: string): Promise<SessionInfo[]> {
+    const { sessions } = await this.http.get<{ sessions: SessionInfo[] }>(
+      "/api/auth/sessions",
+      await this.userHeader(accessToken)
+    );
+    return sessions;
+  }
+
+  /** Signs one other device out. For this one, use `logout()`. */
+  async endSession(
+    accessToken: string | undefined,
+    sessionId: string
+  ): Promise<{ message: string }> {
+    return this.http.post(
+      "/api/auth/sessions/end",
+      { sessionId },
+      await this.userHeader(accessToken)
+    );
+  }
+
+  /** Signs every other device out. Returns how many that were. */
+  async endOtherSessions(accessToken?: string): Promise<{ ended: number }> {
+    return this.http.post(
+      "/api/auth/sessions/end-others",
+      {},
+      await this.userHeader(accessToken)
+    );
+  }
+
+  private async userHeader(accessToken?: string) {
+    const token = accessToken ?? (await this.getValidAccessToken());
+    return { "X-User-Token": this.resolveToken(token ?? undefined) };
+  }
+
   // ── MFA setup & management ──────────────────────────────────────────────────
 
   /**
@@ -419,10 +475,10 @@ export class SentinelAuthCore extends EventTargetBase {
    * API, so the answer is the same on every device and domain.
    */
   async getMfaStatus(accessToken?: string): Promise<MfaStatusResponse> {
-    const token = accessToken ?? (await this.getValidAccessToken());
-    return this.http.get<MfaStatusResponse>("/api/auth/mfa/status", {
-      "X-User-Token": this.resolveToken(token ?? undefined),
-    });
+    return this.http.get<MfaStatusResponse>(
+      "/api/auth/mfa/status",
+      await this.userHeader(accessToken)
+    );
   }
 
   /**

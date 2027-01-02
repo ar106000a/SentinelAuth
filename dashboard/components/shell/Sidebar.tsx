@@ -9,6 +9,7 @@ import {
   Settings,
   Store,
   Users,
+  Webhook,
 } from "lucide-react";
 import { NavLink } from "./NavLink";
 import { PlanCard } from "./PlanCard";
@@ -29,6 +30,7 @@ const NAV_GROUPS = [
   ],
   [
     { href: "/app/api-keys", label: "API keys", icon: <KeyRound /> },
+    { href: "/app/webhooks", label: "Webhooks", icon: <Webhook /> },
     { href: "/app/settings", label: "Settings", icon: <Settings /> },
     { href: "/app/usage", label: "Usage and plan", icon: <Gauge /> },
   ],

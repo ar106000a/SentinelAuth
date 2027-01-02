@@ -22,5 +22,7 @@ declare module "hono" {
     /** Fewest tokens left in the rate-limit buckets charged so far. */
     rateLimitRemaining?: number;
     userId: string;
+    /** The session that asks: a user's, or a customer's dashboard session. */
+    sessionId: string;
   }
 }

@@ -17,6 +17,9 @@ const WHOLE_SITE = "";
 const PAGES = new Set([
   "/",
   "/quickstart",
+  "/risk-check",
+  "/webhooks",
+  "/edge-cases",
   "/pricing",
   "/about",
   "/contact",

@@ -120,6 +120,20 @@ export interface RecoveryCodesResponse {
   recoveryCodes: string[];
 }
 
+/** One of the signed-in user's open sessions. */
+export interface SessionInfo {
+  id: string;
+  /** The session that asks. */
+  current: boolean;
+  /** For people to recognise it by, such as "Chrome on macOS". */
+  device: string;
+  /** Where it signed in from. */
+  ipAddress: string | null;
+  createdAt: string;
+  /** When its tokens were last renewed. */
+  lastUsedAt: string;
+}
+
 export interface RefreshResponse {
   accessToken: string;
   refreshToken?: string;

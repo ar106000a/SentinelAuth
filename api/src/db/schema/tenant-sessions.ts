@@ -11,6 +11,9 @@ export const tenantSessions = pgTable(
     tokenHash: text("token_hash").notNull().unique(),
     expiresAt: timestamp("expires_at").notNull(),
     createdAt: timestamp("created_at").notNull().defaultNow(),
+    // For the list in which people recognise their devices.
+    userAgent: text("user_agent"),
+    ipAddress: text("ip_address"),
   },
   (t) => [index("tenant_sessions_tenant_idx").on(t.tenantId)]
 );

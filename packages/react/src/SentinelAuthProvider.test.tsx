@@ -79,6 +79,10 @@ describe("useSentinelAuth", () => {
     expect(typeof result.current.setupMfa).toBe("function");
     expect(typeof result.current.enableMfa).toBe("function");
     expect(typeof result.current.disableMfa).toBe("function");
+    expect(typeof result.current.changePassword).toBe("function");
+    expect(typeof result.current.getSessions).toBe("function");
+    expect(typeof result.current.endSession).toBe("function");
+    expect(typeof result.current.endOtherSessions).toBe("function");
     expect(typeof result.current.verifyMfa).toBe("function");
     expect(typeof result.current.verifyEmail).toBe("function");
   });

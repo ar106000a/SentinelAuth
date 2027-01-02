@@ -9,6 +9,7 @@ import {
   eq,
   inArray,
   isNull,
+  ne,
   type AnyColumn,
   type SQL,
 } from "drizzle-orm";
@@ -112,6 +113,22 @@ export async function updateAccount(
   }
 }
 
+export async function setPassword(
+  db: Db,
+  { tenantId, userId }: Account,
+  passwordHash: string
+): Promise<void> {
+  const set = { passwordHash, updatedAt: new Date() };
+  if (userId === null) {
+    await db.update(tenants).set(set).where(eq(tenants.id, tenantId));
+  } else {
+    await db
+      .update(users)
+      .set(set)
+      .where(and(eq(users.id, userId), eq(users.tenantId, tenantId)));
+  }
+}
+
 /** From here on only "forgot password" gives the account a password. */
 export async function clearPassword(db: Db, account: Account): Promise<void> {
   if (account.userId === null) {
@@ -131,16 +148,31 @@ export async function clearPassword(db: Db, account: Account): Promise<void> {
   }
 }
 
-export async function endSessions(db: Db, account: Account): Promise<void> {
+/** All of them, or all but the one someone is using to ask for it. */
+export async function endSessions(
+  db: Db,
+  account: Account,
+  { except }: { except?: string } = {}
+): Promise<void> {
   if (account.userId === null) {
     await db
       .delete(tenantSessions)
-      .where(eq(tenantSessions.tenantId, account.tenantId));
+      .where(
+        and(
+          eq(tenantSessions.tenantId, account.tenantId),
+          except === undefined ? undefined : ne(tenantSessions.id, except)
+        )
+      );
   } else {
     await db
       .update(sessions)
       .set({ isRevoked: true })
-      .where(ownedBy(sessions, account));
+      .where(
+        and(
+          ownedBy(sessions, account),
+          except === undefined ? undefined : ne(sessions.id, except)
+        )
+      );
   }
 }
 
@@ -190,6 +222,13 @@ export async function logEvent(
     features,
   });
 }
+
+/** Only for someone who already gave the right password. */
+export const accountBlocked = () =>
+  new ForbiddenError(
+    "This account can't sign in, because the app's team blocked it. Contact the app's support.",
+    "ACCOUNT_BLOCKED"
+  );
 
 /** Only for someone who already gave the right password. */
 export function accountFrozen({ userId }: Pick<Account, "userId">) {

@@ -30,6 +30,8 @@ import {
   deleteTenantUser,
   fetchTwoFactorStatus,
   resetUserTwoFactor,
+  setUserBlocked,
+  errorText,
   ApiError,
   type TenantUser,
   type PaginatedUsers,
@@ -53,7 +55,10 @@ export function UsersTable() {
   const [deleteError, setDeleteError] = useState<string | null>(null);
   /** The row whose panel is open. By ID, so the panel shows fresh data. */
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [resetError, setResetError] = useState<string | null>(null);
+  const [panelError, setPanelError] = useState<string | null>(null);
+  const [blockTarget, setBlockTarget] = useState<TenantUser | null>(null);
+  const [blocking, setBlocking] = useState(false);
+  const [blockError, setBlockError] = useState<string | null>(null);
   /** The user to reset, and whether you need your own app code for it. */
   const [resetTarget, setResetTarget] = useState<{
     user: TenantUser;
@@ -121,12 +126,38 @@ export function UsersTable() {
   };
 
   const openReset = async (user: TenantUser) => {
-    setResetError(null);
+    setPanelError(null);
     try {
       const { mfaEnabled } = await fetchTwoFactorStatus();
       setResetTarget({ user, needsCode: mfaEnabled });
     } catch {
-      setResetError("Couldn't open this. Try again.");
+      setPanelError("Couldn't open this. Try again.");
+    }
+  };
+
+  const block = async (user: TenantUser) => {
+    setBlocking(true);
+    setBlockError(null);
+    try {
+      await setUserBlocked(user.id, true);
+      toast({ variant: "success", title: "User blocked" });
+      setBlockTarget(null);
+      await load(query.search, query.page);
+    } catch (err) {
+      setBlockError(errorText(err));
+    } finally {
+      setBlocking(false);
+    }
+  };
+
+  const unblock = async (user: TenantUser) => {
+    setPanelError(null);
+    try {
+      await setUserBlocked(user.id, false);
+      toast({ variant: "success", title: "User unblocked" });
+      await load(query.search, query.page);
+    } catch (err) {
+      setPanelError(errorText(err));
     }
   };
 
@@ -216,13 +247,16 @@ export function UsersTable() {
                   <TableRow
                     key={user.id}
                     onOpen={() => {
-                      setResetError(null);
+                      setPanelError(null);
                       setSelectedId(user.id);
                     }}
                   >
                     <TableCell className="max-w-0 sm:w-1/2">
                       <span className="flex items-center gap-2">
                         <RowButton title={user.email}>{user.email}</RowButton>
+                        {user.blocked && (
+                          <Badge variant="danger">Blocked</Badge>
+                        )}
                         {user.frozen && <Badge variant="danger">Frozen</Badge>}
                         {!user.isVerified && (
                           <Badge variant="warning">Unverified</Badge>
@@ -277,14 +311,55 @@ export function UsersTable() {
 
       <UserPanel
         user={selected}
-        error={resetError}
+        error={panelError}
         onClose={() => setSelectedId(null)}
         onReset={(user) => void openReset(user)}
+        onBlock={(user) => {
+          if (user.blocked) {
+            void unblock(user);
+          } else {
+            setBlockError(null);
+            setBlockTarget(user);
+          }
+        }}
         onDelete={(user) => {
           setDeleteError(null);
           setDeleteTarget(user);
         }}
       />
+
+      <Dialog
+        open={!!blockTarget}
+        onOpenChange={(open) => !open && setBlockTarget(null)}
+        title="Block this user?"
+        description={
+          blockTarget
+            ? `${blockTarget.email} is signed out everywhere and can't sign in until you unblock them. Their account and data stay. If your own server checks access tokens itself, one they already have works for up to 15 more minutes.`
+            : undefined
+        }
+      >
+        {blockError && (
+          <p role="alert" className="text-caption text-[var(--color-danger)]">
+            {blockError}
+          </p>
+        )}
+        <div className="flex justify-end gap-2 pt-2">
+          <Button
+            variant="ghost"
+            onClick={() => setBlockTarget(null)}
+            disabled={blocking}
+          >
+            Cancel
+          </Button>
+          <Button
+            variant="danger"
+            onClick={() => blockTarget && void block(blockTarget)}
+            disabled={blocking}
+          >
+            {blocking ? "Blocking…" : "Block user"}
+          </Button>
+        </div>
+      </Dialog>
 
       <Dialog
         open={!!deleteTarget}

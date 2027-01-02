@@ -25,6 +25,7 @@ import {
   codeRefused,
   consumeToken,
 } from "../lib/otp-attempts";
+import { emitEvent } from "./webhook-events.service";
 
 export interface RegisterUserInput {
   tenantId: string;
@@ -38,7 +39,7 @@ export interface RegisterUserInput {
   sdkVersion?: string | null;
 }
 
-const MIN_PASSWORD_LENGTH = 8;
+export const MIN_PASSWORD_LENGTH = 8;
 
 export async function registerUser(
   input: RegisterUserInput
@@ -90,8 +91,8 @@ export async function registerUser(
   if (userId === null) return registerUser(input);
 
   try {
-    await sendCounted(tenantId, "signup", () =>
-      sendOtpEmail(email, rawOtp, "email_verification")
+    await sendCounted(tenantId, "signup", (appName) =>
+      sendOtpEmail(email, rawOtp, "email_verification", appName)
     );
   } catch (err) {
     // As if they had never signed up: the next try starts from the beginning.
@@ -172,8 +173,8 @@ export async function resendSignupCode(
 
   // Sent before it is stored: if that fails, the earlier code keeps working.
   const { rawOtp, otpHash } = generateOtp();
-  await sendCounted(tenantId, "signup", () =>
-    sendOtpEmail(user.email, rawOtp, "email_verification")
+  await sendCounted(tenantId, "signup", (appName) =>
+    sendOtpEmail(user.email, rawOtp, "email_verification", appName)
   );
   await withTenant(tenantId, async (client: PoolClient) => {
     const tenantDb = drizzle(client, { schema });
@@ -249,6 +250,10 @@ export async function verifyUserEmail(
       eventType: "email_verified",
       mfaTriggered: false,
       features: replaced ? { password_replaced: true } : null,
+    });
+    await emitEvent(tenantDb, { tenantId, userId: user.id }, "user.created", {
+      email,
+      method: "password",
     });
   });
   return { message: "Email Verified Successfully, You may now log in." };
@@ -337,8 +342,8 @@ async function sendResetCode(
 
   // Sent before it is stored: if that fails, the earlier code keeps working.
   const { rawOtp, otpHash } = generateOtp();
-  await sendCounted(tenantId, "existing", () =>
-    sendOtpEmail(email, rawOtp, "password_reset")
+  await sendCounted(tenantId, "existing", (appName) =>
+    sendOtpEmail(email, rawOtp, "password_reset", appName)
   );
   await withTenant(tenantId, async (client: PoolClient) => {
     const tenantDb = drizzle(client, { schema });
@@ -435,6 +440,7 @@ export async function userResetPassword(
       ipAddress: ipAddress ?? null,
       eventType: "password_reset_completed",
     });
+    await emitEvent(tenantDb, account, "user.password_changed", {});
   });
   await resetAccountLimits({ tenantId, userId: user.id });
   await resetLoginLimits({ to: tenantId, email });

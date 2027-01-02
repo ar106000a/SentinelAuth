@@ -35,7 +35,7 @@ describe("sendOtpEmail", () => {
   it("sends through SES from the configured address", async () => {
     send.mockResolvedValue({ MessageId: "m-1" });
 
-    await sendOtpEmail("user@example.com", "123456", "mfa_challenge");
+    await sendOtpEmail("user@example.com", "123456", "mfa_challenge", null);
 
     expect(SESv2Client).toHaveBeenCalledWith({ region: "ap-south-1" });
     expect(send).toHaveBeenCalledTimes(1);
@@ -43,16 +43,38 @@ describe("sendOtpEmail", () => {
     expect(input.FromEmailAddress).toBe("SentinelAuth <no-reply@example.com>");
     expect(input.Destination).toEqual({ ToAddresses: ["user@example.com"] });
     expect(input.Content.Simple.Subject.Data).toBe(
-      "Your SentinelAuth login code"
+      "Your SentinelAuth sign-in code"
     );
     expect(input.Content.Simple.Body.Html.Data).toContain("123456");
   });
+
+  it.each([
+    ["email_verification", "Confirm your email for Tom & Co"],
+    ["password_reset", "Your code to reset your Tom & Co password"],
+    ["mfa_challenge", "Your Tom & Co sign-in code"],
+    ["mfa_change", "Your code to change your Tom & Co account"],
+  ] as const)(
+    "names the app its users signed up for: %s",
+    async (purpose, subject) => {
+      send.mockResolvedValue({ MessageId: "m-1" });
+
+      await sendOtpEmail("user@example.com", "123456", purpose, "Tom & Co");
+
+      const { Subject, Body } = send.mock.calls[0][0].input.Content.Simple;
+      expect(Subject.Data).toBe(subject);
+      // Says who sent it: people know the app, not us.
+      expect(Body.Html.Data).toContain(
+        "SentinelAuth handles sign-in for Tom &amp; Co"
+      );
+      expect(Body.Html.Data).not.toContain("Welcome to SentinelAuth");
+    }
+  );
 
   it("lets SES failures reach the caller", async () => {
     send.mockRejectedValue(new Error("MessageRejected"));
 
     await expect(
-      sendOtpEmail("user@example.com", "123456", "email_verification")
+      sendOtpEmail("user@example.com", "123456", "email_verification", null)
     ).rejects.toThrow("MessageRejected");
   });
 
@@ -60,7 +82,7 @@ describe("sendOtpEmail", () => {
     env.EMAIL_TRANSPORT = "console";
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 
-    await sendOtpEmail("user@example.com", "654321", "password_reset");
+    await sendOtpEmail("user@example.com", "654321", "password_reset", null);
 
     expect(send).not.toHaveBeenCalled();
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("654321"));

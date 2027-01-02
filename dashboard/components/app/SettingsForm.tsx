@@ -22,7 +22,7 @@ import { EditableList } from "@/components/app/EditableList";
 import { GoogleSignInCard } from "@/components/app/GoogleSignInCard";
 import { MobileAppsCard } from "@/components/app/MobileAppsCard";
 import { RiskThresholdSlider } from "@/components/app/RiskThresholdSlider";
-import { TwoFactorCard } from "@/components/app/TwoFactorCard";
+import { YourLoginCards } from "@/components/app/YourLoginCards";
 import {
   fetchAnalyticsOverview,
   fetchTenantSettings,
@@ -238,8 +238,8 @@ export function SettingsForm({
                 title="Fail open on engine failure"
                 description={
                   f.failOpen
-                    ? "If the risk engine is unreachable, logins are allowed through unscored. Prioritizes availability over risk scoring."
-                    : "If the risk engine is unreachable, logins are blocked entirely. Prioritizes security over uptime."
+                    ? "While the risk engine is down, a login counts as 0.5: with a threshold above that, people get in as usual."
+                    : "While the risk engine is down, every login needs a code. Nobody is locked out, but each one sends an email."
                 }
               >
                 <Switch
@@ -293,7 +293,7 @@ export function SettingsForm({
 
       <TabPanel value="your-login" current={tab}>
         <Card>
-          <TwoFactorCard />
+          <YourLoginCards />
         </Card>
       </TabPanel>
 

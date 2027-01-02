@@ -153,6 +153,14 @@ role, row-level security; all idempotent), then serves.
   dc start api
   ```
 
+- **Restore test:** a backup counts once it was restored. If yours go to
+  `s3://<bucket>/postgres/`, this takes the newest one, restores it into a
+  temporary container and compares it with the live database, which it only reads:
+
+  ```bash
+  sudo deploy/restore-test.sh <bucket>
+  ```
+
 - **Retrain the model:** rebuild the `ai` image (`up -d --build ai`).
 - **Custom auth domains (cookie transport):** set `EDGE_SHARED_SECRET`
   (`openssl rand -hex 32`) and restart `api` and `caddy`. Tenants CNAME their

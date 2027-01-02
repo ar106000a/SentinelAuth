@@ -8,12 +8,13 @@ import {
   like,
   lte,
   sql,
+  type SQL,
 } from "drizzle-orm";
 import { riskLogs, users } from "../db/schema";
 import { adminDb } from "../db";
 import { escapeLike } from "../utils/sql";
 
-export interface AuditLogFilters {
+export interface AuditLogConditions {
   eventType?: string[];
   fromDate?: Date;
   toDate?: Date;
@@ -21,6 +22,8 @@ export interface AuditLogFilters {
   ip?: string;
   minRisk?: number;
   mfa?: boolean;
+}
+export interface AuditLogFilters extends AuditLogConditions {
   page: number;
   limit: number;
 }
@@ -47,12 +50,12 @@ export interface AuditLogPage {
   totalPages: number;
 }
 
-export async function getAuditLogs(
+/** The tenant's own events that match. Needs `users` joined. */
+export function auditLogWhere(
   tenantId: string,
-  filters: AuditLogFilters
-): Promise<AuditLogPage> {
-  const { eventType, fromDate, toDate, user, ip, minRisk, mfa, page, limit } =
-    filters;
+  filters: AuditLogConditions
+): SQL | undefined {
+  const { eventType, fromDate, toDate, user, ip, minRisk, mfa } = filters;
   const conditions = [eq(riskLogs.tenantId, tenantId)];
   if (eventType && eventType.length > 0) {
     conditions.push(inArray(riskLogs.eventType, eventType));
@@ -75,7 +78,15 @@ export async function getAuditLogs(
   if (toDate) {
     conditions.push(lte(riskLogs.createdAt, toDate));
   }
-  const where = and(...conditions);
+  return and(...conditions);
+}
+
+export async function getAuditLogs(
+  tenantId: string,
+  filters: AuditLogFilters
+): Promise<AuditLogPage> {
+  const { page, limit } = filters;
+  const where = auditLogWhere(tenantId, filters);
   const offset = (page - 1) * limit;
 
   //Fetching page results
