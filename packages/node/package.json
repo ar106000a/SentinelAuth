@@ -1,0 +1,96 @@
+{
+  "name": "@sentinelauth/node",
+  "version": "0.1.0",
+  "description": "SentinelAuth for your own backend: check access tokens, manage users, score sign-ins and verify webhooks. With middleware for Express, Fastify and Hono.",
+  "main": "dist/index.js",
+  "module": "dist/index.mjs",
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "tsup",
+    "dev": "tsup --watch",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src",
+    "test": "vitest run",
+    "prepublishOnly": "pnpm run build && pnpm run test"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "jose": "^6.0.0"
+  },
+  "peerDependencies": {
+    "fastify": "^5.0.0",
+    "hono": "^4.0.0"
+  },
+  "peerDependenciesMeta": {
+    "fastify": {
+      "optional": true
+    },
+    "hono": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.0",
+    "@types/node": "^20.19.0",
+    "express": "^5.0.0",
+    "fastify": "^5.0.0",
+    "hono": "^4.13.0",
+    "tsup": "^8.5.1",
+    "typescript": "^5.9.3",
+    "vite": "^8.1.7",
+    "vitest": "^4.1.12"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.mjs",
+      "require": "./dist/index.js"
+    },
+    "./express": {
+      "types": "./dist/express.d.ts",
+      "import": "./dist/express.mjs",
+      "require": "./dist/express.js"
+    },
+    "./fastify": {
+      "types": "./dist/fastify.d.ts",
+      "import": "./dist/fastify.mjs",
+      "require": "./dist/fastify.js"
+    },
+    "./hono": {
+      "types": "./dist/hono.d.ts",
+      "import": "./dist/hono.mjs",
+      "require": "./dist/hono.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "keywords": [
+    "authentication",
+    "auth",
+    "jwt",
+    "express",
+    "fastify",
+    "hono",
+    "webhooks",
+    "sentinelauth"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ar106000a/SentinelAuth.git",
+    "directory": "packages/node"
+  },
+  "homepage": "https://docs.sentinelauth.org/backend/node/",
+  "bugs": {
+    "url": "https://github.com/ar106000a/SentinelAuth/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

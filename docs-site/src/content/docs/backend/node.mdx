@@ -1,0 +1,111 @@
+---
+title: Node.js
+description: Check tokens, manage users, score sign-ins and verify webhooks with @sentinelauth/node.
+---
+
+import { Aside, Tabs, TabItem } from "@astrojs/starlight/components";
+import Source from "../../../components/Source.astro";
+
+```bash
+npm install @sentinelauth/node
+```
+
+Node 20 or later, with TypeScript types. Works with `import` and `require`.
+
+## Settings
+
+```ini title=".env"
+SENTINEL_JWKS_URL=https://api.sentinelauth.org/tenants/your-tenant-id/.well-known/jwks.json
+SENTINEL_SECRET_KEY=sk_your_key
+SENTINEL_WEBHOOK_SECRET=whsec_your_secret
+```
+
+You need only those you use: the JWKS URL for tokens, the secret key for users and risk checks, the webhook secret for webhooks. What is missing is named in an error when you first need it.
+
+<Source path="backend/sentinel.js" />
+
+## Who is calling
+
+<Tabs syncKey="node">
+<TabItem label="Express">
+<Source path="backend/express.js" />
+</TabItem>
+<TabItem label="Fastify">
+<Source path="backend/fastify.js" />
+</TabItem>
+<TabItem label="Hono">
+<Source path="backend/hono.js" />
+</TabItem>
+<TabItem label="NestJS">
+A guard, once:
+
+<Source path="backend/auth.guard.ts" />
+
+Then on every controller or route that needs it:
+
+<Source path="backend/me.controller.ts" />
+</TabItem>
+<TabItem label="Next.js">
+For pages of the same app, use [`@sentinelauth/nextjs`](/app/nextjs/) instead. This is for an API that other apps call:
+
+<Source path="backend/route.ts" title="app/api/me/route.ts" />
+</TabItem>
+</Tabs>
+
+Without a valid token they answer 401 with `{ "error": "Sign in first" }`. Anywhere else, `sentinel.authenticate(request)` takes a request or the header's text and returns the session or `null`:
+
+| Field | What it is |
+| --- | --- |
+| `user` | `{ id, email, isVerified }` |
+| `sessionId` | This sign-in |
+| `token` | The access token, for calling your other backends |
+| `expiresAt` | When it expires, in milliseconds since 1970 |
+
+## Users
+
+<Source path="backend/users.js" />
+
+All methods are in [Manage users](/backend/users/).
+
+## Risk checks
+
+```js
+const risk = await sentinel.risk.check({ userId, deviceId, ip });
+```
+
+For apps that keep their own login. `check()`, `reportOutcome()` and `reportFailure()` never throw and wait 2 seconds at most, so a problem on our side never stops your sign-in; `check()` then returns `null`. See [Risk check](/guides/risk-check/).
+
+## Webhooks
+
+```js
+const event = sentinel.webhooks.verify(rawBody, request.headers);
+```
+
+See [Webhooks](/guides/webhooks/).
+
+## Errors
+
+| Error | When |
+| --- | --- |
+| `SentinelAuthError` | Our API refused, or couldn't be reached. Has `status` (0 without an answer), [`code`](/reference/errors/) and, when you are too fast, `retryAfter` in seconds. |
+| `WebhookSignatureError` | The webhook isn't ours, or is too old. Answer with status 400. |
+| `SentinelAuthConfigError` | A setting is missing or can't be right. |
+
+An invalid token is not an error: you get `null`. When our keys can't be loaded, checking a token throws instead, because that says nothing about the token.
+
+## Options
+
+```js
+new SentinelAuth({
+  secretKey, // instead of SENTINEL_SECRET_KEY
+  jwksUrl, // instead of SENTINEL_JWKS_URL
+  webhookSecret, // instead of SENTINEL_WEBHOOK_SECRET; two in an array while you replace one
+  apiUrl, // instead of SENTINEL_API_URL, for your own SentinelAuth server
+  timeoutMs: 10_000, // how long to wait for answers about users
+  onRiskError: (error) => log(error), // failed risk checks; console.error by default
+});
+```
+
+<Aside type="caution" title="On a server only">
+  The secret key can read and delete all your users. Our API refuses it when a browser sends it.
+</Aside>

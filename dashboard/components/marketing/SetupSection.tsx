@@ -7,6 +7,7 @@ import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { CodeWindow } from "@/components/marketing/CodeWindow";
 import { CODE_CLASS, type CodeKind } from "@/lib/code-tokens";
+import { DOCS_URL } from "@/lib/env";
 
 type Seg = {
   text: string;
@@ -184,7 +185,7 @@ export function SetupSection() {
             no extra wiring required.
           </p>
           <Link
-            href="/quickstart"
+            href={`${DOCS_URL}/quickstart/`}
             className="text-body mt-6 inline-flex items-center gap-1.5 font-medium text-[var(--color-text-primary)] underline-offset-4 hover:underline"
           >
             Read the quickstart

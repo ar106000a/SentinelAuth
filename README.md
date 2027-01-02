@@ -6,7 +6,7 @@
 
 _Every login is scored in real time. MFA adapts to actual risk, not a checkbox._
 
-**[Website](https://sentinelauth.org)** • **[Live demo](https://demo.sentinelauth.org)** • **[Quickstart](https://sentinelauth.org/quickstart)** • **[npm](https://www.npmjs.com/package/@sentinelauth/react)**
+**[Website](https://sentinelauth.org)** • **[Live demo](https://demo.sentinelauth.org)** • **[Documentation](https://docs.sentinelauth.org)** • **[npm](https://www.npmjs.com/package/@sentinelauth/react)**
 
 [![CI](https://img.shields.io/badge/CI-passing-brightgreen?style=flat-square)](.github/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](#license)
@@ -144,8 +144,13 @@ SentinelAuth/
 │   └── src/components/       # Themeable, Shadow DOM login/OTP/MFA/register UI
 ├── packages/
 │   ├── types/                # Shared TypeScript types across all packages
-│   └── react/                  # React/Next.js wrapper (hooks + components)
+│   ├── react/                  # React wrapper (hooks + components)
+│   ├── nextjs/                 # Sessions on the customer's own Next.js server
+│   ├── expo/                   # Sign-in inside Expo and React Native apps
+│   ├── node/                   # For backends: tokens, users, risk checks, webhooks
+│   └── create-sentinelauth/    # The one-command setup
 ├── dashboard/               # Tenant management dashboard (Next.js)
+├── docs-site/               # docs.sentinelauth.org (Starlight)
 ├── reference-app/           # Ledgerline, a complete demo app using the SDK
 ├── sample-app/              # Minimal integration test bed
 ├── deploy/                  # Production stack: compose file, Caddy, guide
@@ -190,10 +195,11 @@ missing pages, and writes instructions for your AI assistant for the rest. Or by
 ```bash
 npm install @sentinelauth/react   # React / Next.js
 npm install @sentinelauth/sdk     # any framework, Web Components
+npm install @sentinelauth/node    # your Node backend
 ```
 
-See [packages/react/README.md](packages/react/README.md) and
-[sdk/README.md](sdk/README.md). [reference-app](reference-app) (Ledgerline) is a
+The guides are at [docs.sentinelauth.org](https://docs.sentinelauth.org).
+[reference-app](reference-app) (Ledgerline) is a
 complete example.
 
 ### Contributing workflow

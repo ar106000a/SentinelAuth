@@ -1,0 +1,87 @@
+---
+title: React
+description: The provider, hooks, guards and components of @sentinelauth/react.
+---
+
+```bash
+npm install @sentinelauth/react
+```
+
+For React 18 and 19, with Next.js, Vite or any other bundler. The [quickstart](/quickstart/) has complete pages to copy; this page lists the parts.
+
+## The provider
+
+```tsx
+<SentinelAuthProvider
+  apiUrl="https://api.sentinelauth.org"
+  publishableKey="pk_your_key"
+>
+  <App />
+</SentinelAuthProvider>
+```
+
+| Prop | What it does |
+| --- | --- |
+| `apiUrl` | The address of our API |
+| `publishableKey` | Your `pk_…` key |
+| `appearance` | The look of every component inside. See [Styling](/app/styling/). |
+| `storage` | Your own place for the refresh token, instead of `localStorage` |
+
+## useAuth()
+
+```tsx
+const { status, isLoaded, isSignedIn, user, signOut, getToken } = useAuth();
+```
+
+| | What it is |
+| --- | --- |
+| `status` | `loading`, `authenticated` or `unauthenticated` |
+| `user` | `{ id, email, tenantId, isVerified, expiresAt }`, or `null` |
+| `getToken()` | A valid access token, renewed if needed, or `null` |
+| `signOut()` | Ends the session. Never throws. |
+
+It updates on sign-in, renewal, sign-out in any tab, and when the session ends.
+
+```tsx
+const token = await getToken();
+await fetch("/api/invoices", {
+  headers: { Authorization: `Bearer ${token}` },
+});
+```
+
+## Guards
+
+- `<SignedIn>` and `<SignedOut>` show their children only in that state.
+- `<RequireAuth fallback redirectTo onUnauthenticated>` shows `fallback` while the session is restored, then its children. Without a session it redirects, or calls `onUnauthenticated` once.
+
+They hide pages; they don't protect data. Your backend must [check the token](/backend/verify-tokens/).
+
+## Components
+
+| Component | Props, besides `className`, `style` and `appearance` |
+| --- | --- |
+| `SentinelAuthLoginFlow` | `onSuccess`, `onError`, `onForgotPassword` |
+| `SentinelAuthRegisterFlow` | `onSuccess`, `onError` |
+| `SentinelAuthPasswordResetFlow` | `onSuccess`, `onError` |
+| `SentinelAuthMfaSetup` | `onSuccess`. Shows its own button first. |
+| `SentinelAuthRecoveryCodes` | `onRenewed`. Shows nothing while two-factor is off. |
+| `SentinelAuthMfaDisable` | `onSuccess`, `onError` |
+| `SentinelAuthLogoutButton` | `label`, `onSuccess`, `onError` |
+
+The sign-in flow also takes care of emailed codes, two-factor, recovery codes, Google and unconfirmed email addresses.
+
+## Your own forms
+
+`useSentinelAuth()` has every method of the [JavaScript client](/app/javascript/#the-client), such as `login()`, `signInWithGoogle()`, `changePassword()` and `getSessions()`, and the client itself as `sdk`.
+
+```tsx
+const { login } = useSentinelAuth();
+```
+
+## Server-side rendering
+
+The components appear once the browser has loaded them. During server rendering they output nothing, so show a skeleton if the page would jump (`RequireAuth`'s `fallback`, or `status === "loading"`). They work with `output: "export"` too.
+
+## Good to know
+
+All tabs of a browser share one session. Signing out in one signs out all of them, and two users can't be signed in to your app in one browser profile at the same time.

@@ -1,0 +1,92 @@
+---
+// The parts of SentinelAuth and an app that uses it, and who talks to whom.
+const box = (x: number, y: number, title: string, text: string) => ({
+  x,
+  y,
+  title,
+  text,
+});
+const boxes = [
+  box(0, 0, "Your app", "Browser or phone"),
+  box(0, 190, "Your backend", "Any language"),
+  box(280, 0, "SentinelAuth API", "Passwords, sessions"),
+  box(280, 190, "Risk engine", "Scores each sign-in"),
+];
+---
+
+<figure>
+  <svg
+    viewBox="-2 -2 464 264"
+    role="img"
+    aria-label="Your app signs in at the SentinelAuth API with the publishable key and gets tokens. It sends the access token to your backend, which checks it with our public keys. The API asks the risk engine for a score and sends webhooks to your backend."
+  >
+    <defs>
+      <marker
+        id="tip"
+        viewBox="0 0 8 8"
+        refX="7"
+        refY="4"
+        markerWidth="7"
+        markerHeight="7"
+        orient="auto-start-reverse"
+      >
+        <path d="M0 0 8 4 0 8z" fill="var(--sl-color-gray-3)"></path>
+      </marker>
+    </defs>
+    {
+      boxes.map((b) => (
+        <g transform={`translate(${b.x} ${b.y})`}>
+          <rect width="180" height="70" rx="10" />
+          <text x="90" y="31" class="title">
+            {b.title}
+          </text>
+          <text x="90" y="52">{b.text}</text>
+        </g>
+      ))
+    }
+    <g class="lines">
+      <path d="M182 35H277" marker-start="url(#tip)" marker-end="url(#tip)"
+      ></path>
+      <path d="M90 72V187" marker-end="url(#tip)"></path>
+      <path d="M370 72V187" marker-start="url(#tip)" marker-end="url(#tip)"
+      ></path>
+      <path d="M300 72 165 187" marker-end="url(#tip)"></path>
+    </g>
+    <text x="230" y="24">signs in,</text>
+    <text x="230" y="53">gets tokens</text>
+    <text x="98" y="118" style="text-anchor: start">access token</text>
+    <text x="378" y="134" style="text-anchor: start">score</text>
+    <text x="240" y="150" style="text-anchor: start">keys, webhooks</text>
+  </svg>
+</figure>
+
+<style>
+  figure {
+    margin-block: 2rem;
+  }
+  svg {
+    display: block;
+    width: 100%;
+    max-width: 36rem;
+    height: auto;
+  }
+  rect {
+    fill: var(--sl-color-gray-6);
+    stroke: var(--sl-color-hairline);
+  }
+  text {
+    fill: var(--sl-color-gray-3);
+    font-size: 13px;
+    text-anchor: middle;
+  }
+  .title {
+    fill: var(--sl-color-white);
+    font-size: 15px;
+    font-weight: 600;
+  }
+  .lines path {
+    fill: none;
+    stroke: var(--sl-color-gray-3);
+    stroke-width: 1.3;
+  }
+</style>

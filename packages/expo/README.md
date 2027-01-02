@@ -119,7 +119,7 @@ if (token) {
 
 It is a signed JWT. Check it with the keys at
 `https://api.sentinelauth.org/tenants/<your tenant id>/.well-known/jwks.json`, as
-in the [quickstart](https://sentinelauth.org/quickstart).
+in [Verify access tokens](https://docs.sentinelauth.org/backend/verify-tokens/).
 
 ## Your own look
 

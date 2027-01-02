@@ -1,0 +1,65 @@
+---
+title: When a real user looks risky
+description: What happens when your users travel, use a VPN, change phones, share an office or wait for a code, and when our risk engine is down.
+---
+
+A risk score is a guess, and some of your users will do things that look like an attack. This is what happens to them. It assumes the default threshold of 0.7; a lower one asks for codes more often.
+
+## VPNs
+
+Connecting to a VPN in another country looks like impossible travel: two places, and too little time between the sign-ins to fly there. At the default threshold that asks for a code, also on a device we know. Switching the VPN off again is the same jump back.
+
+A VPN that stays on, or one in the same city, changes nothing. We don't keep a list of VPN addresses, and using one isn't a signal in itself.
+
+## Travel
+
+We compare the distance to the last sign-in with the time since then. A trip that a plane can make isn't impossible travel, so someone who lands and opens your app on their own phone is normally let through. A new device at the new place can need a code.
+
+IP addresses are located roughly, so we leave out the first 100 km. When all we know about an address is its country, we don't measure distances inside that country.
+
+## New phones and browsers
+
+A new device at a usual time and place is normally let through. It counts together with other things: an unusual hour, a far-away place or wrong passwords just before.
+
+On websites we recognise a browser by its properties, not by a cookie. Clearing cookies doesn't make it new, but a big browser or system update can. Browsers that block this are treated as unrecognised after several wrong passwords, and otherwise not held back.
+
+Someone with an authenticator app who lost their phone signs in with a recovery code. Without those, you reset their two-factor under **Users** in the dashboard.
+
+## Shared offices, schools and mobile networks
+
+Many people behind one address is normal and doesn't raise anyone's risk. Each user is compared only with their own earlier sign-ins.
+
+What an address does share is the limit on wrong passwords. After many of them in a few minutes, sign-ins from that address stop for half an hour (error `RATE_LIMITED`, with a `Retry-After` header). Someone's own typos stop counting once they get in.
+
+If your own server calls the API, pass on each visitor's address. Otherwise all your users look like one. The [Next.js package](/app/nextjs/#in-production-the-visitors-address) does this for you; elsewhere see [Signing in from your own server](/reference/limits/#signing-in-from-your-own-server).
+
+## Night shifts and irregular hours
+
+There are no "bad" hours. We learn each user's own, and until about ten sign-ins they count for less. Someone who signs in at all times of day has no unusual hour.
+
+An unusual hour alone doesn't reach the default threshold. Together with a new device it can.
+
+## First sign-ins, and people who come back after months
+
+A first sign-in has nothing to be compared with and gets a low score. Coming back after a long time on a known device is normally fine; on a new device and at an unusual hour it can need a code.
+
+## Codes that arrive late
+
+A code works for 10 minutes. "Send a new code" can be used twice for each sign-in, and the earlier codes of that sign-in keep working, so it doesn't matter which email arrives first. After five wrong codes the sign-in starts again.
+
+The emails carry your app's name and come from SentinelAuth. If your users don't get them, have them look in spam, and [tell us](https://sentinelauth.org/contact).
+
+## When our risk engine is down
+
+Passwords, codes and sessions don't need it. Only the score is missing, and you choose what happens then, under **Settings → Risk**:
+
+- **Fail open** (the default): the sign-in counts as 0.5. With a threshold above that, people get in as usual. Users with two-factor on still need their code.
+- **Fail closed**: the sign-in counts as 1, so everyone needs a code. Nobody is locked out, but every sign-in sends an email.
+
+Either way, the limits on wrong passwords still hold, and the audit log marks these sign-ins as not scored by the model.
+
+## Too many people are asked for a code
+
+Open the sign-in under **Audit logs**: it shows the score and what was unusual. If it is always the same harmless thing, raise the threshold a little under **Settings → Risk**. The page shows how many of your recent sign-ins reached it.
+
+A risky sign-in is never refused for its score. The worst case is a code by email or from the user's app.

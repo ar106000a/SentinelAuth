@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { LogoMark } from "@/components/brand/LogoMark";
 import { Github, Twitter, Linkedin } from "lucide-react";
+import { DOCS_URL } from "@/lib/env";
 import { SITE } from "@/lib/site";
 
 const FOOTER_COLUMNS = [
@@ -9,10 +10,8 @@ const FOOTER_COLUMNS = [
     links: [
       { href: "/#features", label: "Features" },
       { href: "/#how-it-works", label: "How it works" },
-      { href: "/quickstart", label: "Quickstart" },
-      { href: "/risk-check", label: "Risk check API" },
-      { href: "/webhooks", label: "Webhooks" },
-      { href: "/edge-cases", label: "Edge cases" },
+      { href: DOCS_URL, label: "Documentation" },
+      { href: `${DOCS_URL}/guides/risk-check/`, label: "Risk check API" },
       { href: "/pricing", label: "Pricing" },
       { href: "/#security", label: "Security" },
     ],

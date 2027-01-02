@@ -1,0 +1,146 @@
+---
+title: Risk check
+description: Keep your own login and ask only how risky a sign-in looks.
+sidebar:
+  badge:
+    text: Beta
+    variant: note
+---
+
+import { Aside, Tabs, TabItem } from "@astrojs/starlight/components";
+import Source from "../../../components/Source.astro";
+import { PRICING } from "../../../../../dashboard/lib/pricing";
+import { RISK_CURL } from "../../../../../dashboard/lib/risk-check-files";
+import { Code } from "@astrojs/starlight/components";
+
+export const monthly = PRICING.RISK_CHECKS_PER_MONTH.toLocaleString("en-US");
+
+Your server sends one request after each correct password. We compare the sign-in with that user's earlier ones and answer with a score and what was unusual. We only report: your app decides what happens. Your login stays as it is, and there is no script to add to your pages.
+
+## Your first check
+
+[Sign up](https://dashboard.sentinelauth.org/register), copy your secret key (`sk_…`) from **API keys** and keep it on your server. Then:
+
+<Code code={RISK_CURL.trim()} lang="bash" />
+
+```json title="Answer"
+{
+  "success": true,
+  "data": {
+    "id": "0b9f7c0e-5d0e-4c53-a0c4-8f7f0c2f3f55",
+    "score": null,
+    "status": "no_history",
+    "signals": [],
+    "history": "none",
+    "missing": [],
+    "modelVersion": null
+  },
+  "timestamp": "2027-01-20T09:00:00.000Z"
+}
+```
+
+There is no score yet, because there is nothing to compare this user's first sign-in with. Send it once more and you get one.
+
+## In your login
+
+Ask **after the password was right** and before you start the session. Report wrong passwords too: several of them just before a sign-in are one of the strongest signs of guessing.
+
+<Tabs syncKey="lang">
+<TabItem label="Node.js">
+With [`@sentinelauth/node`](/backend/node/) in an Express app:
+
+<Source path="risk/login.js" />
+
+It uses `cookie-parser`. Behind a proxy, set Express's `trust proxy` so that `req.ip` is the visitor and not the proxy.
+</TabItem>
+<TabItem label="Python">
+<Source path="python/risk.py" />
+
+Call `check_sign_in()` after the password check, and send `"completed": True` with it while you only watch.
+</TabItem>
+</Tabs>
+
+This version only watches. Leave it for about four weeks, then look at **Risk check** in the dashboard: it shows what a limit would have done to your real sign-ins.
+
+## React to a risky sign-in
+
+The score protects nobody until your app reacts to it. You don't need two-factor authentication for that. From least work to most:
+
+- **Look at it** in our dashboard.
+- **Email the user**: "New sign-in. Was this you?" Yes: report `challenge_passed`. No: end the sessions, have them choose a new password and report `account_takeover`.
+- **Ask for the password again** before that session changes the email address, the password or a payout.
+- **Email a code** before you let them in, only for risky sign-ins. One extra page, and nothing to set up for your users.
+
+The last one in code:
+
+<Source path="risk/login-with-code.js" title="login.js" />
+
+When the code comes back:
+
+<Source path="risk/verify-code.js" />
+
+<Aside type="caution" title="Never lock an account on the score alone">
+  Anyone can type wrong passwords for someone else's account. Some real users will look risky too: people who turn a VPN on and off, teams that share one account, and people who open sign-in links inside their mail app. Asking for a code is better than refusing.
+</Aside>
+
+Ask for a code on `new_device` together with `failed_attempts` whatever the score is, as above.
+
+## What you send
+
+| Field | What it is |
+| --- | --- |
+| `userId` | Your own ID for the user, as text or a whole number. No email address: send another ID or a hash. |
+| `deviceId` | A random ID of 16 to 128 characters that your server keeps in an HttpOnly cookie, or your app on the phone. |
+| `ip` | The visitor's address, IPv4 or IPv6. Not your server's or proxy's. |
+| `userAgent` | Optional: the browser. Kept with the check; it doesn't change the score. |
+| `completed` | Optional. `true` when this sign-in goes through whatever we answer. Otherwise report the outcome afterwards. |
+
+Retrying a call yourself? Send the same `Idempotency-Key` header with it: you get the first answer again and it counts once. Our Node.js package does that.
+
+## What you get
+
+| Field | What it is |
+| --- | --- |
+| `score` | From 0 to 1, higher is riskier, or `null`. It orders sign-ins by risk; it is not a probability. |
+| `status` | `scored`, or why there is no score: `no_history`, `engine_unavailable` or `limit_reached` |
+| `signals` | What was unusual: `new_device`, `impossible_travel`, `unusual_hour`, `failed_attempts`, `many_addresses`, `long_inactive`. For you, not for the person signing in: it would tell an attacker what to change. |
+| `history` | How well we know the user: `none`, `short` or, from ten sign-ins on, `enough` |
+| `missing` | `location` when we have none for the address, so travel can't be seen |
+| `modelVersion` | Which model gave the score. Don't compare scores of two versions. |
+| `id` | For reporting the outcome. `null` with `limit_reached`. |
+
+All of these come with status 200. We answer within about a second even when our risk engine is down. For everything else, such as a network error, let the sign-in go on.
+
+## Tell us how it ended
+
+We learn a user's devices, hours and places only from sign-ins that went through, so without outcomes there is never a score.
+
+| Outcome | When | Do we learn from it? |
+| --- | --- | --- |
+| `completed` | They got in and you didn't ask for anything. | Yes, unless the score was 0.7 or more |
+| `challenge_passed` | They passed your code, or said that it was them. | Yes |
+| `challenge_failed` | They didn't pass it. | No |
+| `account_takeover` | It wasn't the user. Also in the dashboard. | No, and we forget that device |
+
+The first three are accepted for 7 days, a takeover for as long as we keep the check. `completed` and `challenge_failed` can still become `challenge_passed`.
+
+## Before you rely on it
+
+- **Call it after the password check**, never before. Otherwise strangers who only know a username teach us that user's habits.
+- **Send the visitor's IP address** as your own proxy reports it. Don't take any `X-Forwarded-For` that a browser sends: the visitor could choose their own place.
+- **Keep the device cookie at sign-out.** If you clear it, every sign-in is a new device.
+- **Wait for the call on serverless hosts**, or use their way of running code after the response. The function stops once it has answered, and an unfinished call is lost.
+- **Use a second app for staging.** With one key, user 42 of both shares one history.
+- **Leave out** token refreshes, and support staff who sign in as a user.
+- **Call it once at sign-up**, with `completed: true`. The first real sign-in then has something to be compared with.
+- **Is your website on another domain than your API?** Browsers may drop the cookie. Keep the random ID in the website's local storage and send it with the login.
+
+## Limits, price and your users' data
+
+The risk check is in beta and free, up to {monthly} checks a month for each app and 20 a second. After that you get `limit_reached` and no score until the next month. We'll email you at least 30 days before the price changes.
+
+We store what you send for each check, with an approximate location and the score, for 12 months. The device ID is stored only as a hash. We don't train our model on it. Name us in your privacy notice (see our [Privacy Policy](https://sentinelauth.org/privacy) and [Terms](https://sentinelauth.org/terms)).
+
+When one of your users deletes their account, call `sentinel.risk.deleteUser(userId)`, or delete them in the dashboard. It deletes everything we have about them.
+
+Every call is in the [API reference](/api/).

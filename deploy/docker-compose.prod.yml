@@ -8,7 +8,7 @@
 # rest apart, so that a hole in one service doesn't open the others:
 #
 #   internet  Caddy and the API, the only ones that need it.
-#   web       Caddy, the two websites and the API.
+#   web       Caddy, the websites and the API.
 #   data      The API with Postgres, Redis and the AI engine.
 #
 # `web` and `data` are internal: what runs only there can't reach the internet
@@ -155,9 +155,16 @@ services:
         # The website's own address is the first of SITE_DOMAINS, if there is one.
         NEXT_PUBLIC_SITE_URL: https://${SITE_DOMAINS:-${DASHBOARD_DOMAIN}}
         NEXT_PUBLIC_DASHBOARD_URL: https://${DASHBOARD_DOMAIN}
+        NEXT_PUBLIC_DOCS_URL: https://${DOCS_DOMAIN:-docs.sentinelauth.org}
     environment:
       API_INTERNAL_URL: http://api:3000
     depends_on: [api]
+
+  docs:
+    <<: *website
+    build:
+      context: ..
+      target: docs
 
   reference-app:
     <<: *website
@@ -187,6 +194,7 @@ services:
       DASHBOARD_DOMAIN: ${DASHBOARD_DOMAIN}
       # http:// so Caddy doesn't ask for a certificate when it is unused.
       SITE_DOMAINS: ${SITE_DOMAINS:-http://site.invalid}
+      DOCS_DOMAIN: ${DOCS_DOMAIN:-http://docs.invalid}
       DEMO_DOMAIN: ${DEMO_DOMAIN:-demo.invalid}
       DEMO_EXTRA_DOMAIN: ${DEMO_EXTRA_DOMAIN:-}
       ACME_EMAIL: ${ACME_EMAIL}
@@ -196,7 +204,7 @@ services:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
-    depends_on: [api, dashboard]
+    depends_on: [api, dashboard, docs]
 
 networks:
   internet:

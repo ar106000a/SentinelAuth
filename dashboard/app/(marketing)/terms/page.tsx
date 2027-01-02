@@ -4,6 +4,7 @@ import { LegalPage, type LegalSection } from "@/components/marketing/LegalPage";
 import { LEGAL } from "@/lib/legal";
 import { PRICING, usd } from "@/lib/pricing";
 import { SITE } from "@/lib/site";
+import { DOCS_URL } from "@/lib/env";
 
 export const metadata: Metadata = {
   title: "Terms of Service · SentinelAuth",
@@ -114,8 +115,9 @@ const sections: LegalSection[] = [
           <li>Follow the laws that apply to your app and your users.</li>
         </ul>
         <p>
-          If you use the <Link href="/risk-check">risk check API</Link> with
-          your own login, you also agree to:
+          If you use the{" "}
+          <Link href={`${DOCS_URL}/guides/risk-check/`}>risk check API</Link>{" "}
+          with your own login, you also agree to:
         </p>
         <ul>
           <li>

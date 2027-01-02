@@ -23,6 +23,7 @@ import { Panel } from "@/components/ui/Panel";
 import { SettingRow } from "@/components/ui/SettingRow";
 import { publicApiUrl } from "@/lib/setup-command";
 import { useToast } from "@/lib/toast";
+import { DOCS_URL } from "@/lib/env";
 
 type Action = "secret" | "old-secret" | "publishable" | "signing";
 
@@ -221,7 +222,7 @@ export function ApiKeysManager() {
             <>
               Everything the{" "}
               <Link
-                href="/quickstart"
+                href={`${DOCS_URL}/quickstart/`}
                 className="text-[var(--color-text-primary)] underline underline-offset-2"
               >
                 quickstart

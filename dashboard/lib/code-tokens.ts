@@ -63,3 +63,7 @@ export function envTokens(code: string): CodeToken[] {
     ];
   });
 }
+
+/** The text exactly as shown and copied. */
+export const trimCode = (code: string) =>
+  code.replace(/^\n/, "").replace(/\s+$/, "");

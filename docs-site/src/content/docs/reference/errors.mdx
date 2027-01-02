@@ -1,0 +1,75 @@
+---
+title: Errors
+description: Every error code of the API, and what to do about it.
+---
+
+Every error has the same shape:
+
+```json
+{
+  "success": false,
+  "error": {
+    "message": "This app doesn't allow sign-ins from https://example.com. …",
+    "code": "ORIGIN_NOT_ALLOWED"
+  },
+  "timestamp": "2027-01-20T09:00:00.000Z"
+}
+```
+
+In our packages it is a `SentinelAuthError` with the same `message` and `code`. Write your code against `code`: messages may change. Messages are written for people and can be shown.
+
+## While you set up
+
+| Code | Status | What to do |
+| --- | --- | --- |
+| `ORIGIN_NOT_ALLOWED` | 403 | Add your app's address under **Settings → Allowed origins**. It has to match exactly. |
+| `APP_NOT_ALLOWED` | 403 | Add the mobile app's ID under **Settings → Mobile apps**. |
+| `SECRET_KEY_IN_BROWSER` | 403 | A browser sent `sk_…`. Use the publishable key there, and roll the secret key. |
+| `PUBLISHABLE_KEY_SERVER_USE` | 403 | A server sent `pk_…`. Use the secret key there. |
+| `SECRET_KEY_REQUIRED` | 403 | The server API needs `sk_…`. If you send it, that key was made when one key did everything: roll it once. |
+| `HOST_MISMATCH` | 403 | With cookies on a custom domain, requests have to go to that domain. Our client does this by itself. |
+
+## Signing up and in
+
+| Code | Status | What it means |
+| --- | --- | --- |
+| `VALIDATION_ERROR` | 400 | A field is missing or wrong. The message says which. |
+| `AUTHENTICATION_ERROR` | 401 | Wrong email or password, a wrong code, or an access token that no longer counts |
+| `EMAIL_NOT_VERIFIED` | 403 | The password was right, but the email isn't confirmed. We sent a new code; see [your own forms](/app/javascript/#your-own-forms). |
+| `BOT_CHECK_FAILED` | 403 | The [bot check](/guides/bot-check/) wasn't passed. |
+| `MFA_CODE_USED` | 401 | Each code of an authenticator app works once. Wait for the next one. |
+| `OAUTH_CODE_INVALID` | 401 | The way back from Google took too long. Start again. |
+| `REFRESH_TOKEN_MISSING`, `REFRESH_TOKEN_INVALID` | 401 | The session has ended. Our client then signs the user out. |
+| `ACCOUNT_BLOCKED` | 403 | You blocked this user. |
+| `ACCOUNT_FROZEN` | 403 | The user reported a change that wasn't theirs. |
+| `SIGNUPS_PAUSED` | 403 | Your app reached a limit of its plan, so it takes no new users. |
+| `EMAIL_LIMIT_REACHED` | 503 | Your app used up its emails for this month. |
+| `APP_SUSPENDED` | 403 | Your SentinelAuth account is suspended or closed. |
+
+## Changing an account
+
+| Code | Status | What it means |
+| --- | --- | --- |
+| `PASSWORD_REQUIRED` | 400 | This change needs the user's password. |
+| `EMAIL_CODE_REQUIRED` | 400 | The account has no password (Google), so it needs an emailed code. |
+| `EMAIL_UNAVAILABLE` | 503 | We couldn't send the email about the change, so nothing was changed. Try again. |
+| `ACCOUNT_DELETION_OFF` | 403 | Users can delete their own account only once you registered a mobile app. |
+
+## Server API
+
+| Code | Status | What it means |
+| --- | --- | --- |
+| `NOT_FOUND` | 404 | There is no such user, session, check or address. |
+| `OUTCOME_ALREADY_SET` | 409 | This check already has another outcome. |
+| `OUTCOME_TOO_LATE` | 409 | Outcomes are accepted for 7 days. |
+
+## Anywhere
+
+| Code | Status | What it means |
+| --- | --- | --- |
+| `RATE_LIMITED` | 429 | Too many requests. The `Retry-After` header says how many seconds to wait. See [Limits](/reference/limits/). |
+| `CONFLICT` | 409 | It already exists. |
+| `PAYLOAD_TOO_LARGE` | 413 | The request is too large. |
+| `INTERNAL_ERROR` | 500 | Our fault. Try again, and [tell us](https://sentinelauth.org/contact) if it stays. |
+
+In the [Node.js package](/backend/node/#errors), a request that got no answer has `status` 0.

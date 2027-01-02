@@ -1,0 +1,53 @@
+---
+title: Python
+description: Check access tokens in FastAPI, Flask and Django, and verify webhooks.
+---
+
+import { Tabs, TabItem } from "@astrojs/starlight/components";
+import Source from "../../../components/Source.astro";
+
+There is no Python package from us yet. [PyJWT](https://pyjwt.readthedocs.io) does the work:
+
+```bash
+pip install "pyjwt[crypto]"
+```
+
+Set `SENTINEL_JWKS_URL` to the JWKS URL from **API keys** in the dashboard.
+
+<Source path="python/sentinel_auth.py" />
+
+## Protect a route
+
+<Tabs syncKey="python">
+<TabItem label="FastAPI">
+<Source path="python/fastapi_app.py" title="main.py" />
+</TabItem>
+<TabItem label="Flask">
+<Source path="python/flask_app.py" title="app.py" />
+</TabItem>
+<TabItem label="Django">
+<Source path="python/django_views.py" title="views.py" />
+
+Don't switch `AuthenticationMiddleware` off for this: `request.claims` is separate from Django's own `request.user`.
+</TabItem>
+</Tabs>
+
+`sub` is the user's ID. [All claims](/backend/verify-tokens/#what-is-in-a-token).
+
+## Webhooks
+
+With the [Standard Webhooks](https://www.standardwebhooks.com) library:
+
+```bash
+pip install standardwebhooks
+```
+
+<Source path="python/webhook.py" title="main.py" />
+
+Read the body before anything parses it. Events can come twice; see [Webhooks](/guides/webhooks/#when-your-server-doesnt-answer).
+
+## Risk checks and users
+
+Call the [server API](/api/) with any HTTP client and your secret key. The [risk check](/guides/risk-check/) with `httpx`:
+
+<Source path="python/risk.py" />

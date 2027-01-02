@@ -1,0 +1,41 @@
+---
+/**
+ * A file that people copy, as it is in the repository. `from` picks the
+ * quickstart's files; without it, `path` is below src/code.
+ */
+import { Code } from "@astrojs/starlight/components";
+import {
+  NEXT_FILES,
+  PLAIN_FILES,
+  SERVER_FILES,
+} from "../../../dashboard/lib/quickstart-files";
+
+interface Props {
+  path: string;
+  from?: "next" | "server" | "plain";
+  title?: string;
+}
+const { path, from, title } = Astro.props;
+
+const samples = import.meta.glob<string>("/src/code/**/*", {
+  query: "?raw",
+  import: "default",
+  eager: true,
+});
+const quickstart: Record<string, Record<string, string>> = {
+  next: NEXT_FILES,
+  server: SERVER_FILES,
+  plain: PLAIN_FILES,
+};
+const code = from ? quickstart[from][path] : samples[`/src/code/${path}`];
+if (!code) throw new Error(`There is no ${from ?? "code"} file ${path}`);
+
+const ending = path.split(".").pop()!;
+const lang = ending === "local" ? "ini" : ending === "py" ? "python" : ending;
+---
+
+<Code
+  code={code.trim()}
+  lang={lang}
+  title={title ?? (from ? path : path.split("/").pop())}
+/>

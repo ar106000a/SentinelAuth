@@ -4,13 +4,14 @@
  * log prints addresses.
  */
 import { Hono } from "hono";
+import { tenantServerOnly } from "../middleware/tenant-server";
 import {
   checkSignIn,
   deleteRiskUser,
   reportFailure,
   reportOutcome,
 } from "../services/risk-check.service";
-import { ForbiddenError, ValidationError } from "../utils/error";
+import { ValidationError } from "../utils/error";
 import { successResponse } from "../utils/response";
 import {
   idempotencyKeySchema,
@@ -22,15 +23,7 @@ import { readBody } from "./two-factor";
 
 const risk = new Hono();
 
-risk.use("*", async (c, next) => {
-  if (!c.get("isTenantServer")) {
-    throw new ForbiddenError(
-      "The risk check only works from your server, with a secret key that was never used in a browser. Roll the secret key in the dashboard if yours was.",
-      "SECRET_KEY_REQUIRED"
-    );
-  }
-  await next();
-});
+risk.use("*", tenantServerOnly("The risk check"));
 
 risk.post("/checks", async (c) => {
   const input = await readBody(c, riskCheckSchema);

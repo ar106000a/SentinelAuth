@@ -1,0 +1,54 @@
+---
+title: Limits
+description: How many requests, codes, users and emails there are, and what happens over a limit.
+---
+
+import { PRICING } from "../../../../../dashboard/lib/pricing";
+
+export const n = (value) => value.toLocaleString("en-US");
+
+## Requests
+
+Over a limit you get `RATE_LIMITED` with status 429, and `Retry-After` in seconds. "At once" refills at the second number.
+
+| What | For one address | For your whole app |
+| --- | --- | --- |
+| Sign-in, sign-up, codes, password reset | 40 at once, then 2 a second | 400 at once, then 20 a second |
+| New accounts | 100 at once, then 100 an hour | 1,000 at once, then 1,000 an hour |
+| Renewing sessions | 100 at once, then 10 a second | 1,000 at once, then 100 a second |
+| [Users](/backend/users/) from your server | | 100 at once, then 10 a second |
+| [Risk checks](/guides/risk-check/) from your server | | 400 at once, then 20 a second |
+
+After many wrong passwords from one address, sign-ins from it stop for half an hour.
+
+## Signing in from your own server
+
+If your server signs people in with the secret key and without [our Next.js package](/app/nextjs/), send each visitor's address in the `X-SentinelAuth-Client-IP` header. Send the visitor's, not your proxy's. Without it we can't tell your visitors apart, so we can't stop password guessing or notice sign-ins from unusual places.
+
+## Codes
+
+| What | Limit |
+| --- | --- |
+| Emailed codes | Work for 10 minutes, and for five tries |
+| New codes for one sign-in | Two |
+| Recovery codes | 10, each works once |
+
+## Plans
+
+| | Free | Pro |
+| --- | --- | --- |
+| Users who sign in, a month | {n(PRICING.FREE_MONTHLY_USERS)} | {n(PRICING.PRO_MONTHLY_USERS)} |
+| Emails a month | {n(PRICING.FREE_MONTHLY_EMAILS)} | {n(PRICING.PRO_MONTHLY_EMAILS)} |
+| Risk checks a month (beta) | {n(PRICING.RISK_CHECKS_PER_MONTH)} | {n(PRICING.RISK_CHECKS_PER_MONTH)} |
+| Webhooks | 5 | 5 |
+
+During the beta nobody is held to the plan limits for users and emails. Prices, and what happens over a limit, are on the [pricing page](https://sentinelauth.org/pricing). **Usage and plan** in the dashboard shows where you are.
+
+## What is kept
+
+| What | How long |
+| --- | --- |
+| Webhooks we sent, with your server's answer | 30 days |
+| Risk checks | 12 months |
+
+Everything else is in the [Privacy Policy](https://sentinelauth.org/privacy).

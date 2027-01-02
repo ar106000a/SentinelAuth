@@ -17,3 +17,4 @@ ai/model/*.ubj
 *.diff
 docs/_final-doc-facts
 **/*.tsbuildinfo
+**/.astro

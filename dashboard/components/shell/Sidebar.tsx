@@ -15,6 +15,7 @@ import { NavLink } from "./NavLink";
 import { PlanCard } from "./PlanCard";
 import type { PlanSummary } from "@/lib/api";
 import { LogoMark } from "@/components/brand/LogoMark";
+import { DOCS_URL } from "@/lib/env";
 
 /**
  * What happens in the app first, then how it is set up. No tenant switcher: a
@@ -37,7 +38,7 @@ const NAV_GROUPS = [
 ];
 const OWNER_ITEM = { href: "/app/owner", label: "Owner", icon: <Store /> };
 const HELP_ITEMS = [
-  { href: "/quickstart", label: "Quickstart", icon: <BookOpen /> },
+  { href: DOCS_URL, label: "Docs", icon: <BookOpen /> },
   { href: "/contact", label: "Support", icon: <LifeBuoy /> },
 ];
 

@@ -881,6 +881,12 @@ While an account is suspended or closed, `/api/*` answers `403 APP_SUSPENDED`, a
 
 Body `{ "page": "/pricing" }`, sent by our own website without cookies. Always answers 200; unknown pages and bots aren't counted.
 
+### Server Routes (`/api/users`, `/api/risk`)
+
+For the customer's own server, with the secret key (`middleware/tenant-server.ts`). A publishable key, or a request with an `Origin` header, is refused. `openapi.json` describes every operation, and `tests/openapi.test.ts` holds it against the routes and their answers; docs-site makes the API reference from it.
+
+`/api/users` lists (newest first, by cursor, `email` for an exact match), reads, blocks, unblocks and deletes the tenant's users, and lists and ends their sessions. Blocking, unblocking and deleting run the same code as the dashboard's Users page, with the same audit entries and webhooks. Changing anything here or in `openapi.json` also concerns `packages/node`.
+
 ### End-User Authentication Routes (`/api/auth`)
 
 _All routes under `/api/auth` require `tenantContext` middleware (Bearer Secret Key)._

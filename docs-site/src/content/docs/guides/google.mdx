@@ -1,0 +1,45 @@
+---
+title: Sign in with Google
+description: Add "Continue with Google" to the sign-in component or to your own form.
+---
+
+Turn it on in **Settings → Sign in with Google**. The sign-in component then shows **Continue with Google** and finishes the sign-in when the user comes back. It gets the same risk check as a password sign-in, so a risky one is still asked for a code.
+
+Google returns the user to the page the button was on, so that page must be on one of your allowed origins.
+
+## Your own Google client
+
+Add your own OAuth client in the same settings, so that Google shows your app's name and logo. The settings show the redirect address to enter at Google.
+
+## Your own button
+
+```js
+const { google } = await auth.getSignInProviders(); // is it turned on?
+await auth.signInWithGoogle(); // goes to Google, and comes back to this page
+```
+
+On the page that Google returns to:
+
+```js
+const result = await auth.handleOAuthCallback(); // null if this isn't a return
+if (result?.mfaRequired) {
+  // ask for the code, then:
+  await auth.verifyMfa(result.sessionChallenge, code);
+}
+```
+
+`handleOAuthCallback()` throws a `SentinelAuthError` with a message you can show when it didn't work:
+
+| `code` | Why |
+| --- | --- |
+| `access_denied` | The user cancelled at Google. |
+| `account_exists` | There is already an account with this email address that signs in another way. |
+| `email_not_verified` | Google hasn't confirmed this email address. |
+| `google_failed` | Google didn't answer as expected. |
+| `google_not_enabled` | It is turned off in your settings. |
+| `signups_paused` | Your app doesn't take new users right now. |
+
+## Good to know
+
+- Accounts made through Google have no password until the user sets one, through **Forgot password?** or [`changePassword()`](/guides/passwords-and-sessions/).
+- It isn't available in the [Expo package](/app/expo/) yet.

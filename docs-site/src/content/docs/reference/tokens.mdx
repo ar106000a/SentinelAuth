@@ -1,0 +1,38 @@
+---
+title: Tokens and sessions
+description: What the access and refresh tokens are, how long they last, and what ends a session.
+---
+
+| | Access token | Refresh token |
+| --- | --- | --- |
+| For | Your backend | Getting the next access token |
+| What it is | A JWT signed with your app's key (RS256) | Replaced each time it is used |
+| Lasts | 15 minutes | 7 days without use, 30 days in all. In mobile apps 90 days and a year. |
+| Where it is | In the page's memory | Browser storage, an HttpOnly cookie, or the phone's Keychain or Keystore |
+| Who sees it | Your page and your backend | Only our client and our API |
+
+Our clients renew access tokens by themselves. The [claims](/backend/verify-tokens/#what-is-in-a-token) are listed with the token check.
+
+## Where the refresh token is kept
+
+| You use | It is in | Page scripts can read it |
+| --- | --- | --- |
+| React or JavaScript | The browser's storage | Yes |
+| [Next.js package](/app/nextjs/) | An HttpOnly cookie on your domain | No |
+| [Custom domain](/guides/custom-domain/) with cookies | An HttpOnly cookie on your auth domain | No |
+| [Expo](/app/expo/) | The Keychain or Keystore | No web page involved |
+
+## When a token is used twice
+
+Each refresh token works once. Two tabs that renew at the same moment get the same answer, for 10 seconds. After that, a token that comes back a second time counts as stolen: the whole session ends, and the audit log says so.
+
+## What ends a session
+
+- Signing out, which covers all tabs of that browser
+- [Changing the password](/guides/passwords-and-sessions/) ends all others; resetting it ends all
+- The user or [your server](/backend/users/) ending it
+- Blocking, freezing or deleting the user
+- Rolling your app's signing key, which signs everybody out
+- Not using it for the time above
+
+An access token that is already out stays valid until it expires, 15 minutes at most.

@@ -41,6 +41,7 @@ import {
 import authRoutes from "./routes/auth";
 import oauthRoutes from "./routes/oauth";
 import riskRoutes from "./routes/risk";
+import usersRoutes from "./routes/users";
 import { adminPool, pool } from "./db";
 import { assertRlsEnabled } from "./db/assert-rls";
 import { redis } from "./lib/redis";
@@ -171,6 +172,7 @@ app.route("/health", healthRoutes);
 app.route("/tenants", tenantRoutes);
 app.route("/api/auth", authRoutes);
 app.route("/api/risk", riskRoutes);
+app.route("/api/users", usersRoutes);
 app.route("/oauth", oauthRoutes);
 app.route("/dashboard", dashboardRoutes);
 // Edge-only routes (Section 7.10): outside /api, so no tenantContext and no

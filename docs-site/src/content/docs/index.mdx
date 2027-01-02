@@ -1,0 +1,41 @@
+---
+title: SentinelAuth documentation
+description: Sign-in that asks for a code only when something looks off.
+tableOfContents: false
+---
+
+import { CardGrid, LinkCard } from "@astrojs/starlight/components";
+
+Add sign-up, sign-in and risk-based two-factor to your app. Every sign-in gets a risk score, and people are only asked for a code when something looks off.
+
+## Build
+
+<CardGrid>
+  <LinkCard title="Quickstart" description="All sign-in pages in a Next.js or React app, with one command or by hand." href="/quickstart/" />
+  <LinkCard title="Your backend" description="Check who is calling, in Node.js, Python or any language with a JWT library." href="/backend/verify-tokens/" />
+  <LinkCard title="Mobile apps" description="Sign-in screens for iOS and Android with Expo." href="/app/expo/" />
+  <LinkCard title="Keep your own login" description="Ask only how risky a sign-in looks. One call from your server." href="/guides/risk-check/" />
+  <LinkCard title="Webhooks" description="Your server hears when a user signs up, signs in or is deleted." href="/guides/webhooks/" />
+  <LinkCard title="Server API" description="Every endpoint for your server, with its fields and answers." href="/api/" />
+</CardGrid>
+
+## Packages
+
+| Package | For |
+| --- | --- |
+| [`@sentinelauth/react`](/app/react/) | React: components and hooks |
+| [`@sentinelauth/nextjs`](/app/nextjs/) | Next.js: sessions on your own server, next to the React package |
+| [`@sentinelauth/sdk`](/app/javascript/) | Any other website: Web Components and a client |
+| [`@sentinelauth/expo`](/app/expo/) | iOS and Android apps with Expo |
+| [`@sentinelauth/node`](/backend/node/) | Your Node.js backend: tokens, users, risk checks, webhooks |
+| [`create-sentinelauth`](/quickstart/#one-command) | The setup command |
+
+## Which key goes where
+
+| Key | Where it belongs | What it can do |
+| --- | --- | --- |
+| `pk_…` publishable | Browser and mobile code | Sign users up and in, from the addresses and apps you allow |
+| `sk_…` secret | Your server only | Everything in the [server API](/api/), and signing users in from your server |
+| JWKS URL | Your server; not a secret | Checking access tokens |
+
+All three are in the [dashboard](https://dashboard.sentinelauth.org/app/api-keys) under **API keys**. The secret key is shown once. If it ever got into a browser or a repository, roll it there; the old one keeps working for 24 hours.

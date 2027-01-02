@@ -1,5 +1,6 @@
 /**
- * The files the quickstart asks people to copy, by the path they go to.
+ * The files that the quickstart in docs-site and the setup command
+ * (packages/create-sentinelauth) give people, by the path they go to.
  * Together they are a complete app, so test them as one when you change any.
  */
 export const API_URL = "https://api.sentinelauth.org";

@@ -19,3 +19,6 @@ ai/model/metrics.json
 # Historical records and local notes, kept as written
 docs/history
 docs/_final-doc-facts
+
+# Built by Astro
+.astro

@@ -1,0 +1,19 @@
+{
+  "name": "docs-site",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "astro dev --port 3003",
+    "build": "astro build && node scripts/check-links.mjs",
+    "preview": "astro preview --port 3003"
+  },
+  "dependencies": {
+    "@astrojs/markdown-satteri": "^0.5.1",
+    "@astrojs/starlight": "^0.43.4",
+    "astro": "^7.4.1",
+    "satteri": "^0.10.5",
+    "sharp": "^0.35.6",
+    "starlight-openapi": "^0.27.4"
+  }
+}

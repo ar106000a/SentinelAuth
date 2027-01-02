@@ -1,0 +1,54 @@
+---
+title: How it works
+description: The parts of SentinelAuth, and what happens when someone signs in.
+---
+
+import { Steps } from "@astrojs/starlight/components";
+import Overview from "../../components/Overview.astro";
+
+SentinelAuth keeps your users' passwords, codes and sessions, and scores every sign-in. Your app shows our components, and your backend checks the tokens that come out of them.
+
+<Overview />
+
+Your backend doesn't ask us about each request. It loads your app's public keys once and checks tokens by itself, so a request costs no extra round trip, and your app keeps working for people who are signed in when our API can't be reached for a moment.
+
+## A sign-in
+
+<Steps>
+
+1. The sign-in component sends email, password and the browser's properties to our API, with your publishable key.
+2. We check limits, then the password. Wrong passwords are counted, for the account and for the address they come from.
+3. We compare the sign-in with that user's earlier ones: device, place, time of day, recent wrong passwords, how long they were away.
+4. The risk engine turns that into a score from 0 to 1. It runs next to our API; nothing leaves our server for it.
+5. At or over your app's threshold (0.7 unless you change it), the user needs a code. So do users who turned two-factor on, and a few patterns that always need one, such as a new device right after several wrong passwords.
+6. The user gets an access token for 15 minutes and a refresh token that renews it. See [Tokens and sessions](/reference/tokens/).
+
+</Steps>
+
+A high score never locks anyone out: the worst case is a code by email or from the user's app.
+
+Every step is in your **Audit logs**, with the score and what was unusual.
+
+## What the score is
+
+The score comes from a gradient-boosted tree model (XGBoost). A riskier value, such as one more wrong password, can never lower it. It orders sign-ins by risk; it isn't a probability. [When a real user looks risky](/guides/edge-cases/) says what VPNs, travel and new phones do to it.
+
+When the engine can't be reached, sign-in goes on without it. You choose under **Settings → Risk** whether everyone then needs a code.
+
+## How apps are kept apart
+
+- Every app has its own signing keys, so a token of one app is worthless in another.
+- Every query names the app, and the database refuses rows of any other app by itself (PostgreSQL row-level security).
+- Passwords are stored as Argon2id hashes. Codes, refresh tokens and secret keys are stored as hashes too.
+
+## Two ways to use it
+
+| | Full sign-in | [Risk check only](/guides/risk-check/) |
+| --- | --- | --- |
+| Who keeps the passwords | We do | You do |
+| What you add | Our components and a token check | One call after the password check |
+| Who asks for a code | We do | Your app |
+
+## The source
+
+SentinelAuth is [open on GitHub](https://github.com/ar106000a/SentinelAuth): the API, the risk engine, the dashboard and all packages. To run it on your own server, see the [deployment guide](https://github.com/ar106000a/SentinelAuth/tree/main/deploy#readme). Report security problems [privately](https://github.com/ar106000a/SentinelAuth/blob/main/SECURITY.md).

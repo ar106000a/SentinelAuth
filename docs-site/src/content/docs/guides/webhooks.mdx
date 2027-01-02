@@ -1,0 +1,78 @@
+---
+title: Webhooks
+description: Your server hears when a user signs up, signs in, changes the password or is deleted.
+---
+
+import { Aside, Steps, Tabs, TabItem } from "@astrojs/starlight/components";
+import EventTable from "../../../components/EventTable.astro";
+import Source from "../../../components/Source.astro";
+
+So you can create a profile, send a welcome email or clean up, without asking our API all the time.
+
+## Add one
+
+<Steps>
+
+1. Open [Webhooks](https://dashboard.sentinelauth.org/app/webhooks) in the dashboard, enter an `https://` address on your server and choose the events.
+2. Save the signing secret (`whsec_…`) on your server as `SENTINEL_WEBHOOK_SECRET`. It is shown once.
+3. Press **Send a test**. Your server gets a `webhook.test` event, and the dashboard shows what it answered.
+
+</Steps>
+
+The address must be public. To try it on your own computer, use a tunnel such as `cloudflared` or `ngrok`.
+
+## The events
+
+<EventTable />
+
+We send a POST request like this:
+
+```json title="Body"
+{
+  "type": "sign_in.challenged",
+  "timestamp": "2027-01-20T09:00:00.000Z",
+  "data": {
+    "userId": "0b9f7c0e-5d0e-4c53-a0c4-8f7f0c2f3f55",
+    "riskScore": 0.83,
+    "reason": "risk",
+    "ipAddress": "81.2.69.142",
+    "userAgent": "Mozilla/5.0 …"
+  }
+}
+```
+
+`riskScore` is between 0 and 1, and `null` when our risk engine couldn't be reached. `reason` is `risk`, `two_factor` (the user has it on), `too_many_sign_ins` or `new_device_after_wrong_passwords`. We may add fields and events, so ignore what you don't know.
+
+## Check the signature
+
+Anyone can send a request to your address. The signature proves that it comes from us, so check it before you use the event.
+
+<Tabs syncKey="lang">
+<TabItem label="Node.js">
+<Source path="webhooks/server.js" />
+</TabItem>
+<TabItem label="Node.js, without our package">
+<Source path="webhooks/verify-webhook.js" />
+</TabItem>
+<TabItem label="Python">
+<Source path="python/webhook.py" title="main.py" />
+</TabItem>
+</Tabs>
+
+<Aside type="tip" title="Other languages">
+  We follow [Standard Webhooks](https://www.standardwebhooks.com), so its libraries for Go, Ruby, PHP, Java, C# and others check our signature too.
+</Aside>
+
+## When your server doesn't answer
+
+Answer with any 2xx status within 10 seconds, and do slow work afterwards. Anything else counts as failed, redirects included, and we try again after 10 seconds, 1 minute, 10 minutes, 1 hour, 3 hours, 8 hours and 16 hours.
+
+- **Events can come twice.** If your answer gets lost, we send the event again. Its `webhook-id` header (`event.id` in our package) stays the same.
+- **They can come in another order.** Use `timestamp` when that matters.
+- **A webhook can turn itself off.** When an event failed for the last time and nothing got through since it happened, we stop and email you. Events from while it is off aren't sent.
+
+The dashboard keeps what we sent for 30 days, with your server's answer and a button to send it again. When a user is deleted, their events are deleted too, and you get `user.deleted`.
+
+## If the secret leaks
+
+Add a second webhook with the same address and accept both secrets for a moment (`webhookSecret: [first, second]`). Then delete the first one. An app can have five.

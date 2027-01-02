@@ -1,0 +1,143 @@
+---
+title: Quickstart
+description: Add risk-aware sign-in to a React or Next.js app in about ten minutes.
+---
+
+import { Aside, Steps, Tabs, TabItem } from "@astrojs/starlight/components";
+import Source from "../../components/Source.astro";
+
+By the end your app has sign-up, sign-in with risk checks, password reset, two-factor authentication, protected pages, and a backend that checks who is calling. You need a React or Next.js app, and Node 18 or later.
+
+## One command
+
+[Sign up](https://dashboard.sentinelauth.org/register), then open **API keys**: the command is there with your key in it. Press **Allow it** below it, so that your app may run on `http://localhost:3000`.
+
+```bash
+npm create sentinelauth@latest pk_your_key
+```
+
+- **In an empty folder** you get a Next.js app with all the pages of this guide, ready to start.
+- **In your own project** it installs the package, adds your settings and the pages you don't have yet. It never changes or replaces your code. What's left, such as which pages need sign-in, is written down in `SENTINELAUTH.md`, for you or for your AI assistant.
+
+Your code stays on your computer: the command only asks our API whether your key works. It needs Node 20 or later. The steps below do the same by hand.
+
+## By hand
+
+This uses Next.js with the App Router. Plain React works the same way; for other stacks see [Without React](#without-react).
+
+### 1. Copy your values
+
+[Sign up](https://dashboard.sentinelauth.org/register) and enter the code we email you. If the dashboard offers to set up a custom domain, press **Skip for now**.
+
+Open **API keys**. Under **Values for your app** is a block to copy for step 3, with the address of our API, your publishable key (`pk_…`) and your JWKS URL.
+
+<Aside type="caution" title="Keep the secret key out of the browser">
+  This guide doesn't need `sk_…`. Save it in your password manager: it is shown once.
+</Aside>
+
+### 2. Allow your app's address
+
+In **Settings → Allowed origins**, add every address your app runs on, such as `http://localhost:3000` and `https://app.example.com`. Requests from any other site are refused.
+
+Origins must match exactly (scheme, host and port) and use `https`, except `localhost` and `127.0.0.1`.
+
+### 3. Install the package
+
+<Tabs syncKey="pkg">
+  <TabItem label="npm">
+    ```bash
+    npm install @sentinelauth/react jose
+    ```
+  </TabItem>
+  <TabItem label="pnpm">
+    ```bash
+    pnpm add @sentinelauth/react jose
+    ```
+  </TabItem>
+  <TabItem label="yarn">
+    ```bash
+    yarn add @sentinelauth/react jose
+    ```
+  </TabItem>
+</Tabs>
+
+`jose` checks tokens on your backend in step 8. Paste the block you copied:
+
+<Source from="next" path=".env.local" />
+
+### 4. Wrap your app in the provider
+
+It restores a returning user's session when the page loads, and shares the sign-in state with every component.
+
+<Source from="next" path="app/layout.tsx" />
+
+### 5. Add the sign-in pages
+
+Copy each file as it is, then style the page around it. Every component also takes an [`appearance`](/app/styling/).
+
+**Sign in.** One component runs all of it: password, Google if you turn it on, the risk check, and the page that asks for a code when a sign-in looks risky or the user has two-factor on.
+
+<Source from="next" path="app/login/page.tsx" />
+
+**Sign up.** Asks for an email and password, then for the code we email. Someone who lost the code gets a new one here, or by signing in.
+
+<Source from="next" path="app/signup/page.tsx" />
+
+**Forgot password.** Emails a code, then asks for it with the new password.
+
+<Source from="next" path="app/forgot-password/page.tsx" />
+
+### 6. Protect pages and call your backend
+
+`RequireAuth` shows its children only to signed-in users and sends everyone else to the sign-in page. In a layout, it covers every page below it.
+
+<Source from="next" path="app/dashboard/layout.tsx" />
+
+Send the access token when you call your own backend. `getToken()` renews it when it is about to expire.
+
+<Source from="next" path="app/dashboard/page.tsx" />
+
+### 7. Let users turn on two-factor
+
+They scan a QR code, save their recovery codes, and can turn it off again here. From then on the sign-in page asks for a code by itself, and takes a recovery code from someone who lost their phone.
+
+<Source from="next" path="app/dashboard/security/page.tsx" />
+
+### 8. Check the token on your backend
+
+Hiding pages in the browser is only for convenience. Your backend must check the access token on every request.
+
+<Source from="next" path="app/api/me/route.ts" />
+
+A backend in another framework or language: see [Verify access tokens](/backend/verify-tokens/).
+
+### 9. Try it
+
+<Steps>
+
+1. Start your app, open `/signup` and create a user with a real email address.
+2. Sign in at `/login`. You land on `/dashboard`, and **Load my profile** returns your user from your own backend.
+3. Turn on two-factor, sign out and sign in again: you are asked for a code.
+4. In our dashboard, open **Audit logs**. The sign-in is there with its risk score; open it to see the checks behind it.
+5. Sign in from another browser or network. We weigh the new device and place, and ask for an emailed code when the score is high.
+
+</Steps>
+
+## Without React
+
+`@sentinelauth/sdk` has the same sign-in as plain Web Components, for any page built with a bundler such as Vite. See [JavaScript](/app/javascript/).
+
+## Before you go live
+
+- Add your production address (`https://…`) to **Allowed origins**, and remove `localhost` if you no longer need it.
+- Check that only the publishable key is in browser code.
+- [Verify the access token](/backend/verify-tokens/) on every backend request.
+- Read [When a real user looks risky](/guides/edge-cases/): VPNs, travel, new phones, and when our risk engine is down.
+- Name us in your privacy policy: we process your users' sign-in data on your behalf. See our [Privacy Policy](https://sentinelauth.org/privacy).
+
+## Next
+
+- [Keep sessions on your own Next.js server](/app/nextjs/), where page scripts can't read them
+- [Sign in with Google](/guides/google/)
+- [Match your brand](/app/styling/)
+- [Your own auth domain](/guides/custom-domain/)

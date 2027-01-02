@@ -1,0 +1,61 @@
+---
+title: Manage users
+description: Find, block, sign out and delete your users from your own server.
+---
+
+import { Tabs, TabItem } from "@astrojs/starlight/components";
+
+Everything here is also on the **Users** page of the dashboard. It needs your secret key, on your server.
+
+<Tabs syncKey="lang">
+<TabItem label="Node.js">
+```js
+const user = await sentinel.users.findByEmail("ada@example.com");
+```
+</TabItem>
+<TabItem label="curl">
+```bash
+curl -G https://api.sentinelauth.org/api/users \
+  -H "Authorization: Bearer $SENTINEL_SECRET_KEY" \
+  --data-urlencode "email=ada@example.com"
+```
+</TabItem>
+</Tabs>
+
+| To | Node.js | HTTP |
+| --- | --- | --- |
+| List users, newest first | `users.list({ limit, cursor })` | `GET /api/users` |
+| Go through all of them | `users.all()` | `GET /api/users` with `cursor` |
+| Find one by email | `users.findByEmail(email)` | `GET /api/users?email=` |
+| Get one | `users.get(id)` | `GET /api/users/{id}` |
+| Block | `users.block(id)` | `POST /api/users/{id}/block` |
+| Unblock | `users.unblock(id)` | `POST /api/users/{id}/unblock` |
+| See where they are signed in | `users.listSessions(id)` | `GET /api/users/{id}/sessions` |
+| End one session | `users.endSession(id, sessionId)` | `DELETE /api/users/{id}/sessions/{sessionId}` |
+| Sign them out everywhere | `users.endAllSessions(id)` | `DELETE /api/users/{id}/sessions` |
+| Delete | `users.delete(id)` | `DELETE /api/users/{id}` |
+
+The fields and answers are in the [API reference](/api/).
+
+## What happens
+
+- **Blocking** ends all sessions and keeps the user out until you unblock them. They are told so only after they gave the right password.
+- **Deleting** can't be undone. The user and their personal data go; audit log entries stay without a name.
+- **Access tokens stay valid until they expire**, 15 minutes at most, because your server checks them by itself.
+- **You hear about it.** Blocking, unblocking and deleting send a [webhook](/guides/webhooks/), also when someone does it in the dashboard.
+
+## Pages
+
+`GET /api/users` gives 20 users, or up to 100 with `limit`. While there are more, `nextCursor` is the `cursor` of the next page. In Node.js, `users.all()` does that for you:
+
+```js
+for await (const user of sentinel.users.all()) {
+  console.log(user.email, user.lastLoginAt);
+}
+```
+
+To keep a copy of your users, load them once and then use webhooks, rather than loading them again and again.
+
+## Creating users
+
+Users sign up by themselves, through the components or the client. There is no call to create one yet.

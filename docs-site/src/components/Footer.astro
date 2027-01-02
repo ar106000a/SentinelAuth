@@ -1,0 +1,46 @@
+---
+import Default from "@astrojs/starlight/components/Footer.astro";
+---
+
+<Default><slot /></Default>
+<p class="site-links">
+  <a href="https://sentinelauth.org">sentinelauth.org</a>
+  <a href="https://dashboard.sentinelauth.org">Dashboard</a>
+  <a href="https://stats.uptimerobot.com/u1hCTJqqvk">Status</a>
+  <a href="https://sentinelauth.org/contact">Contact</a>
+  <a href="https://sentinelauth.org/privacy">Privacy</a>
+</p>
+
+<script>
+  // Counts that a page was opened, like the website does: no cookies, and only
+  // the path. Not while writing the docs.
+  if (location.hostname === "docs.sentinelauth.org") {
+    const path = location.pathname.replace(/\/+$/, "");
+    fetch("https://api.sentinelauth.org/visits", {
+      method: "POST",
+      mode: "no-cors",
+      credentials: "omit",
+      keepalive: true,
+      body: JSON.stringify({
+        page: path.startsWith("/api") ? "/docs/api" : `/docs${path}`,
+      }),
+    }).catch(() => {});
+  }
+</script>
+
+<style>
+  .site-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1.25rem;
+    margin-top: 2rem;
+    font-size: var(--sl-text-sm);
+  }
+  .site-links a {
+    color: var(--sl-color-gray-3);
+    text-decoration: none;
+  }
+  .site-links a:hover {
+    color: var(--sl-color-white);
+  }
+</style>

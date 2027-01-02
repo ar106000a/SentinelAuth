@@ -64,6 +64,8 @@ The tenant's own backend never calls SentinelAuth to check a user. It verifies t
 | Setup command  | `packages/create-sentinelauth/` (`create-sentinelauth`) | Node 20+, no dependencies                              | `npm create sentinelauth`: a new Next.js app, or package, settings, pages and `SENTINELAUTH.md` in an existing project. Its pages come from `dashboard/lib/quickstart-files.ts` |
 | React bindings | `packages/react/` (`@sentinelauth/react`)               | React 18/19, SSR-safe                                  | `SentinelAuthProvider`, `useAuth`, `SignedIn` / `SignedOut` / `RequireAuth`, and React wrappers for every component                                                             |
 | Shared types   | `packages/types/`                                       | TypeScript                                             | Internal request/response types, bundled into the SDK since 0.2.0 (not published)                                                                                               |
+| Backend SDK    | `packages/node/` (`@sentinelauth/node`)                 | Node 20+, `jose`                                       | Access token checks with middleware for Express, Fastify and Hono; users API, risk checks, webhook signatures                                                                   |
+| Documentation  | `docs-site/`                                            | Astro Starlight, static files                          | docs.sentinelauth.org; its API reference is made from `api/openapi.json`                                                                                                        |
 | Dashboard      | `dashboard/`                                            | Next.js 16                                             | Tenant admin portal: overview analytics, users, audit logs, API keys, settings (risk threshold, fail-open, allowed origins, transport, custom domain)                           |
 | Reference app  | `reference-app/`                                        | Next.js 16                                             | "Ledgerline", a complete themed demo tenant app                                                                                                                                 |
 | Sample app     | `sample-app/`                                           | Next.js 16                                             | Minimal integration test bed                                                                                                                                                    |
@@ -308,11 +310,11 @@ The full integration for a Next.js app is roughly ten small files:
 4. Add pages with `<SentinelAuthLoginFlow>`, `<SentinelAuthRegisterFlow>` and `<SentinelAuthPasswordResetFlow>`.
 5. Protect pages with `<RequireAuth>`; switch UI with `<SignedIn>` / `<SignedOut>`; use `useAuth()` for the user and `getToken()`.
 6. Optional: `<SentinelAuthMfaSetup>` on an account page.
-7. On the backend, verify `Authorization: Bearer <token>` against the tenant's JWKS URL (`/tenants/<id>/.well-known/jwks.json`) or its PEM public key (RS256, issuer `sentinelauth`). Client-side guards are UX only.
+7. On the backend, use `@sentinelauth/node`, or verify `Authorization: Bearer <token>` against the tenant's JWKS URL (`/tenants/<id>/.well-known/jwks.json`) or its PEM public key (RS256, issuer `sentinelauth`). Client-side guards are UX only.
 
 Ledgerline (`reference-app/`) is the full worked example.
 
-An app that keeps its own login calls only the risk check API; the guide is the website's `/risk-check`.
+An app that keeps its own login calls only the risk check API. All guides are in `docs-site/`.
 
 ---
 

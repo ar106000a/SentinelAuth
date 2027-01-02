@@ -34,6 +34,7 @@ import {
 } from "@/lib/api";
 import { formatDay } from "@/lib/format-time";
 import { useToast } from "@/lib/toast";
+import { DOCS_URL } from "@/lib/env";
 
 const errorText = (err: unknown) =>
   err instanceof ApiError ? err.message : "Something went wrong. Try again.";
@@ -111,7 +112,7 @@ export function WebhooksView() {
         actions={
           <div className="flex flex-wrap gap-2">
             <Link
-              href="/webhooks"
+              href={`${DOCS_URL}/guides/webhooks/`}
               className={buttonVariants({ variant: "secondary" })}
             >
               Read the guide
