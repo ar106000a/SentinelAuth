@@ -1,19 +1,14 @@
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, Header, HTTPException
-
-from sentinel_auth import read_token
+from fastapi import Depends, FastAPI
+from sentinelauth import SentinelAuth, Session
+from sentinelauth.fastapi import require_auth
 
 app = FastAPI()
-
-
-def current_user(authorization: Annotated[str | None, Header()] = None) -> dict:
-    claims = read_token(authorization)
-    if claims is None:
-        raise HTTPException(401, "Sign in first")
-    return claims
+sentinel = SentinelAuth()  # one for the whole server
+CurrentSession = Annotated[Session, Depends(require_auth(sentinel))]
 
 
 @app.get("/me")
-def me(user: Annotated[dict, Depends(current_user)]):
-    return {"id": user["sub"], "email": user["email"]}
+def me(auth: CurrentSession):
+    return {"id": auth.user.id, "email": auth.user.email}

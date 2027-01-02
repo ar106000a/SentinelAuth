@@ -10,7 +10,9 @@ Your app sends the access token as `Authorization: Bearer …`. Your server chec
 
 <CardGrid>
   <LinkCard title="Node.js" description="Our package, with Express, Fastify, Hono, NestJS and Next.js." href="/backend/node/" />
-  <LinkCard title="Python" description="FastAPI, Flask and Django." href="/backend/python/" />
+  <LinkCard title="Python" description="Our package, with FastAPI, Flask and Django." href="/backend/python/" />
+  <LinkCard title="Java and Spring Boot" description="Our starter for Spring Security, and a client for any Java app." href="/backend/spring-boot/" />
+  <LinkCard title="ASP.NET Core" description="Our package for .NET, with [Authorize]." href="/backend/aspnet-core/" />
 </CardGrid>
 
 ## Any other language
@@ -23,6 +25,8 @@ Access tokens are standard JWTs, so every JWT library that can load a JWKS works
 | Algorithm | Only `RS256`. Don't let the token choose. |
 | `iss` | `sentinelauth` |
 | `exp` | Not in the past |
+
+Leave `iat` alone: a library that refuses tokens "from the future" locks people out when your server's clock is a little behind ours.
 
 In Node.js without our package, with [`jose`](https://github.com/panva/jose):
 

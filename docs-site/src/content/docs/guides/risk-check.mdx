@@ -54,9 +54,25 @@ With [`@sentinelauth/node`](/backend/node/) in an Express app:
 It uses `cookie-parser`. Behind a proxy, set Express's `trust proxy` so that `req.ip` is the visitor and not the proxy.
 </TabItem>
 <TabItem label="Python">
-<Source path="python/risk.py" />
+With [`sentinelauth`](/backend/python/) in a FastAPI app:
 
-Call `check_sign_in()` after the password check, and send `"completed": True` with it while you only watch.
+<Source path="python/risk.py" title="main.py" />
+
+Behind a proxy, start uvicorn with `--proxy-headers` and `--forwarded-allow-ips`, so that `request.client.host` is the visitor and not the proxy.
+</TabItem>
+<TabItem label="C#">
+With [`SentinelAuth.AspNetCore`](/backend/aspnet-core/):
+
+<Source path="dotnet/Login.cs" />
+
+Behind a proxy, use `UseForwardedHeaders()`, so that `RemoteIpAddress` is the visitor and not the proxy.
+</TabItem>
+<TabItem label="Java">
+With [`sentinelauth`](/backend/spring-boot/) in a Spring app, without our starter:
+
+<Source path="spring/LoginController.java" />
+
+Behind a proxy, set `server.forward-headers-strategy=native`, so that `getRemoteAddr()` is the visitor and not the proxy.
 </TabItem>
 </Tabs>
 
@@ -95,7 +111,7 @@ Ask for a code on `new_device` together with `failed_attempts` whatever the scor
 | `userAgent` | Optional: the browser. Kept with the check; it doesn't change the score. |
 | `completed` | Optional. `true` when this sign-in goes through whatever we answer. Otherwise report the outcome afterwards. |
 
-Retrying a call yourself? Send the same `Idempotency-Key` header with it: you get the first answer again and it counts once. Our Node.js package does that.
+Retrying a call yourself? Send the same `Idempotency-Key` header with it: you get the first answer again and it counts once. Our packages do that.
 
 ## What you get
 
@@ -141,6 +157,6 @@ The risk check is in beta and free, up to {monthly} checks a month for each app 
 
 We store what you send for each check, with an approximate location and the score, for 12 months. The device ID is stored only as a hash. We don't train our model on it. Name us in your privacy notice (see our [Privacy Policy](https://sentinelauth.org/privacy) and [Terms](https://sentinelauth.org/terms)).
 
-When one of your users deletes their account, call `sentinel.risk.deleteUser(userId)`, or delete them in the dashboard. It deletes everything we have about them.
+When one of your users deletes their account, call `sentinel.risk.deleteUser(userId)` or its like in your language, or delete them in the dashboard. It deletes everything we have about them.
 
 Every call is in the [API reference](/api/).

@@ -22,3 +22,8 @@ docs/_final-doc-facts
 
 # Built by Astro
 .astro
+
+# Build output of packages/dotnet and packages/java
+bin
+obj
+target

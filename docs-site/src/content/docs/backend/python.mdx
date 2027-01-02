@@ -1,26 +1,34 @@
 ---
 title: Python
-description: Check access tokens in FastAPI, Flask and Django, and verify webhooks.
+description: Check tokens, manage users, score sign-ins and verify webhooks with the sentinelauth package, in FastAPI, Flask and Django.
 ---
 
-import { Tabs, TabItem } from "@astrojs/starlight/components";
+import { Aside, Tabs, TabItem } from "@astrojs/starlight/components";
 import Source from "../../../components/Source.astro";
 
-There is no Python package from us yet. [PyJWT](https://pyjwt.readthedocs.io) does the work:
-
 ```bash
-pip install "pyjwt[crypto]"
+pip install sentinelauth
 ```
 
-Set `SENTINEL_JWKS_URL` to the JWKS URL from **API keys** in the dashboard.
+Python 3.10 or later, fully typed.
 
-<Source path="python/sentinel_auth.py" />
+## Settings
 
-## Protect a route
+```ini title=".env"
+SENTINEL_JWKS_URL=https://api.sentinelauth.org/tenants/your-tenant-id/.well-known/jwks.json
+SENTINEL_SECRET_KEY=sk_your_key
+SENTINEL_WEBHOOK_SECRET=whsec_your_secret
+```
+
+The package reads environment variables, so load the file as your framework does. You need only those you use: the JWKS URL for tokens, the secret key for users and risk checks, the webhook secret for webhooks. What is missing is named in an error when you first need it.
+
+## Who is calling
 
 <Tabs syncKey="python">
 <TabItem label="FastAPI">
 <Source path="python/fastapi_app.py" title="main.py" />
+
+Your `/docs` page gets a field for the token.
 </TabItem>
 <TabItem label="Flask">
 <Source path="python/flask_app.py" title="app.py" />
@@ -28,26 +36,78 @@ Set `SENTINEL_JWKS_URL` to the JWKS URL from **API keys** in the dashboard.
 <TabItem label="Django">
 <Source path="python/django_views.py" title="views.py" />
 
-Don't switch `AuthenticationMiddleware` off for this: `request.claims` is separate from Django's own `request.user`.
+`request.auth` is separate from Django's own `request.user`. Django asks for a CSRF token on other methods than GET: add `@csrf_exempt` to views that only take our tokens.
 </TabItem>
 </Tabs>
 
-`sub` is the user's ID. [All claims](/backend/verify-tokens/#what-is-in-a-token).
+Without a valid token they answer 401. Anywhere else, `sentinel.authenticate(header)` takes the text of the `Authorization` header and returns the session or `None`:
+
+| Field | What it is |
+| --- | --- |
+| `user` | `id`, `email` and `is_verified` |
+| `session_id` | This sign-in |
+| `token` | The access token, for calling your other backends |
+| `expires_at` | When it expires, as a `datetime` |
+
+## With `async def`
+
+`SentinelAuth` waits for answers, which is right for `def` routes. In `async def` code, use `AsyncSentinelAuth`: the same settings and methods, with `await`.
+
+```python
+from sentinelauth import AsyncSentinelAuth
+
+sentinel = AsyncSentinelAuth()
+user = await sentinel.users.find_by_email("ada@example.com")
+```
+
+`require_auth()` takes either of them in FastAPI. `webhooks.verify()` needs no `await`: it only calculates.
+
+## Users
+
+<Source path="python/users.py" />
+
+All methods are in [Manage users](/backend/users/).
+
+## Risk checks
+
+```python
+risk = sentinel.risk.check(user_id=user_id, device_id=device_id, ip=ip)
+```
+
+For apps that keep their own login. `check()`, `report_outcome()` and `report_failure()` never raise, so a problem on our side never stops your sign-in; `check()` then returns `None`. They wait 2 seconds at most to connect, and 2 for the answer. See [Risk check](/guides/risk-check/).
 
 ## Webhooks
 
-With the [Standard Webhooks](https://www.standardwebhooks.com) library:
-
-```bash
-pip install standardwebhooks
+```python
+event = sentinel.webhooks.verify(raw_body, request.headers)
 ```
 
-<Source path="python/webhook.py" title="main.py" />
+See [Webhooks](/guides/webhooks/).
 
-Read the body before anything parses it. Events can come twice; see [Webhooks](/guides/webhooks/#when-your-server-doesnt-answer).
+## Errors
 
-## Risk checks and users
+| Error | When |
+| --- | --- |
+| `SentinelAuthError` | Our API refused, or couldn't be reached. Has `status` (0 without an answer), [`code`](/reference/errors/) and, when you are too fast, `retry_after` in seconds. |
+| `WebhookSignatureError` | The webhook isn't ours, or is too old. Answer with status 400. |
+| `SentinelAuthConfigError` | A setting is missing or can't be right. |
 
-Call the [server API](/api/) with any HTTP client and your secret key. The [risk check](/guides/risk-check/) with `httpx`:
+An invalid token is not an error: you get `None`. When our keys can't be loaded, checking a token raises instead, because that says nothing about the token.
 
-<Source path="python/risk.py" />
+## Options
+
+```python
+SentinelAuth(
+    secret_key=...,  # instead of SENTINEL_SECRET_KEY
+    jwks_url=...,  # instead of SENTINEL_JWKS_URL
+    webhook_secret=...,  # instead of SENTINEL_WEBHOOK_SECRET; two in a list while you replace one
+    api_url=...,  # instead of SENTINEL_API_URL, for your own SentinelAuth server
+    timeout=10,  # seconds to wait for answers about users
+    on_risk_error=print,  # failed risk checks; the "sentinelauth" log by default
+    http_client=...,  # your own httpx.Client, for proxies
+)
+```
+
+<Aside type="caution" title="On a server only">
+  The secret key can read and delete all your users. Our API refuses it when a browser sends it.
+</Aside>

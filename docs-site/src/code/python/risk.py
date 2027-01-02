@@ -1,32 +1,49 @@
-import os
+import re
+from typing import Annotated
+from uuid import uuid4
 
-import httpx
+from fastapi import Cookie, FastAPI, Form, HTTPException, Request, Response
+from sentinelauth import SentinelAuth
 
-api = httpx.Client(
-    base_url="https://api.sentinelauth.org",
-    headers={"Authorization": f"Bearer {os.environ['SENTINEL_SECRET_KEY']}"},
-    timeout=2,
-)
+from your_login import find_user, password_is_right, start_session
 
-
-def check_sign_in(user_id: str, device_id: str, ip: str) -> dict | None:
-    """None when the check fails: your sign-in goes on without it."""
-    try:
-        answer = api.post(
-            "/api/risk/checks",
-            json={"userId": user_id, "deviceId": device_id, "ip": ip},
-        )
-        answer.raise_for_status()
-        return answer.json()["data"]
-    except httpx.HTTPError as error:
-        print("Risk check failed:", error)
-        return None
+app = FastAPI()
+sentinel = SentinelAuth()  # reads SENTINEL_SECRET_KEY
 
 
-def report_outcome(check_id: str, outcome: str) -> None:
-    try:
-        api.post(
-            f"/api/risk/checks/{check_id}/outcome", json={"outcome": outcome}
-        ).raise_for_status()
-    except httpx.HTTPError as error:
-        print("Outcome not reported:", error)
+@app.post("/login")
+def login(
+    request: Request,
+    response: Response,
+    email: Annotated[str, Form()],
+    password: Annotated[str, Form()],
+    device_id: Annotated[str, Cookie()] = "",
+):
+    user = find_user(email)
+    if not user or not password_is_right(user, password):
+        if user:
+            sentinel.risk.report_failure(user.id)
+        raise HTTPException(401, "Wrong email or password")
+
+    # The same browser keeps the same ID. Replace anything you didn't make.
+    if not re.fullmatch(r"[0-9a-f-]{36}", device_id):
+        device_id = str(uuid4())
+    response.set_cookie(
+        "device_id",
+        device_id,
+        max_age=400 * 24 * 60 * 60,
+        httponly=True,
+        secure=True,
+        samesite="lax",
+    )
+
+    sentinel.risk.check(
+        user_id=user.id,
+        device_id=device_id,
+        ip=request.client.host,
+        user_agent=request.headers.get("user-agent"),
+        completed=True,
+    )
+
+    start_session(response, user)
+    return {"ok": True}

@@ -2,7 +2,8 @@
 
 Published packages (`@sentinelauth/sdk`, `@sentinelauth/react`,
 `@sentinelauth/nextjs`, `@sentinelauth/node`, `@sentinelauth/expo`,
-`create-sentinelauth`) are listed by version. Changes to the hosted platform (Core API, AI engine, dashboard, deployment)
+`create-sentinelauth`, `sentinelauth` for Python, `SentinelAuth.AspNetCore` and
+`org.sentinelauth` for Java) are listed by version. Changes to the hosted platform (Core API, AI engine, dashboard, deployment)
 are listed by release date.
 
 ## Unreleased
@@ -10,8 +11,8 @@ are listed by release date.
 ### Added
 
 - **Documentation at docs.sentinelauth.org** (`docs-site/`, built with Starlight):
-  quickstart, guides for each framework, backends in Node and Python, webhooks, risk
-  check, error codes, limits and an API reference. `/quickstart`, `/webhooks`,
+  quickstart, guides for each framework, backends in Node, Python, Java and C#,
+  webhooks, risk check, error codes, limits and an API reference. `/quickstart`, `/webhooks`,
   `/risk-check` and `/edge-cases` on the website redirect there. Self-hosters can
   serve it with `DOCS_DOMAIN`.
 - **Users API** for the customer's server, with the secret key: find, read, block and
@@ -21,6 +22,10 @@ are listed by release date.
   later): checks access tokens, with middleware for Express, Fastify and Hono, and
   wraps the users API, risk checks and webhook signatures. Self-hosters update the
   API first.
+- **The same for Python, C# and Java**, each 0.1.0: `sentinelauth` on PyPI (Python
+  3.10, FastAPI, Flask and Django, with and without `async`), `SentinelAuth.AspNetCore`
+  on NuGet (.NET 10), and `org.sentinelauth:sentinelauth` (Java 17) with
+  `sentinelauth-spring-boot-starter` (Spring Boot 4) on Maven Central.
 - **Webhooks:** a customer's own server hears when a user signs up, signs in, is
   asked for a code, changes the password, or is blocked, frozen or deleted. Signed
   as Standard Webhooks has it, tried eight times over 28 hours, with a log of the

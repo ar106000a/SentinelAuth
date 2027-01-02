@@ -13,6 +13,21 @@ Everything here is also on the **Users** page of the dashboard. It needs your se
 const user = await sentinel.users.findByEmail("ada@example.com");
 ```
 </TabItem>
+<TabItem label="Python">
+```python
+user = sentinel.users.find_by_email("ada@example.com")
+```
+</TabItem>
+<TabItem label="C#">
+```csharp
+var user = await sentinel.Users.FindByEmailAsync("ada@example.com");
+```
+</TabItem>
+<TabItem label="Java">
+```java
+Optional<User> user = sentinel.users().findByEmail("ada@example.com");
+```
+</TabItem>
 <TabItem label="curl">
 ```bash
 curl -G https://api.sentinelauth.org/api/users \
@@ -35,7 +50,7 @@ curl -G https://api.sentinelauth.org/api/users \
 | Sign them out everywhere | `users.endAllSessions(id)` | `DELETE /api/users/{id}/sessions` |
 | Delete | `users.delete(id)` | `DELETE /api/users/{id}` |
 
-The fields and answers are in the [API reference](/api/).
+The other packages have the same methods, named as is usual in each language: `find_by_email` in [Python](/backend/python/), `FindByEmailAsync` in [C#](/backend/aspnet-core/) and `findByEmail` in [Java](/backend/spring-boot/). The fields and answers are in the [API reference](/api/).
 
 ## What happens
 
@@ -46,7 +61,7 @@ The fields and answers are in the [API reference](/api/).
 
 ## Pages
 
-`GET /api/users` gives 20 users, or up to 100 with `limit`. While there are more, `nextCursor` is the `cursor` of the next page. In Node.js, `users.all()` does that for you:
+`GET /api/users` gives 20 users, or up to 100 with `limit`. While there are more, `nextCursor` is the `cursor` of the next page. `users.all()` does that for you, in Node.js:
 
 ```js
 for await (const user of sentinel.users.all()) {

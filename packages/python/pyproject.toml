@@ -1,0 +1,48 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "sentinelauth"
+version = "0.1.0"
+description = "SentinelAuth for your own backend: check access tokens, manage users, score sign-ins and verify webhooks. With FastAPI, Flask and Django."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+dependencies = ["httpx>=0.27,<1", "pyjwt[crypto]>=2.10"]
+keywords = ["authentication", "auth", "jwt", "fastapi", "flask", "django", "webhooks", "sentinelauth"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Developers",
+  "Programming Language :: Python :: 3",
+  "Typing :: Typed",
+]
+
+[project.urls]
+Homepage = "https://docs.sentinelauth.org/backend/python/"
+Repository = "https://github.com/ar106000a/SentinelAuth"
+Issues = "https://github.com/ar106000a/SentinelAuth/issues"
+
+[dependency-groups]
+dev = ["pytest>=8", "mypy>=1.15", "ruff>=0.9", "fastapi>=0.115", "flask[async]>=3", "django>=5", "build>=1.2"]
+
+[tool.hatch.build.targets.sdist]
+include = ["src", "tests", "README.md", "LICENSE"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.mypy]
+strict = true
+packages = ["sentinelauth"]
+
+[[tool.mypy.overrides]]
+module = ["django.*"]
+ignore_missing_imports = true
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["B", "E", "F", "I", "UP"]

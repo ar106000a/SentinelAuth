@@ -1,17 +1,20 @@
-import os
-
 from fastapi import FastAPI, HTTPException, Request
-from standardwebhooks import Webhook, WebhookVerificationError
+from sentinelauth import SentinelAuth, WebhookSignatureError
+
+from your_database import create_profile, save_event_id
 
 app = FastAPI()
-webhook = Webhook(os.environ["SENTINEL_WEBHOOK_SECRET"])
+sentinel = SentinelAuth()  # reads SENTINEL_WEBHOOK_SECRET
 
 
 @app.post("/webhooks/sentinel", status_code=204)
-async def sentinel(request: Request):
+async def webhook(request: Request):
     try:
-        event = webhook.verify(await request.body(), dict(request.headers))
-    except WebhookVerificationError:
+        event = sentinel.webhooks.verify(await request.body(), request.headers)
+    except WebhookSignatureError:
         raise HTTPException(400)
-    if event["type"] == "user.created":
-        print("New user", event["data"]["email"])
+
+    # The same event can come twice. Do nothing the second time.
+    is_new = await save_event_id(event.id)
+    if is_new and event.type == "user.created":
+        await create_profile(event.data["userId"], event.data["email"])
