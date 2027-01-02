@@ -2,6 +2,7 @@ packages:
   - "api"
   - "sdk"
   - "dashboard"
+  - "docs-site"
   - "sample-app"
   - "reference-app"
   - "packages/*"

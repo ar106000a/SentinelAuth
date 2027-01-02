@@ -8,10 +8,6 @@ import { SITE_URL } from "@/lib/env";
  */
 const PAGES = [
   "/",
-  "/quickstart",
-  "/risk-check",
-  "/webhooks",
-  "/edge-cases",
   "/pricing",
   "/about",
   "/contact",

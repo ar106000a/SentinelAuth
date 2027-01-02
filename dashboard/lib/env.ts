@@ -25,6 +25,9 @@ export const SITE_URL: string = (
   process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3001"
 ).replace(/[\s,].*/, "");
 
+/** The documentation (inlined at build time). next.config.ts has the default. */
+export const DOCS_URL: string = process.env.NEXT_PUBLIC_DOCS_URL!;
+
 /**
  * Where people sign in, for the website's links to it (inlined at build time).
  * Empty when it has the same address as the website.

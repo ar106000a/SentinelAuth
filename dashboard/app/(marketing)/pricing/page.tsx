@@ -7,7 +7,7 @@ import { Card } from "@/components/ui/Card";
 import { PlanBadge } from "@/components/app/PlanBadge";
 import { cn } from "@/lib/cn";
 import { getPricingStatus, type PricingStatus } from "@/lib/beta";
-import { DASHBOARD_URL } from "@/lib/env";
+import { DASHBOARD_URL, DOCS_URL } from "@/lib/env";
 import { LEGAL } from "@/lib/legal";
 import { FOUNDING_USD_PER_MONTH, PRICING, usd } from "@/lib/pricing";
 import { SITE } from "@/lib/site";
@@ -191,8 +191,9 @@ const questions: Question[] = [
     q: "What does the risk check API cost?",
     a: (
       <>
-        <Link href="/risk-check">The risk check API</Link> is free while it is
-        in beta. We&apos;ll email you at least 30 days before that changes.
+        <Link href={`${DOCS_URL}/guides/risk-check/`}>The risk check API</Link>{" "}
+        is free while it is in beta. We&apos;ll email you at least 30 days
+        before that changes.
       </>
     ),
   },

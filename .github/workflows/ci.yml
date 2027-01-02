@@ -110,7 +110,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: Build packages
-        run: pnpm --filter @sentinelauth/types --filter @sentinelauth/sdk --filter @sentinelauth/react --filter @sentinelauth/nextjs --filter @sentinelauth/expo build
+        run: pnpm --filter @sentinelauth/types --filter @sentinelauth/sdk --filter @sentinelauth/react --filter @sentinelauth/nextjs --filter @sentinelauth/expo --filter @sentinelauth/node build
       - name: Typecheck everything
         run: pnpm -r typecheck
       - run: pnpm --filter @sentinelauth/sdk test
@@ -118,8 +118,10 @@ jobs:
       - run: pnpm --filter @sentinelauth/nextjs test
       - run: pnpm --filter @sentinelauth/expo typecheck
       - run: pnpm --filter @sentinelauth/expo test
+      - run: pnpm --filter @sentinelauth/node test
       - run: pnpm --filter create-sentinelauth build
       - run: pnpm --filter create-sentinelauth test
+      - run: pnpm --filter docs-site build
       - run: pnpm --filter dashboard build
       - run: pnpm --filter reference-app build
 

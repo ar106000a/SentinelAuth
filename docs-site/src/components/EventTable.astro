@@ -1,0 +1,34 @@
+---
+// The webhook events, from the list that the dashboard shows too.
+import { WEBHOOK_EVENTS } from "../../../dashboard/lib/webhooks";
+
+/** What `data` holds besides the user's ID. */
+const DATA: Record<string, string> = {
+  "user.created": "email, method (password or google)",
+  "sign_in.succeeded": "riskScore, codeAsked, ipAddress, userAgent",
+  "sign_in.challenged": "riskScore, reason, ipAddress, userAgent",
+};
+---
+
+<table>
+  <thead>
+    <tr>
+      <th>Type</th>
+      <th>When</th>
+      <th>In <code>data</code>, besides <code>userId</code></th>
+    </tr>
+  </thead>
+  <tbody>
+    {
+      Object.entries(WEBHOOK_EVENTS).map(([type, when]) => (
+        <tr>
+          <td>
+            <code>{type}</code>
+          </td>
+          <td>{when}</td>
+          <td>{DATA[type] ?? "–"}</td>
+        </tr>
+      ))
+    }
+  </tbody>
+</table>

@@ -1,0 +1,88 @@
+---
+title: Next.js
+description: Keep sessions on your own Next.js server, in HttpOnly cookies on your domain.
+---
+
+import { Aside } from "@astrojs/starlight/components";
+import Source from "../../../components/Source.astro";
+
+With `@sentinelauth/react` alone, the refresh token is in the browser's storage. With `@sentinelauth/nextjs`, your own server keeps it in an HttpOnly cookie on your domain. Page scripts can't read it, and server components can ask who is signed in. It needs no custom domain and works on every plan.
+
+For Next.js 15 and 16 with the App Router. The sign-up, password and two-factor pages of the [quickstart](/quickstart/) stay as they are.
+
+```bash
+npm install @sentinelauth/nextjs @sentinelauth/react
+```
+
+## Set up
+
+**1. Your secret key.** Your server signs in with it. Add it next to the quickstart's settings, and never with `NEXT_PUBLIC_` in the name.
+
+<Source from="server" path=".env.local" />
+
+**2. One route** handles sign-in, at exactly this path.
+
+<Source from="server" path="app/api/auth/[...sentinel]/route.ts" />
+
+**3. The proxy** renews sessions before a page is made.
+
+<Source from="server" path="proxy.ts" />
+
+**4. The layout.** Only the import changes.
+
+<Source from="server" path="app/layout.tsx" />
+
+**5. Pages** ask on the server. `auth()` works in route handlers and server actions too, and replaces `RequireAuth` and the token check.
+
+<Source from="server" path="app/dashboard/page.tsx" />
+
+<Source from="server" path="app/dashboard/sign-out.tsx" />
+
+**6. The sign-in page** asks the server as well. If it asked the browser, the two could disagree and send people back and forth.
+
+<Source from="server" path="app/login/page.tsx" />
+
+<Source from="server" path="app/login/login-form.tsx" />
+
+## What auth() returns
+
+`null`, or `{ user: { id, email, isVerified }, sessionId, token, expiresAt }`. Send `token` to your other backends.
+
+It checks the token without a call to our API. A session ended on another device counts until its access token expires, 15 minutes at most.
+
+## In production: the visitor's address
+
+We weigh each sign-in by the visitor's address and limit password guessing by it. Your server makes the calls now, so it has to pass that address on, and only you know which header in front of it can be trusted. On Vercel this works by itself. Elsewhere set `SENTINEL_VISITOR_IP`:
+
+| Your server is | `SENTINEL_VISITOR_IP` |
+| --- | --- |
+| behind Cloudflare, and reachable only by it | `cf-connecting-ip` |
+| behind one nginx or load balancer | `1`, the number of proxies that add to `X-Forwarded-For` |
+| behind hosting that writes its own header | the name of that header |
+| reached by visitors directly | `none`: the address isn't used |
+
+Until it is set, sign-in answers with an error that names the setting. In development you don't need it.
+
+## Your own code in the proxy
+
+```ts title="proxy.ts"
+export const proxy = sentinelProxy((request, session) => {
+  if (!session && request.nextUrl.pathname.startsWith("/dashboard")) {
+    return NextResponse.redirect(new URL("/login", request.url));
+  }
+});
+```
+
+<Aside type="caution" title="Check where the data is">
+  That redirect is a convenience. Check `auth()` in the page or handler that shows the data: a changed `matcher` must not open it.
+</Aside>
+
+## Good to know
+
+- **What scripts can still do.** `getToken()` gives the page an access token for 15 minutes at most. An injected script can use the session while the page is open, but can't take it along.
+- **Caching.** When the proxy renews a session, it answers with `Cache-Control: private, no-store`. If your CDN ignores that header, exclude pages that signed-in people see.
+- **HTTPS.** In production browsers only keep the cookies over HTTPS, and on `localhost`.
+- **Moving from the React package alone.** People sign in once more, and refresh tokens left in the browser are deleted.
+- **Not supported:** the Pages Router, `basePath` and `output: "export"`.
+
+The [example app](https://github.com/ar106000a/SentinelAuth/tree/main/packages/nextjs/example) has all the pages.

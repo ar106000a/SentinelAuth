@@ -1,5 +1,5 @@
-/** The website's webhook guide: the code people copy, and its list of events. */
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+/** The webhook guide in the docs: the code people copy, and its list of events. */
+import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -7,21 +7,20 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { newWebhookSecret, signWebhook } from "../lib/webhook-request.js";
 import { WEBHOOK_EVENTS } from "../services/webhook-events.service.js";
 
-const GUIDE = path.resolve(__dirname, "../../../dashboard/lib/webhooks.ts");
+const ROOT = path.resolve(__dirname, "../../..");
+const EVENTS = path.join(ROOT, "dashboard/lib/webhooks.ts");
+const CODE = path.join(ROOT, "docs-site/src/code/webhooks/verify-webhook.js");
 const secret = newWebhookSecret();
 const body = '{"type":"user.created","data":{"email":"zoë@example.com"}}';
-let guide: {
-  WEBHOOK_EVENTS: Record<string, string>;
-  WEBHOOK_FILES: Record<string, string>;
-};
+let guide: { WEBHOOK_EVENTS: Record<string, string> };
 let verifyWebhook: (body: string, headers: Record<string, string>) => unknown;
 let dir: string;
 
 beforeAll(async () => {
-  guide = await import(pathToFileURL(GUIDE).href);
+  guide = await import(pathToFileURL(EVENTS).href);
   dir = mkdtempSync(path.join(tmpdir(), "webhook-guide-"));
   const file = path.join(dir, "verify-webhook.mjs");
-  writeFileSync(file, guide.WEBHOOK_FILES["verify-webhook.js"]);
+  copyFileSync(CODE, file);
   ({ verifyWebhook } = await import(pathToFileURL(file).href));
   process.env.SENTINEL_WEBHOOK_SECRET = secret;
 });

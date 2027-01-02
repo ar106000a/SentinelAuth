@@ -12,6 +12,7 @@ with automatic Let's Encrypt certificates.
 | api                                        | root `Dockerfile`, target `api`             | via `https://API_DOMAIN`       |
 | dashboard                                  | root `Dockerfile`, target `dashboard`       | via `https://DASHBOARD_DOMAIN` |
 | reference-app (optional, `--profile demo`) | root `Dockerfile`, target `reference-app`   | via `https://DEMO_DOMAIN`      |
+| docs                                       | root `Dockerfile`, target `docs`            | via `https://DOCS_DOMAIN`      |
 | ai                                         | `ai/Dockerfile` (trains the model at build) | internal                       |
 | postgres, redis                            | official images, persistent volumes         | internal                       |
 
@@ -23,10 +24,12 @@ role, row-level security; all idempotent), then serves.
 1. **DNS.** Point A/AAAA records for `API_DOMAIN`, `DASHBOARD_DOMAIN` (and
    `DEMO_DOMAIN` if used) at the server. The dashboard calls the API through
    its own origin (`/_api`), so its session cookie stays on the dashboard host;
-   leave `COOKIE_DOMAIN` empty. To show the website (home, pricing, quickstart,
-   legal pages) on the bare domain, point `example.com` and `www.example.com` at
+   leave `COOKIE_DOMAIN` empty. To show the website (home, pricing, legal
+   pages) on the bare domain, point `example.com` and `www.example.com` at
    the server too and list them in `SITE_DOMAINS`, the main one first. Signing in
-   stays on `DASHBOARD_DOMAIN`.
+   stays on `DASHBOARD_DOMAIN`. For the documentation, point `docs.example.com`
+   at the server and set `DOCS_DOMAIN`. Without it, the website links to
+   docs.sentinelauth.org.
 2. **Configure.**
 
    ```bash

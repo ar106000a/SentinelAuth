@@ -1,0 +1,52 @@
+---
+title: Verify access tokens
+description: Check on your own server who is calling.
+---
+
+import { Aside, LinkCard, CardGrid } from "@astrojs/starlight/components";
+import Source from "../../../components/Source.astro";
+
+Your app sends the access token as `Authorization: Bearer …`. Your server checks it with your app's public keys, which it loads from your **JWKS URL** (**API keys** in the dashboard). It doesn't ask us about each request.
+
+<CardGrid>
+  <LinkCard title="Node.js" description="Our package, with Express, Fastify, Hono, NestJS and Next.js." href="/backend/node/" />
+  <LinkCard title="Python" description="FastAPI, Flask and Django." href="/backend/python/" />
+</CardGrid>
+
+## Any other language
+
+Access tokens are standard JWTs, so every JWT library that can load a JWKS works. It has to check four things:
+
+| What | Value |
+| --- | --- |
+| Signature | With the key from your JWKS URL that has the token's `kid` |
+| Algorithm | Only `RS256`. Don't let the token choose. |
+| `iss` | `sentinelauth` |
+| `exp` | Not in the past |
+
+In Node.js without our package, with [`jose`](https://github.com/panva/jose):
+
+<Source path="backend/jose.js" />
+
+Libraries keep the keys and load them again when a token names a new one, so nothing changes on your side if you roll your signing key. If you'd rather not load keys, copy the PEM public key from the same dashboard page.
+
+## What is in a token
+
+| Claim | What it is |
+| --- | --- |
+| `sub` | The user's ID. Use it as the key in your own database: email addresses can be freed and taken by someone else. |
+| `email` | Their email address |
+| `isVerified` | Whether they confirmed it |
+| `tenantId` | Your app |
+| `sessionId` | This sign-in, for [ending it](/backend/users/) |
+| `exp`, `iat` | When it expires, and when it was made |
+
+Your JWKS URL belongs to your app alone, so tokens of other apps don't pass.
+
+<Aside title="How long a token counts">
+  Access tokens last 15 minutes. Your server accepts one until then, even if the user was blocked or signed out meanwhile. Before something that can't be undone, ask [the users API](/backend/users/) whether they are blocked.
+</Aside>
+
+## Answer 401
+
+Answer with status 401 when the token is missing or doesn't pass. Our clients renew a token before it expires, so this only happens when nobody is signed in.

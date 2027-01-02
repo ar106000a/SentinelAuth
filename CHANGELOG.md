@@ -1,19 +1,31 @@
 # Changelog
 
 Published packages (`@sentinelauth/sdk`, `@sentinelauth/react`,
-`@sentinelauth/nextjs`, `@sentinelauth/expo`, `create-sentinelauth`) are listed by
-version. Changes to the hosted platform (Core API, AI engine, dashboard, deployment)
+`@sentinelauth/nextjs`, `@sentinelauth/node`, `@sentinelauth/expo`,
+`create-sentinelauth`) are listed by version. Changes to the hosted platform (Core API, AI engine, dashboard, deployment)
 are listed by release date.
 
 ## Unreleased
 
 ### Added
 
+- **Documentation at docs.sentinelauth.org** (`docs-site/`, built with Starlight):
+  quickstart, guides for each framework, backends in Node and Python, webhooks, risk
+  check, error codes, limits and an API reference. `/quickstart`, `/webhooks`,
+  `/risk-check` and `/edge-cases` on the website redirect there. Self-hosters can
+  serve it with `DOCS_DOMAIN`.
+- **Users API** for the customer's server, with the secret key: find, read, block and
+  delete users, and see and end their sessions (`/api/users`). `api/openapi.json`
+  describes it and the risk check API.
+- **SDK for Node backends** (new package `@sentinelauth/node` 0.1.0, Node 20 and
+  later): checks access tokens, with middleware for Express, Fastify and Hono, and
+  wraps the users API, risk checks and webhook signatures. Self-hosters update the
+  API first.
 - **Webhooks:** a customer's own server hears when a user signs up, signs in, is
   asked for a code, changes the password, or is blocked, frozen or deleted. Signed
   as Standard Webhooks has it, tried eight times over 28 hours, with a log of the
-  last 30 days and "Send again" in the dashboard. Guide at `/webhooks`. Migration
-  `0022`; the Privacy Policy names the period.
+  last 30 days and "Send again" in the dashboard. Migration `0022`; the Privacy Policy
+  names the period.
 - **Change a password while signed in**, for apps' users and for dashboard logins.
   It takes the current password (and app code), signs out every other device and
   sends an email. Users who came with Google can set a first password.
@@ -27,8 +39,8 @@ are listed by release date.
   they are unblocked. An access token that your own server checks stays valid until
   it expires, 15 minutes at most.
 - **Export the audit log as CSV**, with the filters that are set, up to 50,000 rows.
-- **A guide to the edge cases** of the risk score, at `/edge-cases`: VPNs, travel, new
-  phones, shared networks.
+- **A guide to the edge cases** of the risk score: VPNs, travel, new phones, shared
+  networks.
 - `/.well-known/security.txt`, and `deploy/restore-test.sh`, which restores the newest
   backup into a temporary database and compares it with the live one.
 - **Sign-in inside mobile apps** (new package `@sentinelauth/expo` 0.1.0, for Expo
@@ -50,8 +62,8 @@ are listed by release date.
 - **Risk check API (beta)** for apps that keep their own login: the server asks
   `POST /api/risk/checks` how risky a sign-in looks and reports how it ended. It
   only reports, and gives no score without a history. Free, up to 50,000 checks a
-  month per app. With a "Risk check" page in the dashboard and a guide at
-  `/risk-check`. Migration `0020`; the Privacy Policy and Terms say what is stored.
+  month per app. With a "Risk check" page in the dashboard. Migration
+  `0020`; the Privacy Policy and Terms say what is stored.
 - **Light theme** for the website and the dashboard, with a switch in the
   header. Dark stays the default. The choice is kept in a cookie,
   `sentinel_theme`, set only when the switch is used and named in the Privacy Policy.

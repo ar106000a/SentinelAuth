@@ -1,5 +1,5 @@
 /**
- * Counts how often our own website is opened. No cookies, and nothing is kept
+ * Counts how often our own website and its documentation are opened. No cookies, and nothing is kept
  * about who came: to tell visitors apart, their address and browser go into a
  * Redis HyperLogLog, which can say about how many different ones it has seen
  * but not which. It is gone after two days; the database gets the totals.
@@ -14,12 +14,37 @@ const DAYS_SHOWN = 30;
 const TOP_PAGES = 10;
 const WHOLE_SITE = "";
 
+/** docs-site, each below /docs. Its API reference counts as one page. */
+export const DOCS_PAGES = [
+  "/docs",
+  "/docs/api",
+  "/docs/app/expo",
+  "/docs/app/javascript",
+  "/docs/app/nextjs",
+  "/docs/app/react",
+  "/docs/app/styling",
+  "/docs/backend/node",
+  "/docs/backend/python",
+  "/docs/backend/users",
+  "/docs/backend/verify-tokens",
+  "/docs/guides/bot-check",
+  "/docs/guides/custom-domain",
+  "/docs/guides/edge-cases",
+  "/docs/guides/google",
+  "/docs/guides/passwords-and-sessions",
+  "/docs/guides/risk-check",
+  "/docs/guides/two-factor",
+  "/docs/guides/webhooks",
+  "/docs/how-it-works",
+  "/docs/quickstart",
+  "/docs/reference/errors",
+  "/docs/reference/limits",
+  "/docs/reference/tokens",
+];
+
 const PAGES = new Set([
+  ...DOCS_PAGES,
   "/",
-  "/quickstart",
-  "/risk-check",
-  "/webhooks",
-  "/edge-cases",
   "/pricing",
   "/about",
   "/contact",

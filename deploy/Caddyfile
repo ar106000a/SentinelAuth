@@ -73,6 +73,15 @@
 	}
 }
 
+# Optional: the documentation. Its old addresses on the website (/quickstart,
+# /webhooks, /risk-check, /edge-cases) stay in the list above, because the
+# dashboard redirects them here.
+{$DOCS_DOMAIN} {
+	import security
+	encode gzip
+	reverse_proxy docs:8080
+}
+
 # Optional Ledgerline demo (start with: --profile demo). DEMO_EXTRA_DOMAIN,
 # if set, serves the same app on a second hostname, e.g. one under a
 # tenant's own domain to show cookie transport.

@@ -63,6 +63,17 @@ describe("counting", () => {
     expect((await counted())[""]).toEqual([2, 2]);
   });
 
+  it("counts the documentation's pages too", async () => {
+    await visit("/docs");
+    await visit("/docs/quickstart");
+    await visit("/docs/no-such-page");
+    expect(await counted()).toEqual({
+      "": [2, 1],
+      "/docs": [1, 1],
+      "/docs/quickstart": [1, 1],
+    });
+  });
+
   it("leaves out bots, unknown pages and nonsense", async () => {
     const answers = [
       await visit("/", "9.9.9.1", "Mozilla/5.0 (compatible; Googlebot/2.1)"),

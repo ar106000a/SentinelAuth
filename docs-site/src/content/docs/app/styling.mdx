@@ -1,0 +1,64 @@
+---
+title: Styling
+description: Give the sign-in components your colours, fonts and corners.
+---
+
+import { Tabs, TabItem } from "@astrojs/starlight/components";
+
+The components keep their own styles inside (Shadow DOM), so your page's CSS doesn't change them by accident. They read variables that you set.
+
+<Tabs syncKey="stack">
+<TabItem label="React">
+```tsx
+<SentinelAuthProvider
+  apiUrl={apiUrl}
+  publishableKey={publishableKey}
+  appearance={{
+    variables: {
+      primaryColor: "#0f766e",
+      fontFamily: "Inter, system-ui, sans-serif",
+      borderRadius: "10px",
+    },
+  }}
+>
+```
+
+On the provider it counts for the whole app, on one component only there.
+</TabItem>
+<TabItem label="CSS">
+```css
+.auth-card {
+  --sentinel-primary-color: #0f766e;
+  --sentinel-font-family: Inter, system-ui, sans-serif;
+  --sentinel-border-radius: 10px;
+}
+```
+
+Set them on any element around the component.
+</TabItem>
+</Tabs>
+
+## All variables
+
+| React | CSS | What it colours or sizes |
+| --- | --- | --- |
+| `fontFamily` | `--sentinel-font-family` | All text |
+| `primaryColor` | `--sentinel-primary-color` | Buttons and links |
+| `primaryHoverColor` | `--sentinel-primary-hover-color` | The same, under the mouse |
+| `buttonTextColor` | `--sentinel-button-text-color` | Text on buttons |
+| `textColor` | `--sentinel-text-color` | Text |
+| `mutedTextColor` | `--sentinel-muted-text-color` | Hints |
+| `borderColor` | `--sentinel-border-color` | Borders of fields |
+| `errorColor` | `--sentinel-error-color` | Errors |
+| `successColor` | `--sentinel-success-color` | Confirmations |
+| `backgroundColor` | `--sentinel-background-color` | Behind the form |
+| `inputBackground` | `--sentinel-input-background` | Fields |
+| `borderRadius` | `--sentinel-border-radius` | Corners |
+| `spacing` | `--sentinel-spacing` | Space between parts |
+| `padding` | `--sentinel-padding` | Space around the form |
+| `maxWidth` | `--sentinel-max-width` | Width of the form |
+| `qrSize` | `--sentinel-qr-size` | The QR code for two-factor |
+| `qrBackground` | `--sentinel-qr-background` | Behind the QR code. Keep it light, or phones can't read it. |
+| `secretBackground` | `--sentinel-secret-background` | Behind the key to type by hand |
+
+For a dark mode, set other values in your dark theme's selector or media query.

@@ -1,0 +1,29 @@
+---
+title: Custom domain
+description: Run sign-in on your own domain and keep refresh tokens in HttpOnly cookies.
+---
+
+import { Steps } from "@astrojs/starlight/components";
+
+Your app can sign in through a host of yours, such as `auth.yourapp.com`. Refresh tokens can then live in an HttpOnly cookie on your domain instead of the browser's storage, whatever framework you use. It is a [Pro](https://sentinelauth.org/pricing) feature, and free during the beta.
+
+With Next.js you may not need it: [your own server](/app/nextjs/) can keep the cookies, on every plan.
+
+## Set up
+
+<Steps>
+
+1. Enter the host in **Settings → Custom domain**.
+2. Add the two DNS records it shows: a CNAME that points to us, and a TXT record that proves the domain is yours.
+3. Press **Verify**. DNS changes can take a while to be seen. The first HTTPS request gets a certificate by itself.
+4. When the domain is **Active**, choose **Cookie** under **Token transport**.
+
+</Steps>
+
+You change nothing in your code. Our client hears of the change by itself and moves the sessions along, so nobody has to sign in again.
+
+## If the domain stops working
+
+We check it every 6 hours. When two checks in a row fail, the domain is **Degraded** and sign-in goes back to the browser's storage until it works again. Your setting stays as it is.
+
+To remove the domain, first set **Token transport** back.

@@ -1,0 +1,98 @@
+---
+title: JavaScript
+description: Web Components and a client for any website, without a framework.
+---
+
+import Source from "../../../components/Source.astro";
+
+`@sentinelauth/sdk` has the whole sign-in as Web Components. They work with Vue, Svelte, Angular and plain pages, in anything built with a bundler such as Vite.
+
+```bash
+npm install @sentinelauth/sdk
+```
+
+## The pages
+
+Create the client once, with your own publishable key:
+
+<Source from="plain" path="auth.js" />
+
+Then one file per page:
+
+<Source from="plain" path="login.html" />
+
+<Source from="plain" path="signup.html" />
+
+<Source from="plain" path="forgot-password.html" />
+
+The account page is for signed-in users:
+
+<Source from="plain" path="account.html" />
+
+## The elements
+
+Each one needs `element.setSdk(auth)`.
+
+| Element | For | Events |
+| --- | --- | --- |
+| `<sentinel-auth-flow>` | Sign-in, with the code step | `sentinel-auth-complete`, `sentinel-login-error`, `sentinel-forgot-password-requested` |
+| `<sentinel-auth-register-flow>` | Sign-up and email code | `sentinel-register-complete`, `sentinel-register-error` |
+| `<sentinel-auth-password-reset-flow>` | Forgot password | `sentinel-password-reset-complete`, `sentinel-reset-password-error` |
+| `<sentinel-auth-mfa-setup>` | Turning two-factor on | `sentinel-mfa-setup-complete` |
+| `<sentinel-auth-recovery-codes>` | Recovery codes left, and new ones | `sentinel-recovery-codes-renewed` |
+| `<sentinel-auth-mfa-disable>` | Turning two-factor off | `sentinel-mfa-disable-complete`, `sentinel-mfa-disable-error` |
+| `<sentinel-auth-logout-button label="Sign out">` | Signing out | `sentinel-logout-complete`, `sentinel-logout-error` |
+
+## The client
+
+```js
+await auth.ready; // the session of a returning user is restored
+auth.isAuthenticated();
+auth.getUser(); // { id, email, tenantId, isVerified, expiresAt } or null
+
+// For your backend. Renewed when it is about to expire; null when signed out.
+const token = await auth.getValidAccessToken();
+
+const stop = auth.onAuthChange((user) => {
+  // sign-in, renewal, sign-out, and when the session ends
+});
+
+await auth.logout();
+```
+
+Your backend [checks the token](/backend/verify-tokens/) on every request.
+
+## Your own forms
+
+`login()` either signs the user in or says that a code is needed:
+
+```js
+const result = await auth.login(email, password);
+if (result.mfaRequired) {
+  // Ask for the code from their email or app, then:
+  await auth.verifyMfa(result.sessionChallenge, code);
+}
+```
+
+When the code came by email (`result.mfaMethod` is `"email"`), `auth.resendMfaCode(result.sessionChallenge)` sends another, up to two times.
+
+Someone who hasn't confirmed their email yet gets the error `EMAIL_NOT_VERIFIED` and a new code:
+
+```js
+try {
+  await auth.login(email, password);
+} catch (err) {
+  if (err.code !== "EMAIL_NOT_VERIFIED") throw err;
+  const code = await askForEmailedCode(err.message); // your own screen
+  await auth.verifyEmail(email, code, password);
+  await auth.login(email, password);
+}
+```
+
+Always pass the password the person just typed to `verifyEmail()`, after `register()` too. It becomes the account's password, so one that a stranger set earlier with their email never counts.
+
+Errors are a `SentinelAuthError` with a `code` and a message you can show. See [Errors](/reference/errors/).
+
+## Where the session is kept
+
+The access token is only in memory. The refresh token is in `localStorage`, or in an HttpOnly cookie on [your own auth domain](/guides/custom-domain/). Pass `storage` to the constructor (`getItem`, `setItem`, `removeItem`) to keep it somewhere else.

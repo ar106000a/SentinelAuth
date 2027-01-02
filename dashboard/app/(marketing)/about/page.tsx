@@ -5,6 +5,7 @@ import { buttonVariants } from "@/components/ui/Button";
 import { getPricingStatus } from "@/lib/beta";
 import { LEGAL } from "@/lib/legal";
 import { SITE } from "@/lib/site";
+import { DOCS_URL } from "@/lib/env";
 
 export const metadata: Metadata = {
   title: "About · SentinelAuth",
@@ -132,7 +133,10 @@ export default async function AboutPage() {
       </section>
 
       <div className="mt-14 flex flex-wrap gap-3 border-t border-[var(--color-border)] pt-8">
-        <Link href="/quickstart" className={buttonVariants({ size: "lg" })}>
+        <Link
+          href={`${DOCS_URL}/quickstart/`}
+          className={buttonVariants({ size: "lg" })}
+        >
           Read the quickstart
         </Link>
         <a

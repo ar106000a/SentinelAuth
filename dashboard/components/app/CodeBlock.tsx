@@ -2,11 +2,11 @@
 
 import { useState } from "react";
 import { Check, Copy } from "lucide-react";
-import { trimCode } from "@/components/marketing/Snippet";
 import {
   CODE_CLASS,
   envTokens,
   shellTokens,
+  trimCode,
   type CodeToken,
 } from "@/lib/code-tokens";
 

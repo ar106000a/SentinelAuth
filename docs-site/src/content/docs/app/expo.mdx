@@ -1,0 +1,121 @@
+---
+title: Expo
+description: Sign-in screens and sessions for iOS and Android apps.
+---
+
+import { Steps } from "@astrojs/starlight/components";
+
+Ready-made sign-in screens, `useAuth()`, and sessions in the phone's Keychain or Keystore. Email and password, emailed codes and two-factor. Sign-in with Google or Apple isn't in this version.
+
+Needs Expo SDK 57 or later. It runs in Expo Go, so you can try it on your phone without Xcode or Android Studio.
+
+```bash
+npx expo install @sentinelauth/expo expo-secure-store expo-crypto expo-constants react-native-safe-area-context
+```
+
+## Set up
+
+<Steps>
+
+1. **Give the app its IDs,** if it has none yet. They are the names it gets in the stores.
+
+   ```json title="app.json"
+   {
+     "expo": {
+       "ios": { "bundleIdentifier": "com.yourcompany.app" },
+       "android": { "package": "com.yourcompany.app" }
+     }
+   }
+   ```
+
+2. **Register them** in our dashboard under **Settings → Mobile apps**. Without that, every request is refused with `APP_NOT_ALLOWED`.
+
+3. **Add your settings.** Never put your secret key in an app: anyone can read what an app contains.
+
+   ```ini title=".env"
+   EXPO_PUBLIC_SENTINEL_API_URL=https://api.sentinelauth.org
+   EXPO_PUBLIC_SENTINEL_PUBLISHABLE_KEY=pk_your_key
+   ```
+
+4. **Add the provider and the sign-in screens.**
+
+   ```tsx title="App.tsx"
+   import {
+     SentinelAuthFlow,
+     SentinelAuthProvider,
+     useAuth,
+   } from "@sentinelauth/expo";
+   import { ActivityIndicator, useColorScheme } from "react-native";
+   import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
+   import { Game } from "./Game";
+
+   export default function App() {
+     // Behind the status bar: the same colours as the sign-in screens.
+     const backgroundColor = useColorScheme() === "dark" ? "#111827" : "#ffffff";
+     return (
+       <SentinelAuthProvider
+         apiUrl={process.env.EXPO_PUBLIC_SENTINEL_API_URL!}
+         publishableKey={process.env.EXPO_PUBLIC_SENTINEL_PUBLISHABLE_KEY!}
+       >
+         <SafeAreaProvider>
+           <SafeAreaView style={{ flex: 1, backgroundColor }}>
+             <Screen />
+           </SafeAreaView>
+         </SafeAreaProvider>
+       </SentinelAuthProvider>
+     );
+   }
+
+   function Screen() {
+     const { status } = useAuth();
+     if (status === "loading") return <ActivityIndicator style={{ flex: 1 }} />;
+     if (status === "unauthenticated") return <SentinelAuthFlow />;
+     // Signed in, or "offline": signed in before, but there is no connection.
+     return <Game />;
+   }
+   ```
+
+</Steps>
+
+Sign-up, email code, sign-in, password reset and the code step are all in `<SentinelAuthFlow />`. The [example app](https://github.com/ar106000a/SentinelAuth/tree/main/packages/expo/example) also has screens for turning on two-factor and for deleting the account.
+
+## Who is signed in
+
+```tsx
+const { status, user, getToken, signOut } = useAuth();
+```
+
+| `status` | Meaning |
+| --- | --- |
+| `loading` | The stored session is being checked. |
+| `authenticated` | Signed in. `user` has `id`, `email` and `isVerified`. |
+| `offline` | There is a session, but our API can't be reached to confirm it. |
+| `unauthenticated` | Nobody is signed in. |
+
+In `offline`, `user` is the last one known and `getToken()` gives `null`. Decide what your app allows then. It checks again when the app comes to the front and when you call `getToken()`.
+
+Send the token from `getToken()` to your own backend, and [check it there](/backend/verify-tokens/).
+
+## Your own look and screens
+
+```tsx
+<SentinelAuthFlow theme={{ primaryColor: "#e11d48", borderRadius: 16 }} />
+```
+
+Also `buttonTextColor`, `textColor`, `mutedTextColor`, `borderColor`, `errorColor`, `backgroundColor`, `inputBackground` and `fontFamily`. Without them the screens follow the phone's light or dark mode. `initialStep="sign-up"` starts with creating an account.
+
+For screens of your own, `useSentinelAuth()` gives you the client with `register()`, `login()`, `verifyMfa()`, `setupMfa()`, `deleteAccount()` and the rest of [its methods](/app/javascript/#the-client).
+
+## Before you publish in the stores
+
+- **Account deletion.** Apple and Google Play require it inside the app when people can sign up there. `deleteAccount()` deletes the account at SentinelAuth; delete what your own server stores as well. Google Play also asks for a web page where people can request it. That page has to be yours.
+- **Use without an account.** Apple doesn't allow an app to demand a sign-in that it doesn't need. Let people in as a guest, or give the account a use.
+- **Privacy forms.** For each sign-in we store the email address, a user ID, a random ID for this installation, the IP address and the rough location that follows from it. They are used to sign people in and to protect accounts, not for advertising.
+
+## Good to know
+
+- **Bot check.** It needs a web page. While it is on in your dashboard, nobody can create an account in the app; signing in works.
+- **How long a session lasts.** 90 days without opening the app, and a year in any case. Losing the connection signs nobody out. Resetting the password ends all sessions.
+- **Phones only.** It doesn't run in Expo's web version. Use the [React package](/app/react/) on websites; the accounts are the same.
+- **Uninstalling on iOS** doesn't empty the Keychain, so people can still be signed in after installing the app again. Android deletes everything.
+- **The app's ID is not a secret** and proves nothing: any program can send it. What protects accounts are passwords, limits and the risk check.

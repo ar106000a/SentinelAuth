@@ -4,12 +4,12 @@ import { useState, useEffect } from "react";
 import { Menu, X } from "lucide-react";
 import Link from "next/link";
 import { buttonVariants } from "@/components/ui/Button";
-import { API_URL, DASHBOARD_URL } from "@/lib/env";
+import { API_URL, DASHBOARD_URL, DOCS_URL } from "@/lib/env";
 
 const NAV_LINKS = [
   { href: "/#features", label: "Features" },
   { href: "/#how-it-works", label: "How it works" },
-  { href: "/quickstart", label: "Quickstart" },
+  { href: DOCS_URL, label: "Docs" },
   { href: "/pricing", label: "Pricing" },
   { href: "/#security", label: "Security" },
 ];

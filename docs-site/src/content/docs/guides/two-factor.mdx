@@ -1,0 +1,52 @@
+---
+title: Two-factor
+description: Authenticator apps and recovery codes, with our components or your own screens.
+---
+
+import { Aside } from "@astrojs/starlight/components";
+
+Risky sign-ins need an emailed code without any setup. Two-factor is for users who want a code from an authenticator app every time.
+
+The components do all of it:
+
+- **Turning it on** (`SentinelAuthMfaSetup`): asks for the password again, shows the QR code, checks the first code and shows 10 recovery codes. Two-factor is on only after the user confirms that they saved them.
+- **Signing in** (`SentinelAuthLoginFlow`): asks for the code, or takes a recovery code in place of a lost phone, to sign in once or to set up a new phone.
+- **Recovery codes** (`SentinelAuthRecoveryCodes`): shows how many are left and makes new ones.
+- **Turning it off** (`SentinelAuthMfaDisable`): needs the password and a current code.
+
+The [quickstart](/quickstart/#7-let-users-turn-on-two-factor) has the page to copy. Users get an email about every change.
+
+<Aside title="Phone and codes both lost">
+  You can reset a user's two-factor under **Users** in the dashboard. Make sure first that it is really them who asks.
+</Aside>
+
+## Your own screens
+
+Turning it on:
+
+```js
+const { setupToken, qrCodeDataUri } = await auth.setupMfa(undefined, {
+  password,
+});
+const { recoveryCodes } = await auth.confirmMfa(undefined, setupToken, code);
+// …show the codes, and once the user has saved them:
+await auth.enableMfa(undefined, setupToken);
+```
+
+`undefined` stands for the signed-in user's own access token. Accounts without a password (Google) use an emailed code: `await auth.sendMfaEmailCode()`, then `{ emailCode }` instead of `{ password }`.
+
+Signing in without the phone, once:
+
+```js
+await auth.verifyRecoveryCode(sessionChallenge, recoveryCode);
+```
+
+Signing in with a lost phone, and setting up a new one:
+
+```js
+const phone = await auth.startPhoneReplacement(sessionChallenge, recoveryCode);
+// …show phone.qrCodeDataUri and ask for the first code
+const fresh = await auth.confirmPhoneReplacement(phone.setupToken, code);
+// …show fresh.recoveryCodes, and once they are saved:
+await auth.finishPhoneReplacement(phone.setupToken); // signed in
+```

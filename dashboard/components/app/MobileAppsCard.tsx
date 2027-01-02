@@ -17,6 +17,7 @@ import {
   ApiError,
 } from "@/lib/api";
 import { useToast } from "@/lib/toast";
+import { DOCS_URL } from "@/lib/env";
 
 /**
  * Settings → Mobile apps: the bundle ids and package names that may use the
@@ -85,7 +86,7 @@ export function MobileAppsCard() {
           ID (iOS) and the package name (Android) from your{" "}
           <code>app.json</code>.{" "}
           <a
-            href="https://github.com/ar106000a/SentinelAuth/tree/main/packages/expo#readme"
+            href={`${DOCS_URL}/app/expo/`}
             target="_blank"
             rel="noreferrer"
             className="text-[var(--color-text-primary)] underline underline-offset-2"
